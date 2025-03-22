@@ -1,3 +1,6 @@
 [submodule "FEniCS-Phase_Field_Approach"]
 	path = FEniCS-Phase_Field_Approach
 	url = https://github.com/hanfengzhai/FEniCS-Phase_Field_Approach
+[submodule "GPFniCS"]
+	path = GPFniCS
+	url = https://github.com/hanfengzhai/GPFniCS
