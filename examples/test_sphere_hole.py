@@ -1,22 +1,24 @@
-# Phase field fracture implementation in FEniCS    
-# The code is distributed under a BSD license     
-      
-# If using this code for research or industrial purposes, please cite:
-# Hirshikesh, S. Natarajan, R. K. Annabattula, E. Martinez-Paneda.
-# Phase field modelling of crack propagation in functionally graded materials.
-# Composites Part B: Engineering 169, pp. 239-248 (2019)
-# doi: 10.1016/j.compositesb.2019.04.003
-      
-# Emilio Martinez-Paneda (mail@empaneda.com)
-# University of Cambridge
-
 from dolfin import *
-
-# Preliminaries and mesh (using the original mesh.xml)
-# mesh = Mesh('mesh.xml')
 from mshr import *
+import argparse
+
+parser = argparse.ArgumentParser(description="Specify the parameters for the test case")
+parser.add_argument("-op", "--oprec_id", default=3, type=int, help="oprec file ID")
+parser.add_argument("-precrack", "--with_precrack", action='store_true', help="with precrack or not")
+parser.add_argument("-Gc", "--fracture_energy", default=2.7, type=float, help="fracture energy")
+parser.add_argument("-l", "--length_scale", default=0.015, type=float, help="length scale")
+parser.add_argument("-lmbda", "--lambda_param", default=121.1538e3, type=float, help="lambda parameter")
+parser.add_argument("-mu", "--mu_param", default=80.7692e3, type=float, help="mu parameter")
+parser.add_argument("-tol", "--tolerance", default=1e-3, type=float, help="tolerance")
+parser.add_argument("-deltaT", "--time_step", default=0.1, type=float, help="time step")
+parser.add_argument("-u_r", "--displacement_ratio", default=0.007, type=float, help="displacement ratio")
+args = parser.parse_args()
+
+# Generate the mesh
 mesh = generate_mesh(Rectangle(Point(-0.5, -0.5), Point(0.5, 0.5)), 100)
 
+# Define the output directory
+output_dir = 'ResultsDir_precrack' if args.with_precrack else 'ResultsDir'
 
 # Define Spaces
 V = FunctionSpace(mesh, 'CG', 1)
@@ -25,11 +27,11 @@ WW = FunctionSpace(mesh, 'DG', 0)
 p, q = TrialFunction(V), TestFunction(V)
 u, v = TrialFunction(W), TestFunction(W)
 
-# Introduce manually the material parameters
-Gc = 2.7
-l = 0.015
-lmbda = 121.1538e3
-mu = 80.7692e3
+# Material parameters
+Gc = args.fracture_energy
+l = args.length_scale
+lmbda = args.lambda_param
+mu = args.mu_param
 
 # Constitutive functions
 def epsilon(u):
@@ -41,30 +43,30 @@ def psi(u):
            mu*inner(dev(epsilon(u)), dev(epsilon(u)))
 def H(uold, unew, Hold):
     return conditional(lt(psi(uold), psi(unew)), psi(unew), Hold)
-		
+
 # Boundary conditions for displacement
 top = CompiledSubDomain("near(x[1], 0.5) && on_boundary")
 bot = CompiledSubDomain("near(x[1], -0.5) && on_boundary")
 load = Expression("t", t=0.0, degree=1)
 bcbot = DirichletBC(W, Constant((0.0, 0.0)), bot)
 bctop = DirichletBC(W.sub(1), load, top)
-bc_u = [bcbot, bctop]
+bc_u = [bcbot, bctop] # apply displacement boundary conditions on the top and bottom boundaries
 
-# *** Modified Precrack: Spherical hole in the middle ***
-# Instead of a horizontal line, we seed a circular damage field centered at (0,0).
-def Crack(x):
+# Circular damage field centered at (0,0).
+def SphericalHole(x):
     return (x[0]**2 + x[1]**2) < 0.01
 
-# Define the second subdomain for the short horizontal line
-def Crack2(x):
+# Precrack along the x-axis on the circular damage field
+def Precrack(x):
     return abs(x[1]) < 1e-2 and -0.2 <= x[0] <= 0.2
 
-# Create Dirichlet boundary conditions for each subdomain
-bc_phi1 = DirichletBC(V, Constant(1.0), Crack)
-bc_phi2 = DirichletBC(V, Constant(1.0), Crack2)
-
-# Combine the boundary conditions into a list
-bc_phi = [bc_phi1, bc_phi2]
+# Create Dirichlet boundary conditions for precracks
+bc_phi_hole = DirichletBC(V, Constant(1.0), SphericalHole)
+if args.with_precrack:
+    bc_phi_precrack = DirichletBC(V, Constant(1.0), Precrack)
+    bc_phi = [bc_phi_hole, bc_phi_precrack]
+else:   
+    bc_phi = [bc_phi_hole]
 
 # For traction computation (mark the top boundary)
 boundaries = MeshFunction("size_t", mesh, mesh.topology().dim() - 1)
@@ -86,11 +88,11 @@ solver_phi = LinearVariationalSolver(p_phi)
 
 # Initialization of the iterative procedure and output requests
 t = 0
-u_r = 0.007
-deltaT = 0.1
-tol = 1e-3
-conc_f = File("./ResultsDir/phi.pvd")
-fname = open('ForcevsDisp.txt', 'w')
+deltaT = args.time_step
+tol = args.tolerance
+u_r = args.displacement_ratio
+conc_f = File(f"{output_dir}/phi.pvd")
+fname = open(f'{output_dir}/ForcevsDisp.txt', 'w')
 
 # Staggered scheme
 while t <= 1.0:
@@ -99,7 +101,7 @@ while t <= 1.0:
         deltaT = 0.0001
     load.t = t*u_r
     iter = 0
-    err = 1
+    err = 1 # error tolerance
 
     while err > tol:
         iter += 1
