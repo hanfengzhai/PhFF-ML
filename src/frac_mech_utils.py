@@ -1,34 +1,145 @@
 import numpy as np
 import matplotlib.pyplot as plt
 from matplotlib.tri import Triangulation
-from fenics import *
+from dolfin import *
+from mshr import *
+from tqdm import tqdm
 
-class fracture_mechanics():
-    def __init__(self, mesh, args):
-        self.mesh = mesh
-        self.args = args
-        self.V = FunctionSpace(mesh, 'CG', 1)
-        self.W = VectorFunctionSpace(mesh, 'CG', 1)
-        self.WW = FunctionSpace(mesh, 'DG', 0)
+class fracture_mechanics:
+    '''class to solve phase-field fracture mechanics problems'''
+    def __init__(self, V, W, WW, mesh, Precrack, args, output_dir):
+        # Store provided objects and parameters
+        self.mesh   = mesh
+        self.args   = args
+        self.V      = V
+        self.W      = W
+        self.WW     = WW
+        self.output_dir = output_dir
+
+        # Define displacement BCs (top and bottom boundaries)
+        self.top = CompiledSubDomain("near(x[1], 0.5) && on_boundary")
+        self.bot = CompiledSubDomain("near(x[1], -0.5) && on_boundary")
+        self.load = Expression("t", t=0.0, degree=1)
+        self.bcbot = DirichletBC(self.W, Constant((0.0, 0.0)), self.bot)
+        self.bctop = DirichletBC(self.W.sub(1), self.load, self.top)
+        self.bc_u = [self.bcbot, self.bctop]
+        # Phase-field BC: set phase = 1.0 on the Precrack subdomain.
+        self.bc_phi = DirichletBC(self.V, Constant(1.0), Precrack)
+
+        # Define trial and test functions for the phase field (p) and displacement (u)
         self.p, self.q = TrialFunction(self.V), TestFunction(self.V)
         self.u, self.v = TrialFunction(self.W), TestFunction(self.W)
-        self.Gc = args.fracture_energy
-        self.l = args.length_scale
-        self.lmbda = args.lambda_param
-        self.mu = args.mu_param
+        
+        # Material parameters
+        self.Gc     = args.fracture_energy
+        self.l      = args.length_scale
+        self.lmbda  = args.lambda_param
+        self.mu     = args.mu_param
+        
+        # Functions for the solution fields
+        self.unew, self.uold = Function(self.W), Function(self.W)
+        self.pnew, self.pold = Function(self.V), Function(self.V)
+        self.Hold = Function(self.V)
+        
+        # Time stepping parameters
+        self.t = 0
+        self.deltaT = args.time_step
+        self.tol = args.tolerance
+        self.u_r = args.displacement_ratio
+        
+        # Output files
+        self.conc_f = File(f"{self.output_dir}/phi.pvd")
+        self.fname  = open(f"{self.output_dir}/ForcevsDisp.txt", 'w')
     
     def epsilon(self, u):
+        '''Compute strain for a given displacement field u'''
         return sym(grad(u))
     
     def sigma(self, u):
-        return 2.0*self.mu*self.epsilon(u) + self.lmbda*tr(self.epsilon(u))*Identity(len(u))
+        '''Compute stress for a given displacement field u'''
+        E = self.epsilon(u)
+        return 2.0 * self.mu * E + self.lmbda * tr(E) * Identity(u.geometric_dimension())
     
     def psi(self, u):
-        return 0.5*(self.lmbda+self.mu)*(0.5*(tr(self.epsilon(u)) + abs(tr(self.epsilon(u)))))**2 + \
-               self.mu*inner(dev(self.epsilon(u)), dev(self.epsilon(u)))
+        '''Compute strain energy density for a given displacement field u'''
+        E = self.epsilon(u)
+        return 0.5*(self.lmbda + self.mu) * (0.5*(tr(E) + abs(tr(E))))**2 + \
+               self.mu*inner(dev(E), dev(E))
     
-    def H(self, uold, unew, Hold):  
-        return conditional(lt(self.psi(uold), self.psi(unew)), self.psi(unew), Hold)
+    def H(self, uold, unew):
+        '''Compute the history variable H from the displacement fields'''
+        return conditional(lt(self.psi(uold), self.psi(unew)), self.psi(unew), self.Hold)
+    
+    def E_du(self, v):
+        '''Variational form for the displacement problem'''
+        # Note: Here we use self.u as the unknown displacement.
+        return ((1.0 - self.pold)**2) * inner(grad(v), self.sigma(self.u)) * dx
+    
+    def E_phi(self, uold, unew):
+        '''Variational form for the phase field problem'''
+        return (self.Gc*self.l*inner(grad(self.p), grad(self.q))
+                + ((self.Gc/self.l) + 2.0*self.H(uold, unew))*inner(self.p, self.q)
+                - 2.0*self.H(uold, unew)*self.q) * dx
+    
+    def p_disp(self, unew):
+        '''Create displacement problem'''
+        return LinearVariationalProblem(lhs(self.E_du(self.v)),
+                                        rhs(self.E_du(self.v)), unew, self.bc_u)
+    
+    def p_phi(self, uold, unew, pnew):
+        '''Create phase-field problem'''
+        return LinearVariationalProblem(lhs(self.E_phi(uold, unew)),
+                                        rhs(self.E_phi(uold, unew)), pnew, self.bc_phi)
+    
+    def solver_disp(self, unew):
+        '''Return solver for displacement problem'''
+        return LinearVariationalSolver(self.p_disp(unew))
+    
+    def solver_phi(self, uold, unew, pnew):
+        '''Return solver for phase field problem'''
+        return LinearVariationalSolver(self.p_phi(uold, unew, pnew))
+    
+    def solve(self):
+        '''Main solution loop (staggered scheme)'''
+        # Setup boundary markers for traction computation
+        boundaries = MeshFunction("size_t", self.mesh, self.mesh.topology().dim()-1)
+        boundaries.set_all(0)
+        self.top.mark(boundaries, 1)
+        ds = Measure("ds", subdomain_data=boundaries)
+        n = FacetNormal(self.mesh)
+        
+        with tqdm(total=1.0, desc='FEniCS PFF steps') as pbar:
+            while self.t <= 1.0:
+                self.t += self.deltaT
+                if self.t >= self.u_r:
+                    self.deltaT = 1e-4
+                self.load.t = self.t * self.u_r
+                iter = 0
+                err = 1.0 # error tolerance
+                
+                while err > self.tol:
+                    iter += 1
+                    self.solver_disp(self.unew).solve()
+                    self.solver_phi(self.uold, self.unew, self.pnew).solve()
+                    err_u = errornorm(self.unew, self.uold, norm_type='l2', mesh=self.mesh)
+                    err_phi = errornorm(self.pnew, self.pold, norm_type='l2', mesh=self.mesh)
+                    err = max(err_u, err_phi)
+                    
+                    self.uold.assign(self.unew)
+                    self.pold.assign(self.pnew)
+                    self.Hold.assign(project(self.psi(self.unew), self.WW))
+                    
+                    if err < self.tol:
+                        print('Iterations:', iter, ', Total time:', self.t)
+                        # Save phase field and compute traction
+                        self.conc_f << self.pnew
+                        Traction = dot(self.sigma(self.unew), n)
+                        fy = assemble(Traction[1]*ds(1))
+                        self.fname.write(f"{self.t*self.u_r}\t{fy}\n")
+                    
+                    pbar.update(self.deltaT)
+        
+        self.fname.close()
     
     def print_info(self):
         print('##################################################################')

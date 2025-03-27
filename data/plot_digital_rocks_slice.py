@@ -4,7 +4,7 @@ import matplotlib.colors as colors
 from tqdm import tqdm
 import sys, os, argparse
 sys.path.append('../src/')
-from FEM_utils import init_color_object
+from fem_visualize_utils.py import init_color_object
 color = init_color_object()
 
 parser = argparse.ArgumentParser(description="Specify the parameters for the test case")
