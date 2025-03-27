@@ -1,24 +1,27 @@
 from dolfin import *
 from mshr import *
 import argparse
+from frac_mech_utils import fracture_mechanics
 
 parser = argparse.ArgumentParser(description="Specify the parameters for the test case")
-parser.add_argument("-op", "--oprec_id", default=3, type=int, help="oprec file ID")
 parser.add_argument("-precrack", "--with_precrack", action='store_true', help="with precrack or not")
-parser.add_argument("-Gc", "--fracture_energy", default=2.7, type=float, help="fracture energy")
-parser.add_argument("-l", "--length_scale", default=0.015, type=float, help="length scale")
-parser.add_argument("-lmbda", "--lambda_param", default=121.1538e3, type=float, help="lambda parameter")
-parser.add_argument("-mu", "--mu_param", default=80.7692e3, type=float, help="mu parameter")
+parser.add_argument("-Gc", "--fracture_energy", default=0.5, type=float, help="fracture energy")
+parser.add_argument("-l", "--length_scale", default=0.01, type=float, help="length scale")
+parser.add_argument("-lmbda", "--lambda_param", default=1.0e6, type=float, help="lambda parameter")
+parser.add_argument("-mu", "--mu_param", default=1.0e6, type=float, help="mu parameter")
 parser.add_argument("-tol", "--tolerance", default=1e-3, type=float, help="tolerance")
 parser.add_argument("-deltaT", "--time_step", default=0.1, type=float, help="time step")
 parser.add_argument("-u_r", "--displacement_ratio", default=0.007, type=float, help="displacement ratio")
+parser.add_argument("-mesh", "--mesh_cells", default=100, type=int, help="num of mesh cells")
 args = parser.parse_args()
 
 # Generate the mesh
-mesh = generate_mesh(Rectangle(Point(-0.5, -0.5), Point(0.5, 0.5)), 100)
+mesh = generate_mesh(Rectangle(Point(-0.5, -0.5), Point(0.5, 0.5)), args.mesh_cells)
 
 # Define the output directory
-output_dir = 'ResultsDir_precrack' if args.with_precrack else 'ResultsDir'
+output_dir = 'ResultsDir_SphHole_precrack' if args.with_precrack else 'ResultsDir_SphHole'
+
+fracture_mechanics = fracture_mechanics(mesh, args)
 
 # Define Spaces
 V = FunctionSpace(mesh, 'CG', 1)
@@ -65,7 +68,7 @@ bc_phi_hole = DirichletBC(V, Constant(1.0), SphericalHole)
 if args.with_precrack:
     bc_phi_precrack = DirichletBC(V, Constant(1.0), Precrack)
     bc_phi = [bc_phi_hole, bc_phi_precrack]
-else:   
+else:
     bc_phi = [bc_phi_hole]
 
 # For traction computation (mark the top boundary)

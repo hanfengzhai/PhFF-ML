@@ -1,6 +1,7 @@
 import numpy as np
 import matplotlib.pyplot as plt
 from matplotlib.tri import Triangulation
+from fenics import *
 
 def init_color_object():
     color = type('', (), {})() # initialize an empty object to contain colors in a terminal
@@ -25,7 +26,7 @@ def init_color_object():
   
     return color
 
-from fenics import *
+
 def coords_to_cell_indices(coords, mesh, Lx=10, Ly=10, nx=75, ny=75):
     cell_indices = []
     for x, y in coords:
@@ -40,9 +41,11 @@ def coords_to_cell_indices(coords, mesh, Lx=10, Ly=10, nx=75, ny=75):
         cell_indices.append(cell_index)
     return cell_indices
 
+
 def Corner_point(x, on_boundary):
     tol = 1e-14
     return near(x[0], 0, tol) and near(x[1], 0, tol)
+
 
 def markers_to_array(mesh, markers, nx, ny, Lx=10, Ly=10):
     # Initialize an array of zeros
@@ -54,6 +57,7 @@ def markers_to_array(mesh, markers, nx, ny, Lx=10, Ly=10):
         marker_array[y_idx, x_idx] = markers[cell.index()]
     return marker_array
 
+
 def visualize_marker(marker_array, figname='marker'):
     plt.figure(figsize=(5,5))
     plt.imshow(marker_array, cmap='gray', origin='lower', interpolation='nearest')
@@ -62,7 +66,8 @@ def visualize_marker(marker_array, figname='marker'):
     plt.xlabel('X')
     plt.ylabel('Y')
     plt.savefig(figname, dpi=300, transparent=True)
-    
+
+
 def plot_field(mesh, field, cmap='viridis', name='field', vmin=0, vmax=10, output_folder='.'):
     coordinates = mesh.coordinates()
     values = field.compute_vertex_values(mesh)
@@ -86,6 +91,7 @@ def plot_field(mesh, field, cmap='viridis', name='field', vmin=0, vmax=10, outpu
     plt.savefig(f'{output_folder}/{name}.png', dpi=300, transparent=True); plt.close()
     return values
 
+
 def plot_imshow(grid, cmap='viridis', name='field', vmin=None, vmax=None):
     plt.figure()
     plt.imshow(grid, cmap=cmap, origin='lower', interpolation='nearest', vmin=vmin, vmax=vmax)
@@ -95,6 +101,7 @@ def plot_imshow(grid, cmap='viridis', name='field', vmin=None, vmax=None):
     plt.ylabel('y direction')
     plt.savefig(f'{name}_imshow.png', dpi=300, transparent=True)
     plt.show(); plt.close()
+
 
 def plot_contourf(grid, cmap='viridis', name='field', vmin=None, vmax=None):
     plt.figure()
@@ -113,7 +120,8 @@ def plot_contourf(grid, cmap='viridis', name='field', vmin=None, vmax=None):
     plt.ylabel('y direction')
     plt.savefig(f'{name}_contourf.png', dpi=300, transparent=True)
     plt.show(); plt.close()
-    
+
+
 def plot_field_from_coord(coordinates, cells, values, cmap='viridis', name='field', vmin=0, vmax=10, output_folder='.'):
     # coordinates = mesh.coordinates()
     # values = field.compute_vertex_values(mesh)
