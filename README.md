@@ -1,7 +1,7 @@
 # Phase-Field Fracture Modeling of Geo-Materials
 
 > **Author:** Hanfeng Zhai  
-> **Affiliation:** *Department of Mechanical Engineering, Stanford University*
+> **Affiliation:** *Department of Mechanical Engineering, Stanford University* 
 > **Email:** `hzhai@stanford.edu`
 
 ---
