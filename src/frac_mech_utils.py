@@ -4,10 +4,13 @@ from matplotlib.tri import Triangulation
 from dolfin import *
 from mshr import *
 from tqdm import tqdm
+from fem_visualize_utils import init_color_object
+from copy import copy
 
 class fracture_mechanics:
     '''class to solve phase-field fracture mechanics problems'''
     def __init__(self, V, W, WW, mesh, Precrack, args, output_dir):
+        self.color = init_color_object()
         # Store provided objects and parameters
         self.mesh   = mesh
         self.args   = args
@@ -99,7 +102,7 @@ class fracture_mechanics:
         '''Return solver for phase field problem'''
         return LinearVariationalSolver(self.p_phi(uold, unew, pnew))
     
-    def solve(self):
+    def solve(self, total_time=1.0, print_interval=10):
         '''Main solution loop (staggered scheme)'''
         # Setup boundary markers for traction computation
         boundaries = MeshFunction("size_t", self.mesh, self.mesh.topology().dim()-1)
@@ -108,11 +111,11 @@ class fracture_mechanics:
         ds = Measure("ds", subdomain_data=boundaries)
         n = FacetNormal(self.mesh)
         
-        with tqdm(total=1.0, desc='FEniCS PFF steps') as pbar:
-            while self.t <= 1.0:
+        with tqdm(total=total_time*1.5, desc='FEniCS Phase-Field Fracture Steps') as pbar:
+            while self.t <= total_time:
                 self.t += self.deltaT
                 if self.t >= self.u_r:
-                    self.deltaT = 1e-4
+                    self.deltaT = 1e-3
                 self.load.t = self.t * self.u_r
                 iter = 0
                 err = 1.0 # error tolerance
@@ -129,23 +132,39 @@ class fracture_mechanics:
                     self.pold.assign(self.pnew)
                     self.Hold.assign(project(self.psi(self.unew), self.WW))
                     
+                    if iter >= 10:
+                        self.deltaT /= 10 # reduce time step if convergence is slow
+                        tqdm.write(f' ---> {self.color.RED}Itr{self.color.RESET}: {iter}, {self.color.RED}Δt{self.color.RESET}:{self.deltaT}, {self.color.RED}t{self.color.RESET}: {self.t}')
+                        break
+
                     if err < self.tol:
-                        print('Iterations:', iter, ', Total time:', self.t)
                         # Save phase field and compute traction
                         self.conc_f << self.pnew
                         Traction = dot(self.sigma(self.unew), n)
                         fy = assemble(Traction[1]*ds(1))
                         self.fname.write(f"{self.t*self.u_r}\t{fy}\n")
-                    
+                        tqdm.write(f' ---> {self.color.BLUE}Itr{self.color.RESET}: {iter}, {self.color.BLUE}Δt{self.color.RESET}:{self.deltaT}, {self.color.BLUE}t{self.color.RESET}: {self.t}')
+                        
                     pbar.update(self.deltaT)
-        
         self.fname.close()
     
+    def plot_force_disp(self):
+        force_disp = np.loadtxt(f"{self.output_dir}/ForcevsDisp.txt")
+        plt.figure(figsize=(5,5))
+        plt.plot(force_disp[:,0], force_disp[:,1], 'k-', lw=2)
+        plt.xlabel(r'$u$', fontsize=12)
+        plt.ylabel(r'$F$', fontsize=12)
+        plt.tight_layout()
+        plt.savefig(f"{self.output_dir}/ForcevsDisp.png", dpi=300, transparent=True)
+        plt.close()
+    
     def print_info(self):
-        print('##################################################################')
-        print('#                                                                #')
-        print('#                                                                #')
-        print('#      Phase-Field Fracture Mechanics FEniCS Implementation      #')
-        print('#                                                                #')
-        print('#                                                                #')
-        print('##################################################################')
+        print('')
+        print('                 ##################################################################')
+        print('                 #                                                                #')
+        print('                 #                                                                #')
+        print('                 #      Phase-Field Fracture Mechanics FEniCS Implementation      #')
+        print('                 #               Hanfeng Zhai (hzhai@stanford.edu)                #')
+        print('                 #                                                                #')
+        print('                 #                                                                #')
+        print('                 ##################################################################')
