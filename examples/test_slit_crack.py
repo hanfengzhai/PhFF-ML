@@ -1,9 +1,9 @@
-''' 
+'''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
     This code simulates a slit crack problem with a pre-existing damage field.
 
     Copyright ⓒ 2025 Hanfeng Zhai
     (hzhai@stanford.edu)
-'''
+'''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
 from dolfin import *
 from mshr import *
 import argparse, sys
@@ -46,6 +46,7 @@ Precrack = [SlitCrack]
 '''Instantiate and run the fracture mechanics simulation'''
 frac_mech = fracture_mechanics(V, W, WW, mesh, Precrack, args, output_dir)
 frac_mech.solve(total_time=0.18) # Key fracture step: 117
+frac_mech.plot_force_disp(keyword='slit') # plot force-displacement curve
 frac_mech.print_info() # class information
 
 print(f'{frac_mech.color.GREEN}Simulation completed{frac_mech.color.RESET}!')
