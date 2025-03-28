@@ -16,6 +16,15 @@ This repository provides an implementation of phase-field fracture mechanics for
 - **Parameter Flexibility:** Easily adjust material properties, fracture energy, length scale, and precrack geometry via command-line arguments.
 - **Visualization Tools:** Comes with utilities to visualize the phase field, digital rock microstructure, and force-displacement responses.
 
+## TODO:
+* 1. implement multi-material calculation for geomaterials in 2D
+* 2. extend the fracture simulations to 3D
+* 3. create the linear elasticity code for calculating the shear and bulk modulus of the overall rock in a homogenized sense.
+* 4. create a case to examine the gassman theory of digital rocks for fluid saturation
+* 5. create a case to calculate the permeability of the overall digital rocks
+* 6. create a case for calculating Vp & Vs to estimate effects of anisotropy
+* 7. create a case for numerical analysis -> effects of mesh size & orders
+
 ## Getting Started
 
 1. **Installation:**  
