@@ -1,5 +1,5 @@
 '''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
-    This code simulates a slit crack problem with a pre-existing damage field.
+    This code simulates a slit crack problem as damage field in 2D.
 
     Copyright ⓒ 2025 Hanfeng Zhai
     (hzhai@stanford.edu)

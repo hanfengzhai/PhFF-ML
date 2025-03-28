@@ -1,9 +1,11 @@
 '''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
-    This code simulates a slit crack problem with a pre-existing damage field.
+    This code simulates geological materials with a damage field as the pore phase
+    from the digital rock scan in 2D.
 
     Copyright ⓒ 2025 Hanfeng Zhai
     (hzhai@stanford.edu)
 '''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
+
 from dolfin import *
 from mshr import *
 import argparse, sys, pickle
