@@ -1,0 +1,53 @@
+'''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
+    This code simulates a slit crack problem with a pre-existing damage field.
+
+    Copyright ⓒ 2025 Hanfeng Zhai
+    (hzhai@stanford.edu)
+'''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
+from dolfin import *
+from mshr import *
+import argparse, sys, pickle
+sys.path.append('../src')
+from frac_mech_utils import fracture_mechanics
+from crack_geometry_utils import create_phase_subdomain
+set_log_level(LogLevel.ERROR)
+
+parser = argparse.ArgumentParser(description="Specify the parameters for the test case")
+parser.add_argument("-Gc", "--fracture_energy", default=0.5, type=float, help="fracture energy")
+parser.add_argument("-l", "--length_scale", default=0.01, type=float, help="length scale")
+parser.add_argument("-lmbda", "--lambda_param", default=1.0e6, type=float, help="Lame constant")
+parser.add_argument("-mu", "--mu_param", default=1.0e6, type=float, help="shear modulus")
+parser.add_argument("-tol", "--tolerance", default=1e-3, type=float, help="tolerance")
+parser.add_argument("-deltaT", "--time_step", default=5e-2, type=float, help="time step interval")
+parser.add_argument("-crack_w", "--crack_width", default=1e-2, type=float, help="crack width")
+parser.add_argument("-u_r", "--displacement_ratio", default=0.005, type=float, help="displacement ratio")
+parser.add_argument("-mesh", "--mesh_cells", default=100, type=int, help="num of mesh cells") # key step #103 for 500 meshing
+parser.add_argument("-crack_len", "--precrack_length", default=0.3, type=float, help="precrack length")
+parser.add_argument("-crack_cent", "--precrack_center", default=[0.0, 0.0], type=list, help="precrack center")
+args = parser.parse_args()
+
+mesh = generate_mesh(Rectangle(Point(-0.5, -0.5), Point(0.5, 0.5)), args.mesh_cells)
+
+'''Define the output directory'''
+output_dir = 'ResultsDir_geomat'
+
+'''Define Spaces'''
+V = FunctionSpace(mesh, 'CG', 1)
+W = VectorFunctionSpace(mesh, 'CG', 1)
+WW = FunctionSpace(mesh, 'DG', 0)
+
+'''Define the Precrack function'''
+with open('../data_geomat/data_sources/phase_dict.pkl', 'rb') as file:
+    phase_dict = pickle.load(file)
+
+phase_positions = phase_dict[1]
+RockPorePhase = create_phase_subdomain(phase_positions, x_min=-0.5, x_max=0.5, y_min=-0.5, y_max=0.5, Nx=800, Ny=800)
+
+Precrack = [RockPorePhase]
+'''Instantiate and run the fracture mechanics simulation'''
+frac_mech = fracture_mechanics(V, W, WW, mesh, Precrack, args, output_dir)
+frac_mech.solve(total_time=0.18) # Key fracture step: 117
+frac_mech.plot_force_disp(keyword='slit') # plot force-displacement curve
+frac_mech.print_info() # class information
+
+print(f'{frac_mech.color.GREEN}Simulation completed{frac_mech.color.RESET}!')
