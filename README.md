@@ -26,5 +26,5 @@ This repository provides an implementation of phase-field fracture mechanics for
 
 ## References
 
-> FEniCS Project: https://fenicsproject.org/
-> Martínez-Pañeda, E., et al. [Phase Field Fracture Implementation in FEniCS](https://www.empaneda.com/codes/#:~:text=PHASE%20FIELD%20FRACTURE%20IMPLEMENTATION,(.zip%20file))
+> * FEniCS Project: https://fenicsproject.org/  
+> * Martínez-Pañeda, E., et al. [Phase Field Fracture Implementation in FEniCS](https://www.empaneda.com/codes/#:~:text=PHASE%20FIELD%20FRACTURE%20IMPLEMENTATION,(.zip%20file))
