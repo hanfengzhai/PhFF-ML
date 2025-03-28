@@ -153,14 +153,14 @@ class fracture_mechanics:
                     pbar.update(self.deltaT)
         self.fname.close()
     
-    def plot_force_disp(self):
+    def plot_force_disp(self, keyword='crack'):
         force_disp = np.loadtxt(f"{self.output_dir}/ForcevsDisp.txt")
         plt.figure(figsize=(5,5))
         plt.plot(force_disp[:,0], force_disp[:,1], 'k-', lw=2)
         plt.xlabel(r'$u$', fontsize=12)
         plt.ylabel(r'$F$', fontsize=12)
         plt.tight_layout()
-        plt.savefig(f"{self.output_dir}/ForcevsDisp.png", dpi=300, transparent=True)
+        plt.savefig(f"{self.output_dir}/ForcevsDisp_{keyword}.png", dpi=300, transparent=True)
         plt.close()
     
     def print_info(self):
