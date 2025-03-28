@@ -1,2 +1,7 @@
 *.vtu
 *.pvd
+*.txt
+*.xml
+*.log
+*.png
+._*

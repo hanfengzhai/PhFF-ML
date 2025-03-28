@@ -23,7 +23,7 @@ def init_color_object():
     color.LIGHT_YELLOW = "\033[93m"
     color.BROWN   = "\033[38;5;94m"   # Brown approximation using ANSI 256 colors
     color.LIGHT_GRAY  = "\033[37m"
-  
+
     return color
 
 
