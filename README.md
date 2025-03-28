@@ -6,7 +6,7 @@
 
 ---
 
-This repository provides an implementation of phase-field fracture mechanics for geo-materials using the FEniCS finite element framework. The formulation is based on the approach presented in [PHASE FIELD FRACTURE IMPLEMENTATION IN FENICS](https://www.empaneda.com/codes/#:~:text=PHASE%20FIELD%20FRACTURE%20IMPLEMENTATION,(.zip%20file)) by Martínez-Pañeda et al., and further extended to simulate complex fracture patterns in digital rocks.
+This repository provides an implementation of phase-field fracture mechanics for geo-materials using the FEniCS finite element framework. The formulation is based on the approach by [Martínez-Pañeda et al.](https://doi.org/10.1016/j.compositesb.2019.04.003), and further extended to simulate complex fracture patterns in digital rocks & geomaterials.
 
 ## Overview
 
