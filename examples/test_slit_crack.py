@@ -1,3 +1,9 @@
+''' 
+    This code simulates a slit crack problem with a pre-existing damage field.
+
+    Copyright ⓒ 2025 Hanfeng Zhai
+    (hzhai@stanford.edu)
+'''
 from dolfin import *
 from mshr import *
 import argparse, sys
@@ -12,9 +18,11 @@ parser.add_argument("-lmbda", "--lambda_param", default=1.0e6, type=float, help=
 parser.add_argument("-mu", "--mu_param", default=1.0e6, type=float, help="shear modulus")
 parser.add_argument("-tol", "--tolerance", default=1e-3, type=float, help="tolerance")
 parser.add_argument("-deltaT", "--time_step", default=5e-2, type=float, help="time step interval")
+parser.add_argument("-crack_w", "--crack_width", default=1e-2, type=float, help="crack width")
 parser.add_argument("-u_r", "--displacement_ratio", default=0.005, type=float, help="displacement ratio")
-parser.add_argument("-mesh", "--mesh_cells", default=100, type=int, help="num of mesh cells")
+parser.add_argument("-mesh", "--mesh_cells", default=100, type=int, help="num of mesh cells") # key step #103 for 500 meshing
 parser.add_argument("-crack_len", "--precrack_length", default=0.3, type=float, help="precrack length")
+parser.add_argument("-crack_cent", "--precrack_center", default=[0.0, 0.0], type=list, help="precrack center")
 args = parser.parse_args()
 
 mesh = generate_mesh(Rectangle(Point(-0.5, -0.5), Point(0.5, 0.5)), args.mesh_cells)
@@ -28,13 +36,16 @@ W = VectorFunctionSpace(mesh, 'CG', 1)
 WW = FunctionSpace(mesh, 'DG', 0)
 
 '''Define the Precrack function'''
-def Precrack(x):
-    x_pos, y_pos = 0.0, 0.0
+def SlitCrack(x):
+    x_pos, y_pos = args.precrack_center
     '''Define the Precrack function (a short horizontal line centered at x=x_pos)'''
-    return abs(x[1]-y_pos) < 1e-2 and (-args.precrack_length/2 <= x[0]-x_pos <= args.precrack_length/2)
+    return abs(x[1]-y_pos) < args.crack_width and \
+        (-args.precrack_length/2 <= x[0]-x_pos <= args.precrack_length/2)
 
+Precrack = [SlitCrack]
 '''Instantiate and run the fracture mechanics simulation'''
 frac_mech = fracture_mechanics(V, W, WW, mesh, Precrack, args, output_dir)
-frac_mech.solve(total_time=0.18) # Key fracture step: 164
+frac_mech.solve(total_time=0.18) # Key fracture step: 117
 frac_mech.print_info() # class information
-print('Simulation completed')
+
+print(f'{frac_mech.color.GREEN}Simulation completed{frac_mech.color.RESET}!')
