@@ -27,7 +27,10 @@ class fracture_mechanics:
         self.bctop = DirichletBC(self.W.sub(1), self.load, self.top)
         self.bc_u = [self.bcbot, self.bctop]
         # Phase-field BC: set phase = 1.0 on the Precrack subdomain.
-        self.bc_phi = DirichletBC(self.V, Constant(1.0), Precrack)
+        BCs_phi = []
+        for precrack in Precrack:
+            BCs_phi.append(DirichletBC(self.V, Constant(1.0), precrack))
+        self.bc_phi = BCs_phi # DirichletBC(self.V, Constant(1.0), Precrack)
 
         # Define trial and test functions for the phase field (p) and displacement (u)
         self.p, self.q = TrialFunction(self.V), TestFunction(self.V)
@@ -134,6 +137,8 @@ class fracture_mechanics:
                     
                     if iter >= 10:
                         self.deltaT /= 10 # reduce time step if convergence is slow
+                        if iter >= 100:
+                            self.deltaT /= 10 # keep reducing time step
                         tqdm.write(f' ---> {self.color.RED}Itr{self.color.RESET}: {iter}, {self.color.RED}Δt{self.color.RESET}:{self.deltaT}, {self.color.RED}t{self.color.RESET}: {self.t}')
                         break
 
