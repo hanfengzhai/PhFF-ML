@@ -113,7 +113,8 @@ class fracture_mechanics:
         self.top.mark(boundaries, 1)
         ds = Measure("ds", subdomain_data=boundaries)
         n = FacetNormal(self.mesh)
-        
+
+        curr_step = 0
         with tqdm(total=total_time*1.5, desc='FEniCS Phase-Field Fracture Steps') as pbar:
             while self.t <= total_time:
                 self.t += self.deltaT
@@ -143,15 +144,39 @@ class fracture_mechanics:
                         break
 
                     if err < self.tol:
+                        curr_step += 1
                         # Save phase field and compute traction
                         self.conc_f << self.pnew
                         Traction = dot(self.sigma(self.unew), n)
                         fy = assemble(Traction[1]*ds(1))
                         self.fname.write(f"{self.t*self.u_r}\t{fy}\n")
-                        tqdm.write(f' ---> {self.color.BLUE}Itr{self.color.RESET}: {iter}, {self.color.BLUE}Δt{self.color.RESET}:{self.deltaT}, {self.color.BLUE}t{self.color.RESET}: {self.t}')
+                        tqdm.write(f' ---> {self.color.BLUE}Itr{self.color.RESET}: {iter}, {self.color.BLUE}Δt{self.color.RESET}:{self.deltaT}, {self.color.BLUE}t{self.color.RESET}: {self.t}, {self.color.BLUE}step{self.color.RESET}: {curr_step}')
                         
                     pbar.update(self.deltaT)
         self.fname.close()
+        
+    def extract_phase_field_val(self, phase_coeff=None, target_degree=1):
+        self.phase_func = interpolate(phase_coeff, self.V)
+        self.phase_values = self.phase_func.compute_vertex_values(self.mesh)
+    
+    def extract_phase_positions(self, threshold=0.95):
+        mesh_coord = self.mesh.coordinates()
+        
+        pore_ind = np.where(self.phase_values >= threshold)[0]
+        x_coords = mesh_coord[pore_ind, 0]
+        y_coords = mesh_coord[pore_ind, 1]
+        return np.array([x_coords, y_coords])
+    
+    def plot_phase_positions(self, pore_pos, threshold=0.95, keyword='before'):
+        plt.figure(figsize=(5, 5))
+        x_coords, y_coords = pore_pos[0], pore_pos[1]
+        plt.scatter(x_coords, y_coords, s=2, c='darkred', label=f'Phase >= {threshold}', alpha=0.5)
+        plt.xlabel(r"$X$"); plt.ylabel(r"$Y$")
+        plt.legend()
+        plt.gca().set_aspect('equal')
+        plt.tight_layout()
+        plt.savefig(f"{self.output_dir}/phase_pos_{keyword}.png", dpi=300, transparent=True)
+        plt.close()
     
     def plot_force_disp(self, keyword='crack'):
         force_disp = np.loadtxt(f"{self.output_dir}/ForcevsDisp.txt")

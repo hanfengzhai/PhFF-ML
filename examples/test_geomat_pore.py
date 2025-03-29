@@ -47,9 +47,14 @@ RockPorePhase = create_phase_subdomain(phase_positions, x_min=-0.5, x_max=0.5, y
 
 Precrack = [RockPorePhase]
 '''Instantiate and run the fracture mechanics simulation'''
-frac_mech = fracture_mechanics(V, W, WW, mesh, Precrack, args, output_dir)
-frac_mech.solve(total_time=0.18) # Key fracture step: 117
-frac_mech.plot_force_disp(keyword='slit') # plot force-displacement curve
+frac_mech = fracture_mechanics(V, W, WW, mesh, Precrack, args, output_dir) 
+
+frac_mech.solve(total_time=0.3) # Key fracture step: 117
+frac_mech.extract_phase_field_val(phase_coeff=frac_mech.pnew) # extract phase field value
+pore_pos = frac_mech.extract_phase_positions() # extract pore positions
+frac_mech.plot_phase_positions(pore_pos, keyword='after') # plot pore positions
+
+frac_mech.plot_force_disp(keyword='geomat') # plot force-displacement curve
 frac_mech.print_info() # class information
 
 print(f'{frac_mech.color.GREEN}Simulation completed{frac_mech.color.RESET}!')
