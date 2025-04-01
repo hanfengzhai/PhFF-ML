@@ -8,12 +8,10 @@ class SolidMechanics2D_Homogenization:
         self.E = E
         self.nu = nu
 
-        # Function spaces for displacement and stress/strain
         self.V = VectorFunctionSpace(mesh, "CG", 1)
         self.W = TensorFunctionSpace(mesh, "DG", 0)
         self.dx = Measure("dx", domain=self.mesh)
-
-        # Lame parameters (for plane strain)
+        
         self.lmbda = (E * nu) / ((1 + nu) * (1 - 2*nu))
         self.mu = E / (2*(1+nu))
     
@@ -48,13 +46,11 @@ class SolidMechanics2D_Homogenization:
         else:
             raise ValueError("Unknown load type")
 
-        # Variational formulation: a(u,v) = 0 (no body force)
         a = inner(self.stress(u_trial), self.strain(v)) * self.dx
         L = Constant(0.0) * v[0] * self.dx
 
         solve(a == L, u_sol, bcs)
 
-        # Project strain and stress for postprocessing
         eps_field = project(self.strain(u_sol), self.W)
         sig_field = project(self.stress(u_sol), self.W)
         vol = assemble(Constant(1.0) * self.dx)
@@ -67,8 +63,7 @@ class SolidMechanics2D_Homogenization:
                 avg_sig[i,j] = assemble(sig_field[i,j] * self.dx) / vol
 
         # Convert to Voigt notation for 2D plane strain:
-        # Strain vector: [ε_xx, ε_yy, 2ε_xy]
-        # Stress vector: [σ_xx, σ_yy, σ_xy]
+        # Strain vector: [ε_xx, ε_yy, 2ε_xy]; Stress vector: [σ_xx, σ_yy, σ_xy]
         eps_vec = np.array([avg_eps[0,0], avg_eps[1,1], 2.0 * avg_eps[0,1]])
         sig_vec = np.array([avg_sig[0,0], avg_sig[1,1], avg_sig[0,1]])
         return eps_vec, sig_vec
@@ -90,28 +85,13 @@ class SolidMechanics2D_Homogenization:
         return C_eff
 
 def build_full_6x6_stiffness(C_eff_2D):
-    """
-    Given the 2D effective stiffness matrix (3x3 in Voigt notation for plane strain):
-      C_eff_2D = [C11_2D, C12_2D,  ? ]
-    we extract effective in-plane moduli assuming:
-        C11_2D = E_eff/(1-nu_eff^2)
-        C12_2D = nu_eff*E_eff/(1-nu_eff^2)
-        C33_2D = G_eff  where G_eff = E_eff/(2*(1+nu_eff))
-    Thus, we can compute:
-        nu_eff = C12_2D / C11_2D
-        E_eff = C11_2D * (1 - nu_eff**2)
-    Then, under the assumption that the full 3D material is isotropic,
-    we compute:
-        lam_eff = (nu_eff * E_eff) / ((1+nu_eff)*(1-2*nu_eff))
-        mu_eff  = E_eff / (2*(1+nu_eff))
-    and build the 6x6 stiffness tensor:
-    
+    """ - Stiffness matrix:
       [ C11, C12, C12,  0,    0,    0 ]
       [ C12, C11, C12,  0,    0,    0 ]
       [ C12, C12, C11,  0,    0,    0 ]
-      [  0,   0,   0,  mu,    0,    0 ]
-      [  0,   0,   0,   0,   mu,    0 ]
-      [  0,   0,   0,   0,    0,   mu ]
+      [  0,   0,   0,  C33,   0,    0 ]
+      [  0,   0,   0,   0,   C33,   0 ]
+      [  0,   0,   0,   0,    0,  C33 ]
     """
     # Extract effective 2D stiffness components
     C11_2D = C_eff_2D[0,0]
@@ -125,8 +105,6 @@ def build_full_6x6_stiffness(C_eff_2D):
     # G_eff = E_eff/(2*(1+nu_eff)) ~ C33_2D
 
     # Now, compute the 3D Lamé parameters for an isotropic material
-    # lam_eff = (nu_eff * E_eff) / ((1+nu_eff)*(1-2*nu_eff))
-    # mu_eff  = E_eff / (2*(1+nu_eff))
     C11_3D = C11_2D #lam_eff + 2*mu_eff
     C12_3D = C12_2D #lam_eff
     mu_eff = C33_2D
