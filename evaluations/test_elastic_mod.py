@@ -1,173 +1,60 @@
 from dolfin import *
 import numpy as np
+import argparse, sys, os
 import atomman as am  # Ensure atomman is installed
+sys.path.append('../src/')
+from solid_mech_utils import SolidMech2D_Homogenization
+from fem_visualize_utils import mesh_visualizer, init_color_object
+color = init_color_object()
 
-class SolidMechanics2D_Homogenization:
-    def __init__(self, mesh, E, nu):
-        self.mesh = mesh
-        self.E = E
-        self.nu = nu
-
-        self.V = VectorFunctionSpace(mesh, "CG", 1)
-        self.W = TensorFunctionSpace(mesh, "DG", 0)
-        self.dx = Measure("dx", domain=self.mesh)
-        
-        self.lmbda = (E * nu) / ((1 + nu) * (1 - 2*nu))
-        self.mu = E / (2*(1+nu))
-    
-    def strain(self, u):
-        return sym(grad(u))
-    
-    def stress(self, u):
-        eps = self.strain(u)
-        return self.lmbda * tr(eps) * Identity(2) + 2 * self.mu * eps
-
-    def solve_load_case(self, load_type):
-        u_trial = TrialFunction(self.V)
-        v = TestFunction(self.V)
-        u_sol = Function(self.V)
-
-        # Define boundary conditions for the load cases
-        bcs = []
-        if load_type == "tension_x":
-            bc0 = DirichletBC(self.V.sub(0), Constant(0.0), "on_boundary && near(x[0], 0)")
-            bc1 = DirichletBC(self.V.sub(0), Constant(1.0), "on_boundary && near(x[0], 1)")
-            bcs = [bc0, bc1]
-        elif load_type == "tension_y":
-            bc0 = DirichletBC(self.V.sub(1), Constant(0.0), "on_boundary && near(x[1], 0)")
-            bc1 = DirichletBC(self.V.sub(1), Constant(1.0), "on_boundary && near(x[1], 1)")
-            bcs = [bc0, bc1]
-        elif load_type == "shear_xy":
-            bc_bottom = DirichletBC(self.V.sub(0), Constant(-1.0), "on_boundary && near(x[1], 0)")
-            bc_top = DirichletBC(self.V.sub(0), Constant(1.0), "on_boundary && near(x[1], 1)")
-            # Pin one corner to remove rigid-body motion.
-            corner = DirichletBC(self.V.sub(1), Constant(0.0), "on_boundary && near(x[0], 0) && near(x[1], 0)")
-            bcs = [bc_bottom, bc_top, corner]
-        else:
-            raise ValueError("Unknown load type")
-
-        a = inner(self.stress(u_trial), self.strain(v)) * self.dx
-        L = Constant(0.0) * v[0] * self.dx
-
-        solve(a == L, u_sol, bcs)
-
-        eps_field = project(self.strain(u_sol), self.W)
-        sig_field = project(self.stress(u_sol), self.W)
-        vol = assemble(Constant(1.0) * self.dx)
-
-        avg_eps = np.zeros((2,2))
-        avg_sig = np.zeros((2,2))
-        for i in range(2):
-            for j in range(2):
-                avg_eps[i,j] = assemble(eps_field[i,j] * self.dx) / vol
-                avg_sig[i,j] = assemble(sig_field[i,j] * self.dx) / vol
-
-        # Convert to Voigt notation for 2D plane strain:
-        # Strain vector: [ε_xx, ε_yy, 2ε_xy]; Stress vector: [σ_xx, σ_yy, σ_xy]
-        eps_vec = np.array([avg_eps[0,0], avg_eps[1,1], 2.0 * avg_eps[0,1]])
-        sig_vec = np.array([avg_sig[0,0], avg_sig[1,1], avg_sig[0,1]])
-        return eps_vec, sig_vec
-
-    def compute_stiffness_matrix(self):
-        # Define the three independent load cases
-        eps_mat = np.zeros((3,3))
-        sig_mat = np.zeros((3,3))
-        load_cases = ["tension_x", "tension_y", "shear_xy"]
-        for i, load in enumerate(load_cases):
-            eps_vec, sig_vec = self.solve_load_case(load)
-            eps_mat[:, i] = eps_vec
-            sig_mat[:, i] = sig_vec
-            print(f"Load case {load}: eps = {eps_vec}, sig = {sig_vec}")
-
-        # Effective 2D stiffness matrix in Voigt notation: sig = C_eff * eps
-        C_eff = np.dot(sig_mat, np.linalg.inv(eps_mat))
-        self.C_eff_2D = C_eff
-        return C_eff
-
-def build_full_6x6_stiffness(C_eff_2D):
-    """ - Stiffness matrix:
-      [ C11, C12, C12,  0,    0,    0 ]
-      [ C12, C11, C12,  0,    0,    0 ]
-      [ C12, C12, C11,  0,    0,    0 ]
-      [  0,   0,   0,  C33,   0,    0 ]
-      [  0,   0,   0,   0,   C33,   0 ]
-      [  0,   0,   0,   0,    0,  C33 ]
-    """
-    # Extract effective 2D stiffness components
-    C11_2D = C_eff_2D[0,0]
-    C12_2D = C_eff_2D[0,1]
-    C33_2D = C_eff_2D[2,2]  # effective shear modulus in 2D
-
-    # Compute effective in-plane Poisson's ratio and Young's modulus
-    nu_eff = C12_2D / C11_2D
-    E_eff = C11_2D * (1 - nu_eff**2)
-    # You may also check that the computed shear modulus satisfies:
-    # G_eff = E_eff/(2*(1+nu_eff)) ~ C33_2D
-
-    # Now, compute the 3D Lamé parameters for an isotropic material
-    C11_3D = C11_2D #lam_eff + 2*mu_eff
-    C12_3D = C12_2D #lam_eff
-    mu_eff = C33_2D
-
-    # Build the full 6x6 stiffness tensor in Voigt notation
-    C_full = np.array([
-        [C11_3D, C12_3D, C12_3D,    0,      0,      0],
-        [C12_3D, C11_3D, C12_3D,    0,      0,      0],
-        [C12_3D, C12_3D, C11_3D,    0,      0,      0],
-        [    0,      0,      0,  mu_eff,     0,      0],
-        [    0,      0,      0,      0,  mu_eff,     0],
-        [    0,      0,      0,      0,      0,  mu_eff]
-        ])
-    return C_full
-
-def compute_bulk_shear_moduli(C_full):
-    """
-    Compute the bulk and shear moduli using atomman on the full 6x6 stiffness matrix.
-    """
-    C = am.ElasticConstants(Cij=C_full)
-    bulk_voigt  = C.bulk("Voigt")
-    bulk_reuss  = C.bulk("Reuss")
-    bulk_hill   = C.bulk("Hill")
-    shear_voigt = C.shear("Voigt")
-    shear_reuss = C.shear("Reuss")
-    shear_hill  = C.shear("Hill")
-    
-    return {
-        "bulk_voigt": bulk_voigt,
-        "bulk_reuss": bulk_reuss,
-        "bulk_hill": bulk_hill,
-        "shear_voigt": shear_voigt,
-        "shear_reuss": shear_reuss,
-        "shear_hill": shear_hill,
-    }
-
-# ---- RUN THE 2D HOMOGENIZATION SIMULATION ----
 if __name__ == "__main__":
-    # Create a unit square mesh (refinement level can be adjusted)
-    mesh = UnitSquareMesh(20, 20)
-    E = 70e9    # Young's modulus in Pa
-    nu = 0.33   # Poisson's ratio
-    
-    K_ref = E / (3 * (1 - 2 * nu))
-    G_ref = E / (2 * (1 + nu))
+    parser = argparse.ArgumentParser(description="Specify the simulation parameters")
+    parser.add_argument("-Nmesh", "--mesh_num", default=100, type=int, help='Number of mesh cells')
+    parser.add_argument("-Nmark", "--marker_num", default=75, type=int, help='Number of markers')
+    parser.add_argument("-boxlen", "--box_length", default=10.0, type=float, help='Length of the box')
+    parser.add_argument("-poro", "--porosity", default=0.3, type=float, help='Porosity of the material')
+    parser.add_argument("-output", "--output_dir", default="ElasModTestResDir", type=str, help='Output folder')
+    args = parser.parse_args()
+    np.random.seed(0)
+    if args.output_dir not in os.listdir():
+        os.mkdir(args.output_dir)
 
-    # Perform 2D plane strain homogenization
-    solver = SolidMechanics2D_Homogenization(mesh, E, nu)
-    C_eff_2D = solver.compute_stiffness_matrix()
-    print("Effective 3x3 Stiffness Matrix C_eff (2D, Voigt notation):")
-    print(C_eff_2D)
+    Lx, Ly = args.box_length, args.box_length
+    mesh = RectangleMesh(Point(0, 0), Point(Lx, Ly), args.mesh_num, args.mesh_num)
+    visualizer = mesh_visualizer(mesh, output_folder=args.output_dir)
     
-    # Build the full 6x6 stiffness tensor using effective in-plane moduli
-    C_full = build_full_6x6_stiffness(C_eff_2D)
-    print("\nFull 6x6 Stiffness Matrix C (Voigt notation, isotropic assumption):")
-    print(C_full)
+    nx, ny = args.marker_num, args.marker_num
+    marker_array = np.ones((ny+1, nx+1))
     
-    # Compute effective moduli using atomman on the 6x6 matrix
-    moduli = compute_bulk_shear_moduli(C_full)
-    print("\nBulk and Shear Moduli from atomman:")
-    print(f"Bulk (Voigt): {moduli['bulk_voigt']}")
-    print(f"Bulk (Reuss): {moduli['bulk_reuss']}")
-    print(f"Bulk (Hill): {moduli['bulk_hill']}")
-    print(f"Shear (Voigt): {moduli['shear_voigt']}")
-    print(f"Shear (Reuss): {moduli['shear_reuss']}")
-    print(f"Shear (Hill): {moduli['shear_hill']}")
+    center_x, center_y = int(nx / 2), int(ny / 2)
+    radius = int(min(nx, ny) / 4)
+    
+    markers = MeshFunction("size_t", mesh, mesh.topology().dim(), 0)
+    for cell in cells(mesh):
+        x, y = cell.midpoint().x(), cell.midpoint().y()
+        x_idx = min(int(round(x / Lx * nx)), nx)
+        y_idx = min(int(round(y / Ly * ny)), ny)
+        markers[cell] = int(marker_array[y_idx, x_idx])
+
+    visualizer.visualize_marker(marker_array)
+    File(f"{args.output_dir}/markers.pvd") << markers
+    
+    material_parameters = {
+                        0: (1e-2, 0.49),  # (Young's modulus, Poisson's ratio)
+                        1: (70e9, 0.33)}
+    
+    FEM_solver = SolidMech2D_Homogenization(mesh, markers, material_parameters)
+    
+    FEM_solver.compute_stiffness_matrix(print_info=True)
+    FEM_solver.build_full_6x6_stiffness(print_info=True)
+    
+    FEM_solver.compute_bulk_shear_moduli()
+    FEM_solver.print_all_moduli_from_C()
+    
+    FEM_solver.characterize_moduli(print_info=True)
+    FEM_solver.print_info()
+
+    if np.allclose(FEM_solver.bulk_hill / FEM_solver.K_solid, 1.0):
+        print(f'test for bulk moduli using Hill avg. {color.GREEN}PASSED{color.RESET}')
+    if np.allclose(FEM_solver.shear_hill / FEM_solver.G_solid, 1.0):
+        print(f'test for shear moduli using Hill avg. {color.GREEN}PASSED{color.RESET}')
