@@ -1,9 +1,5 @@
 # Phase-Field Fracture Modeling of Geo-Materials
 
-> **Author:** Hanfeng Zhai  
-> **Affiliation:** Department of Mechanical Engineering, Stanford University  
-> **Email:** `hzhai@stanford.edu`  
-
 ---
 
 This repository provides an implementation of phase-field fracture mechanics for geo-materials using the FEniCS finite element framework. The formulation is based on the approach by [Hirshikesh et al.](https://doi.org/10.1016/j.compositesb.2019.04.003), and further extended to simulate complex fracture patterns in digital rocks & geomaterials.
@@ -32,6 +28,12 @@ This repository provides an implementation of phase-field fracture mechanics for
    ```bash
    conda install -c conda-forge fenics mshr numpy matplotlib
 
+
+## Contact
+
+> **Author:** Hanfeng Zhai  
+> **Affiliation:** Department of Mechanical Engineering, Stanford University  
+> **Email:** `hzhai@stanford.edu`  
 
 ## References
 
