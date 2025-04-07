@@ -15,12 +15,7 @@
     python3 -i eval_gassman_eqn.py
     ```
 
-4. To analyze the anisotropic effects of crack propagation, please run the following command in your terminal:
-    ```
-    python3 -i eval_anisotropy.py
-    ```
-
-5. To perform numerical analysis of the FEA methods, please run the following command in your terminal:
+4. To perform numerical analysis of the FEA methods, please run the following command in your terminal:
     ```
     python3 -i eval_numerical.py
     ```

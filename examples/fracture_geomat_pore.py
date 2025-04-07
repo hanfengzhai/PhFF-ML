@@ -51,7 +51,7 @@ frac_mech = fracture_mechanics(V, W, WW, mesh, Precrack, args, output_dir)
 
 frac_mech.solve(total_time=0.3) # Key fracture step: 117
 frac_mech.extract_phase_field_val(phase_coeff=frac_mech.pnew) # extract phase field value
-pore_pos = frac_mech.extract_phase_positions() # extract pore positions
+pore_pos = frac_mech.extract_phase_positions(threshold=0.9) # extract pore positions
 frac_mech.plot_phase_positions(pore_pos, keyword='after') # plot pore positions
 
 frac_mech.plot_force_disp(keyword='geomat') # plot force-displacement curve

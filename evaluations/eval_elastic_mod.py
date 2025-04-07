@@ -1,10 +1,10 @@
 from dolfin import *
-import numpy as np
+import numpy as np, atomman as am
 import argparse, sys, os
-import atomman as am  # Ensure atomman is installed
 sys.path.append('../src/')
 from solid_mech_utils import SolidMech2D_Homogenization
 from fem_visualize_utils import mesh_visualizer
+from crack_geometry_utils import generate_marker_array, create_mesh_markers
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Specify the simulation parameters")
@@ -14,47 +14,36 @@ if __name__ == "__main__":
     parser.add_argument("-poro", "--porosity", default=0.3, type=float, help='Porosity of the material')
     parser.add_argument("-output", "--output_dir", default="ElasModResultsDir", type=str, help='Output folder')
     args = parser.parse_args()
+
     np.random.seed(0)
     if args.output_dir not in os.listdir():
         os.mkdir(args.output_dir)
 
     Lx, Ly = args.box_length, args.box_length
     mesh = RectangleMesh(Point(0, 0), Point(Lx, Ly), args.mesh_num, args.mesh_num)
-
     visualizer = mesh_visualizer(mesh, output_folder=args.output_dir)
-    
-    nx, ny = args.marker_num, args.marker_num
-    marker_array = np.ones((ny+1, nx+1))
-    
-    center_x = int(nx / 2)
-    center_y = int(ny / 2)
-    radius = int(min(nx, ny) / 4)
-    for i in range(ny+1):
-        for j in range(nx+1):
-            if (i - center_y)**2 + (j - center_x)**2 <= radius**2:
-                marker_array[i, j] = 0
 
-    markers = MeshFunction("size_t", mesh, mesh.topology().dim(), 0)
-    for cell in cells(mesh):
-        x, y = cell.midpoint().x(), cell.midpoint().y()
-        x_idx = min(int(round(x / Lx * nx)), nx)
-        y_idx = min(int(round(y / Ly * ny)), ny)
-        markers[cell] = int(marker_array[y_idx, x_idx])
-    
+    '''Define marker grid dimensions'''
+    nx, ny = args.marker_num, args.marker_num
+    '''Generate marker array with a circular hole'''
+    marker_array = generate_marker_array(nx, ny)
+
+    '''Visualize the marker array and create the mesh markers'''
     visualizer.visualize_marker(marker_array)
+    markers = create_mesh_markers(mesh, marker_array, nx, ny, Lx, Ly)
     File(f"{args.output_dir}/markers.pvd") << markers
-    
-    material_parameters = {
-                        0: (1e-2, 0.49),  # (Young's modulus, Poisson's ratio)
-                        1: (70e9, 0.33)}
-    
+
+    material_parameters = {# (Young's modulus, Poisson's ratio -- taking solid assumption) 
+        0: (1e-2, 0.49),  # -- for the hole phase (e.g., air, water, etc.)
+        1: (70e9, 0.33)}   # --- for matrix phase (e.g., mineral, concrete, etc.)
+
+    '''Input the geometry of the 2D heterogeneous material'''
     FEM_solver = SolidMech2D_Homogenization(mesh, markers, material_parameters)
-    
+
     FEM_solver.compute_stiffness_matrix(print_info=True)
     FEM_solver.build_full_6x6_stiffness(print_info=True)
-    
     FEM_solver.compute_bulk_shear_moduli()
     FEM_solver.print_all_moduli_from_C()
-    
     FEM_solver.characterize_moduli(print_info=True)
+    '''Finish solution'''
     FEM_solver.print_info()
