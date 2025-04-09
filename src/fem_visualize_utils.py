@@ -7,6 +7,16 @@ from tqdm import tqdm
 
 def init_color_object():
     color = type('', (), {})() # initialize an empty object to contain colors in a terminal
+
+    color.RESET = '\033[0m'
+    color.BOLD = '\033[1m'
+    color.DIM = '\033[2m'
+    color.ITALIC = '\033[3m'
+    color.UNDERLINE = '\033[4m'
+    color.BLINK = '\033[5m'
+    color.REVERSE = '\033[7m'
+    color.HIDDEN = '\033[8m'
+    
     color.BLUE   = "\033[94m"
     color.GREEN  = "\033[92m"
     color.YELLOW = "\033[93m"
@@ -25,6 +35,24 @@ def init_color_object():
     color.LIGHT_YELLOW = "\033[93m"
     color.BROWN   = "\033[38;5;94m"   # Brown approximation using ANSI 256 colors
     color.LIGHT_GRAY  = "\033[37m"
+
+    color.BG_BLACK = '\033[40m'
+    color.BG_RED = '\033[41m'
+    color.BG_GREEN = '\033[42m'
+    color.BG_YELLOW = '\033[43m'
+    color.BG_BLUE = '\033[44m'
+    color.BG_MAGENTA = '\033[45m'
+    color.BG_CYAN = '\033[46m'
+    color.BG_WHITE = '\033[47m'
+    color.BG_BRIGHT_BLACK = '\033[100m'
+    color.BG_BRIGHT_RED = '\033[101m'
+    color.BG_BRIGHT_GREEN = '\033[102m'
+    color.BG_BRIGHT_YELLOW = '\033[103m'
+    color.BG_BRIGHT_BLUE = '\033[104m'
+    color.BG_BRIGHT_MAGENTA = '\033[105m'
+    color.BG_BRIGHT_CYAN = '\033[106m'
+    color.BG_BRIGHT_WHITE = '\033[107m'
+
     return color
 
 
