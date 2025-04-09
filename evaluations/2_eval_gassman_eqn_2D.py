@@ -10,10 +10,8 @@ set_log_level(50)
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Homogenized Elastic Moduli for Porous Media: Dry vs. Saturated")
-    parser.add_argument("-Nmesh", "--mesh_num", default=100, type=int, help="Number of mesh cells")
-    parser.add_argument("-Nmark", "--marker_num", default=75, type=int, help="Number of markers")
-    parser.add_argument("-boxlen", "--box_length", default=10.0, type=float, help="Length of the domain")
-    parser.add_argument("-output", "--output_dir", default="GassmanResultsDir", type=str, help="Output folder")
+    parser.add_argument("-mesh_dir", "--mesh_dir", default="Markers", type=str, help='Folder for mesh & marker')
+    parser.add_argument("-output", "--output_dir", default="GassmanResults", type=str, help="Output folder")
     args = parser.parse_args()
     np.random.seed(0)
     if args.output_dir not in os.listdir():
@@ -22,21 +20,19 @@ if __name__ == "__main__":
     # --------------------------------------------------------------------------
     # 1) Generate mesh and marker array (circular pore)
     # --------------------------------------------------------------------------
-    Lx, Ly = args.box_length, args.box_length
-    mesh = RectangleMesh(Point(0, 0), Point(Lx, Ly), args.mesh_num, args.mesh_num)
-    visualizer = mesh_visualizer(mesh, output_folder=args.output_dir)
-
-    nx, ny = args.marker_num, args.marker_num
-    marker_array = generate_spherical_hole_marker_array(nx, ny)
-    visualizer.visualize_marker(marker_array)
-    markers = create_mesh_markers(mesh, marker_array, nx, ny, Lx, Ly)
-    File(f"{args.output_dir}/markers.pvd") << markers
+    mesh = Mesh()
+    with XDMFFile(f"{args.mesh_dir}/mesh.xdmf") as mesh_file:
+        mesh_file.read(mesh)
+    
+    markers = MeshFunction("size_t", mesh, mesh.topology().dim())
+    with XDMFFile(f"{args.mesh_dir}/markers.xdmf") as markers_file:
+        markers_file.read(markers)
 
     # --------------------------------------------------------------------------
     # 2) Estimate porosity from marker array
     # --------------------------------------------------------------------------
-    total_markers = (ny + 1) * (nx + 1)
-    pore_count = np.sum(marker_array == 0)
+    total_markers = markers.size()
+    pore_count = np.sum(markers.array() == 0)
     porosity = pore_count / total_markers
     print(f"{colors.GREEN}Estimated porosity from markers:{colors.RESET}", porosity)
 
