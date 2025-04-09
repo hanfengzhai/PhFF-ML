@@ -5,6 +5,7 @@ sys.path.append('../src/')
 from solid_mech_utils import SolidMech2D_Homogenization
 from fem_visualize_utils import mesh_visualizer, init_color_object
 from crack_geometry_utils import *
+set_log_level(50)
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Specify the simulation parameters")

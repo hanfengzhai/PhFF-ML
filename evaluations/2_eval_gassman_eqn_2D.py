@@ -6,6 +6,7 @@ from solid_mech_utils import Elasticity2D
 from fem_visualize_utils import mesh_visualizer, init_color_object
 from crack_geometry_utils import generate_spherical_hole_marker_array, create_mesh_markers
 colors = init_color_object()
+set_log_level(50)
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Homogenized Elastic Moduli for Porous Media: Dry vs. Saturated")
