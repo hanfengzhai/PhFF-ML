@@ -160,17 +160,18 @@ class fracture_mechanics:
         self.phase_values = self.phase_func.compute_vertex_values(self.mesh)
     
     def extract_phase_positions(self, threshold=0.95):
+        self.phase_threshold = threshold
         mesh_coord = self.mesh.coordinates()
         
-        pore_ind = np.where(self.phase_values >= threshold)[0]
+        pore_ind = np.where(self.phase_values >= self.phase_threshold)[0]
         x_coords = mesh_coord[pore_ind, 0]
         y_coords = mesh_coord[pore_ind, 1]
         return np.array([x_coords, y_coords])
     
-    def plot_phase_positions(self, pore_pos, threshold=0.95, keyword='before'):
+    def plot_phase_positions(self, pore_pos, keyword='before'):
         plt.figure(figsize=(5, 5))
         x_coords, y_coords = pore_pos[0], pore_pos[1]
-        plt.scatter(x_coords, y_coords, s=2, c='darkred', label=f'Phase >= {threshold}', alpha=0.5)
+        plt.scatter(x_coords, y_coords, s=2, c='darkred', label=f'Phase >= {self.phase_threshold}', alpha=0.5)
         plt.xlabel(r"$X$"); plt.ylabel(r"$Y$")
         plt.legend()
         plt.gca().set_aspect('equal')
