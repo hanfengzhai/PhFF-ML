@@ -30,21 +30,7 @@ def create_phase_subdomain(phase_positions, x_min=-0.5, x_max=0.5, y_min=-0.5, y
     return PhaseSubDomain(mask, x_min, x_max, y_min, y_max)
 
 
-def generate_marker_array(nx, ny, hole_center=None, hole_radius=None):
-    """
-    Generate a 2D marker array where '1' indicates the matrix material
-    and '0' indicates a hole (different phase).
-
-    Parameters:
-        nx, ny (int): Number of markers along the x and y directions.
-        hole_center (tuple, optional): (x, y) coordinates for the hole's center.
-            If not provided, defaults to the center of the array.
-        hole_radius (int, optional): Radius of the circular hole.
-            If not provided, defaults to min(nx, ny) / 4.
-
-    Returns:
-        np.ndarray: 2D array of markers with dimensions (ny+1, nx+1).
-    """
+def generate_spherical_hole_marker_array(nx, ny, hole_center=None, hole_radius=None):
     marker_array = np.ones((ny+1, nx+1), dtype=int)
     if hole_center is None:
         hole_center = (nx // 2, ny // 2)
@@ -56,6 +42,36 @@ def generate_marker_array(nx, ny, hole_center=None, hole_radius=None):
             if (i - hole_center[1])**2 + (j - hole_center[0])**2 <= hole_radius**2:
                 marker_array[i, j] = 0
     return marker_array
+
+
+def generate_channel_marker_array(nx, ny, channel_width=None, orientation="horizontal"):
+    marker_array = np.ones((ny+1, nx+1), dtype=int)
+    if channel_width is None:
+        channel_width = min(nx, ny) // 4
+
+    if orientation.lower() == "vertical":
+        # Create a vertical channel in the middle along x
+        x_center = nx // 2
+        x_left = x_center - channel_width // 2
+        x_right = x_center + channel_width // 2
+        for i in range(ny+1):
+            for j in range(nx+1):
+                if x_left <= j <= x_right:
+                    marker_array[i, j] = 0
+    elif orientation.lower() == "horizontal":
+        # Create a horizontal channel in the middle along y
+        y_center = ny // 2
+        y_bottom = y_center - channel_width // 2
+        y_top = y_center + channel_width // 2
+        for i in range(ny+1):
+            for j in range(nx+1):
+                if y_bottom <= i <= y_top:
+                    marker_array[i, j] = 0
+    else:
+        raise ValueError("orientation must be either 'vertical' or 'horizontal'")
+    
+    return marker_array
+
 
 
 def create_mesh_markers(mesh, marker_array, nx, ny, Lx, Ly):
