@@ -1,0 +1,45 @@
+from dolfin import *
+import argparse, sys, os
+sys.path.append('../src/')
+from fem_visualize_utils import mesh_visualizer, init_color_object
+from crack_geometry_utils import *
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Specify the simulation parameters")
+    parser.add_argument("-Nmesh", "--mesh_num", default=100, type=int, help='Number of mesh cells')
+    parser.add_argument("-Nmark", "--marker_num", default=75, type=int, help='Number of markers')
+    parser.add_argument("-boxlen", "--box_length", default=10.0, type=float, help='Length of the box')
+    parser.add_argument("-poro", "--porosity", default=0.3, type=float, help='Porosity of the material')
+    parser.add_argument("-mesh_dir", "--mesh_dir", default="Markers", type=str, help='Folder for mesh & marker')
+    args = parser.parse_args()
+    if args.mesh_dir not in os.listdir():
+        os.mkdir(args.mesh_dir)
+
+    Lx, Ly = args.box_length, args.box_length
+    mesh = RectangleMesh(Point(0, 0), Point(Lx, Ly), args.mesh_num, args.mesh_num)
+    visualizer = mesh_visualizer(mesh, output_folder=args.mesh_dir)
+
+    '''Define marker grid dimensions'''
+    nx, ny = args.marker_num, args.marker_num
+    '''Generate marker array with a circular hole'''
+    marker_array = generate_spherical_hole_marker_array(nx, ny)
+
+    '''Visualize the marker array and create the mesh markers'''
+    visualizer.visualize_marker(marker_array)
+    markers = create_mesh_markers(mesh, marker_array, nx, ny, Lx, Ly)
+    File(f"{args.mesh_dir}/markers_circular_hole.pvd") << markers
+
+    mesh_file = XDMFFile(f"{args.mesh_dir}/mesh.xdmf")
+    mesh_file.write(mesh)
+
+    markers_file = XDMFFile(f"{args.mesh_dir}/markers.xdmf")
+    markers_file.write(markers)
+
+    # Uncomment the following lines to read the mesh and markers back
+    # mesh_new = Mesh()
+    # with XDMFFile("Markers/mesh.xdmf") as mesh_file:
+    #     mesh_file.read(mesh_new)
+    
+    # markers_new = MeshFunction("size_t", mesh, mesh.topology().dim())
+    # with XDMFFile("Markers/markers.xdmf") as markers_file:
+    #     markers_file.read(markers_new)
