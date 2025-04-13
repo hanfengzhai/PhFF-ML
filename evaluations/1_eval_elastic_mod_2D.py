@@ -10,17 +10,18 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Specify the simulation parameters")
     parser.add_argument("-mesh_dir", "--mesh_dir", default="Markers", type=str, help='Folder for mesh & marker')
     parser.add_argument("-output", "--output_dir", default="ElasModResults", type=str, help='Output folder')
+    parser.add_argument("-keyword", "--keyword", default="SphericalHole", type=str, help='Keyword for the marker array')
     args = parser.parse_args()
 
     if args.output_dir not in os.listdir():
         os.mkdir(args.output_dir)
 
     mesh = Mesh()
-    with XDMFFile(f"{args.mesh_dir}/mesh_{args.keyword}_{args.dimension}D.xdmf") as mesh_file:
+    with XDMFFile(f"{args.mesh_dir}/mesh_{args.keyword}_2D.xdmf") as mesh_file:
         mesh_file.read(mesh)
     
     markers = MeshFunction("size_t", mesh, mesh.topology().dim())
-    with XDMFFile(f"{args.mesh_dir}/markers_{args.keyword}_{args.dimension}D.xdmf") as markers_file:
+    with XDMFFile(f"{args.mesh_dir}/markers_{args.keyword}_2D.xdmf") as markers_file:
         markers_file.read(markers)
 
     material_parameters = {# (Young's modulus, Poisson's ratio -- taking solid assumption) 

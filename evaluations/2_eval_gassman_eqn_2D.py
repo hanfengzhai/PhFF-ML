@@ -4,7 +4,7 @@ import argparse, sys, os
 sys.path.append('../src/')
 from solid_mech_utils import Elasticity2D
 from fem_visualize_utils import mesh_visualizer, init_color_object
-from crack_geometry_utils import generate_spherical_hole_marker_array, create_mesh_markers
+from crack_geometry_utils import generate_spherical_hole_marker_array
 colors = init_color_object()
 set_log_level(50)
 
@@ -12,6 +12,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Homogenized Elastic Moduli for Porous Media: Dry vs. Saturated")
     parser.add_argument("-mesh_dir", "--mesh_dir", default="Markers", type=str, help='Folder for mesh & marker')
     parser.add_argument("-output", "--output_dir", default="GassmanResults", type=str, help="Output folder")
+    parser.add_argument("-keyword", "--keyword", default="SphericalHole", type=str, help='Keyword for the marker array')
     args = parser.parse_args()
     np.random.seed(0)
     if args.output_dir not in os.listdir():
@@ -21,11 +22,11 @@ if __name__ == "__main__":
     # 1) Generate mesh and marker array (circular pore)
     # --------------------------------------------------------------------------
     mesh = Mesh()
-    with XDMFFile(f"{args.mesh_dir}/mesh_{args.keyword}_{args.dimension}D.xdmf") as mesh_file:
+    with XDMFFile(f"{args.mesh_dir}/mesh_{args.keyword}_2D.xdmf") as mesh_file:
         mesh_file.read(mesh)
     
     markers = MeshFunction("size_t", mesh, mesh.topology().dim())
-    with XDMFFile(f"{args.mesh_dir}/markers_{args.keyword}_{args.dimension}D.xdmf") as markers_file:
+    with XDMFFile(f"{args.mesh_dir}/markers_{args.keyword}_2D.xdmf") as markers_file:
         markers_file.read(markers)
 
     # --------------------------------------------------------------------------
