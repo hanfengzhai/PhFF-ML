@@ -57,44 +57,91 @@ def init_color_object():
 
 
 class mesh_visualizer():
-    def __init__(self, mesh=None, output_folder='.'):
+    def __init__(self, mesh=None, output_folder='.', dim=2):
         self.mesh = mesh
         self.output_folder = output_folder
+        self.dim = dim
 
-    def coords_to_cell_indices(self, coords, mesh, Lx=10, Ly=10, nx=75, ny=75):
+    def coords_to_cell_indices(self, coords, mesh, Lx=10, Ly=10, nx=75, ny=75, Lz=10, nz=75):
         cell_indices = []
-        for x, y in coords:
-            # Convert coordinates to normalized coordinates
-            x_normalized = x / Lx * nx
-            y_normalized = y / Ly * ny
-            # Round to the nearest integer
-            x_idx = int(round(x_normalized))
-            y_idx = int(round(y_normalized))
-            # Calculate the cell index
-            cell_index = y_idx * (nx) + x_idx
-            cell_indices.append(cell_index)
+        if self.dim == 2:
+            for x, y in coords:
+                # Normalize and compute indices along x and y
+                x_normalized = x / Lx * nx
+                y_normalized = y / Ly * ny
+                x_idx = int(round(x_normalized))
+                y_idx = int(round(y_normalized))
+                # Map 2D indices to a single number
+                cell_index = y_idx * nx + x_idx
+                cell_indices.append(cell_index)
+        elif self.dim == 3:
+            for x, y, z in coords:
+                # Normalize and compute indices for x, y, and z
+                x_normalized = x / Lx * nx
+                y_normalized = y / Ly * ny
+                z_normalized = z / Lz * nz
+                x_idx = int(round(x_normalized))
+                y_idx = int(round(y_normalized))
+                z_idx = int(round(z_normalized))
+                # Compute a flat index (assuming row-major order with z varying slowest)
+                cell_index = z_idx * (nx * ny) + y_idx * nx + x_idx
+                cell_indices.append(cell_index)
         return cell_indices
 
-    def markers_to_array(self, mesh, markers, nx, ny, Lx=10, Ly=10):
-        # Initialize an array of zeros
-        marker_array = np.zeros((ny + 1, nx + 1))
-        for cell in cells(mesh):
-            x, y = cell.midpoint().x(), cell.midpoint().y()
-            x_idx = int(round(x / Lx * nx))
-            y_idx = int(round(y / Ly * ny))
-            marker_array[y_idx, x_idx] = markers[cell.index()]
-        return marker_array
+    def markers_to_array(self, mesh, markers, nx, ny, Lx=10, Ly=10, Lz=10, nz=75):
+        if self.dim == 2:
+            # Initialize a 2D array (rows: y, columns: x)
+            marker_array = np.zeros((ny + 1, nx + 1))
+            for cell in cells(mesh):
+                x, y = cell.midpoint().x(), cell.midpoint().y()
+                x_idx = int(round(x / Lx * nx))
+                y_idx = int(round(y / Ly * ny))
+                marker_array[y_idx, x_idx] = markers[cell.index()]
+            return marker_array
+        elif self.dim == 3:
+            # Initialize a 3D array (first index: z, then y, then x)
+            marker_array = np.zeros((nz + 1, ny + 1, nx + 1))
+            for cell in cells(mesh):
+                x = cell.midpoint().x()
+                y = cell.midpoint().y()
+                z = cell.midpoint().z()
+                x_idx = int(round(x / Lx * nx))
+                y_idx = int(round(y / Ly * ny))
+                z_idx = int(round(z / Lz * nz))
+                marker_array[z_idx, y_idx, x_idx] = markers[cell.index()]
+            return marker_array
 
-    def visualize_marker(self, marker_array):
-        plt.figure(figsize=(5,5))
-        plt.imshow(marker_array, cmap='gray', origin='lower', interpolation='nearest')
-        plt.colorbar()
-        plt.title('Mesh Markers')
-        plt.xlabel('X')
-        plt.ylabel('Y')
-        figname=f'{self.output_folder}/marker'
-        plt.savefig(figname, dpi=300, transparent=True)
-        plt.close()
+    def visualize_marker(self, marker_array, slice_axis='x', slice_index=None):
+        if self.dim == 2:
+            # Show full 2D marker array
+            plt.figure(figsize=(5, 5))
+            plt.imshow(marker_array, cmap='gray', origin='lower', interpolation='nearest')
+            plt.colorbar()
+            plt.title('Mesh Markers')
+            plt.xlabel('X')
+            plt.ylabel('Y')
+            figname = f'{self.output_folder}/marker'
+            plt.savefig(figname, dpi=300, transparent=True)
+            plt.close()
+        elif self.dim == 3:
+            if slice_axis == 'x':
+                slice_index = marker_array.shape[0] // 2 if slice_index is None else slice_index
+                central_slice = marker_array[:, :, slice_index]
+            elif slice_axis == 'y':
+                slice_index = marker_array.shape[1] // 2 if slice_index is None else slice_index
+                central_slice = marker_array[:, slice_index, :]
+            elif slice_axis == 'z':
+                slice_index = marker_array.shape[2] // 2 if slice_index is None else slice_index
+                central_slice = marker_array[slice_index, :, :]
+            plt.figure(figsize=(5, 5))
+            plt.imshow(central_slice, cmap='gray', origin='lower', interpolation='nearest')
+            plt.colorbar()
+            plt.title('Mesh Markers (Central Z Slice)')
+            plt.xlabel('X')
+            plt.ylabel('Y')
+            figname = f'{self.output_folder}/marker_slice'
+            plt.savefig(figname, dpi=300, transparent=True)
+            plt.close()
 
 
 class visualize_geomat():
