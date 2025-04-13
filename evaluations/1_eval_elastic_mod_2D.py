@@ -16,11 +16,11 @@ if __name__ == "__main__":
         os.mkdir(args.output_dir)
 
     mesh = Mesh()
-    with XDMFFile(f"{args.mesh_dir}/mesh.xdmf") as mesh_file:
+    with XDMFFile(f"{args.mesh_dir}/mesh_{args.keyword}_{args.dimension}D.xdmf") as mesh_file:
         mesh_file.read(mesh)
     
     markers = MeshFunction("size_t", mesh, mesh.topology().dim())
-    with XDMFFile(f"{args.mesh_dir}/markers.xdmf") as markers_file:
+    with XDMFFile(f"{args.mesh_dir}/markers_{args.keyword}_{args.dimension}D.xdmf") as markers_file:
         markers_file.read(markers)
 
     material_parameters = {# (Young's modulus, Poisson's ratio -- taking solid assumption) 
