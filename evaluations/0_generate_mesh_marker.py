@@ -11,28 +11,30 @@ if __name__ == "__main__":
     parser.add_argument("-boxlen", "--box_length", default=10.0, type=float, help='Length of the box')
     parser.add_argument("-poro", "--porosity", default=0.3, type=float, help='Porosity of the material')
     parser.add_argument("-mesh_dir", "--mesh_dir", default="Markers", type=str, help='Folder for mesh & marker')
+    parser.add_argument("-dim", "--dimension", default=2, type=int, help='Dimension of the mesh (2D or 3D)')
+    parser.add_argument("-keyword", "--keyword", default="SphericalHole", type=str, help='Keyword for the marker array')
     args = parser.parse_args()
     if args.mesh_dir not in os.listdir():
         os.mkdir(args.mesh_dir)
 
-    Lx, Ly = args.box_length, args.box_length
-    mesh = RectangleMesh(Point(0, 0), Point(Lx, Ly), args.mesh_num, args.mesh_num)
-    visualizer = mesh_visualizer(mesh, output_folder=args.mesh_dir)
+    if args.dimension == 2: 
+        Lx, Ly = args.box_length, args.box_length
+        mesh = RectangleMesh(Point(0, 0), Point(Lx, Ly), args.mesh_num, args.mesh_num)
+        visualizer = mesh_visualizer(mesh, output_folder=args.mesh_dir)
 
-    '''Define marker grid dimensions'''
-    nx, ny = args.marker_num, args.marker_num
-    '''Generate marker array with a circular hole'''
-    marker_array = generate_spherical_hole_marker_array(nx, ny)
+        '''Define marker grid dimensions'''
+        nx, ny = args.marker_num, args.marker_num
+        '''Generate marker array with a circular hole'''
+        marker_array = generate_spherical_hole_marker_array(nx, ny)
+        '''Visualize the marker array and create the mesh markers'''
+        visualizer.visualize_marker(marker_array)
+        markers = create_mesh_markers(mesh, marker_array, nx, ny, Lx, Ly)
+    
+    File(f"{args.mesh_dir}/markers_{args.keyword}_{args.dimension}D.pvd") << markers
 
-    '''Visualize the marker array and create the mesh markers'''
-    visualizer.visualize_marker(marker_array)
-    markers = create_mesh_markers(mesh, marker_array, nx, ny, Lx, Ly)
-    File(f"{args.mesh_dir}/markers_circular_hole.pvd") << markers
-
-    mesh_file = XDMFFile(f"{args.mesh_dir}/mesh.xdmf")
+    mesh_file = XDMFFile(f"{args.mesh_dir}/mesh_{args.keyword}_{args.dimension}D.xdmf")
     mesh_file.write(mesh)
-
-    markers_file = XDMFFile(f"{args.mesh_dir}/markers.xdmf")
+    markers_file = XDMFFile(f"{args.mesh_dir}/markers_{args.keyword}_{args.dimension}D.xdmf")
     markers_file.write(markers)
 
     # Uncomment the following lines to read the mesh and markers back
