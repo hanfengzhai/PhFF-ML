@@ -6,7 +6,7 @@
 '''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
 from dolfin import *
 from mshr import *
-import argparse, sys
+import argparse, sys, os
 sys.path.append('../src')
 from frac_mech_utils import PhaseFieldFracture2D
 set_log_level(LogLevel.ERROR)
@@ -23,12 +23,13 @@ parser.add_argument("-u_r", "--displacement_ratio", default=0.005, type=float, h
 parser.add_argument("-mesh", "--mesh_cells", default=100, type=int, help="num of mesh cells") # key step #103 for 500 meshing
 parser.add_argument("-crack_len", "--precrack_length", default=0.3, type=float, help="precrack length")
 parser.add_argument("-crack_cent", "--precrack_center", default=[0.0, 0.0], type=list, help="precrack center")
+parser.add_argument("-output", "--output_dir", default="ResultsDir_slit", type=str, help='Output folder')
 args = parser.parse_args()
 
 mesh = generate_mesh(Rectangle(Point(-0.5, -0.5), Point(0.5, 0.5)), args.mesh_cells)
 
 '''Define the output directory'''
-output_dir = 'ResultsDir_slit'
+os.makedirs(args.output_dir, exist_ok=True)
 
 '''Define Spaces'''
 V = FunctionSpace(mesh, 'CG', 1)
@@ -44,7 +45,7 @@ def SlitCrack(x):
 
 Precrack = [SlitCrack]
 '''Instantiate and run the fracture mechanics simulation'''
-FracMech2D = PhaseFieldFracture2D(V, W, WW, mesh, Precrack, args, output_dir)
+FracMech2D = PhaseFieldFracture2D(V, W, WW, mesh, Precrack, args, args.output_dir)
 FracMech2D.solve(total_time=0.18) # Key fracture step: 117
 FracMech2D.plot_force_disp(keyword='slit') # plot force-displacement curve
 FracMech2D.print_info() # class information

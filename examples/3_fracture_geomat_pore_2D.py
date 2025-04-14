@@ -7,7 +7,7 @@
 '''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
 from dolfin import *
 from mshr import *
-import argparse, sys, pickle
+import argparse, os, sys, pickle
 sys.path.append('../src')
 from frac_mech_utils import PhaseFieldFracture2D
 from crack_geometry_utils import create_phase_subdomain
@@ -25,12 +25,13 @@ parser.add_argument("-u_r", "--displacement_ratio", default=0.005, type=float, h
 parser.add_argument("-mesh", "--mesh_cells", default=100, type=int, help="num of mesh cells") # key step #103 for 500 meshing
 parser.add_argument("-crack_len", "--precrack_length", default=0.3, type=float, help="precrack length")
 parser.add_argument("-crack_cent", "--precrack_center", default=[0.0, 0.0], type=list, help="precrack center")
+parser.add_argument("-output", "--output_dir", default="ResultsDir_geomat", type=str, help='Output folder')
 args = parser.parse_args()
 
 mesh = generate_mesh(Rectangle(Point(-0.5, -0.5), Point(0.5, 0.5)), args.mesh_cells)
 
 '''Define the output directory'''
-output_dir = 'ResultsDir_geomat'
+os.makedirs(args.output_dir, exist_ok=True)
 
 '''Define Spaces'''
 V = FunctionSpace(mesh, 'CG', 1)
@@ -38,7 +39,7 @@ W = VectorFunctionSpace(mesh, 'CG', 1)
 WW = FunctionSpace(mesh, 'DG', 0)
 
 '''Define the Precrack function'''
-with open('../data_geomat/data_sources/phase_dict.pkl', 'rb') as file:
+with open('../data_geomat/data_sources/phase_dict2D.pkl', 'rb') as file:
     phase_dict = pickle.load(file)
 
 phase_positions = phase_dict[1]
@@ -46,7 +47,7 @@ RockPorePhase = create_phase_subdomain(phase_positions, x_min=-0.5, x_max=0.5, y
 
 Precrack = [RockPorePhase]
 '''Instantiate and run the fracture mechanics simulation'''
-FracMech2D = PhaseFieldFracture2D(V, W, WW, mesh, Precrack, args, output_dir) 
+FracMech2D = PhaseFieldFracture2D(V, W, WW, mesh, Precrack, args, args.output_dir) 
 
 FracMech2D.solve(total_time=0.3) # Key fracture step: 117
 FracMech2D.extract_phase_field_val(phase_coeff=FracMech2D.pnew) # extract phase field value

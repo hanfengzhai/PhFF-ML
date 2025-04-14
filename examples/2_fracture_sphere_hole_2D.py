@@ -6,7 +6,7 @@
 '''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
 from dolfin import *
 from mshr import *
-import argparse, sys
+import argparse, sys, os
 sys.path.append('../src')
 from frac_mech_utils import PhaseFieldFracture2D
 set_log_level(LogLevel.ERROR)
@@ -25,12 +25,13 @@ parser.add_argument("-crack_len", "--precrack_length", default=0.3, type=float, 
 parser.add_argument("-crack_cent", "--precrack_center", default=[0.0, 0.0], type=list, help="precrack center")
 parser.add_argument("-hole_cent", "--hole_center", default=[0.0, 0.0], type=list, help="hole center")
 parser.add_argument("-radius", "--hole_radius", default=0.1, type=float, help="hole radius")
+parser.add_argument("-output", "--output_dir", default="ResultsDir_SphHole_precrack", type=str, help='Output folder')
 args = parser.parse_args()
 
 mesh = generate_mesh(Rectangle(Point(-0.5, -0.5), Point(0.5, 0.5)), args.mesh_cells)
 
 '''Define the output directory'''
-output_dir = 'ResultsDir_SphHole_precrack'
+os.makedirs(args.output_dir, exist_ok=True)
 
 '''Define Spaces'''
 V = FunctionSpace(mesh, 'CG', 1)
@@ -51,7 +52,7 @@ def SphericalHole(x):
 
 Precrack = [SlitCrack, SphericalHole]
 '''Instantiate and run the fracture mechanics simulation'''
-FracMech2D = PhaseFieldFracture2D(V, W, WW, mesh, Precrack, args, output_dir)
+FracMech2D = PhaseFieldFracture2D(V, W, WW, mesh, Precrack, args, args.output_dir)
 FracMech2D.solve(total_time=0.18) # Key fracture step:
 FracMech2D.plot_force_disp(keyword='hole') # plot force-displacement curve
 FracMech2D.print_info() # class information
