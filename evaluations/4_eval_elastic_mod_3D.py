@@ -42,3 +42,8 @@ if __name__ == "__main__":
     FEM_solver.characterize_moduli(print_info=True)
     '''Finish solution'''
     FEM_solver.print_info()
+
+    '''Post-process the results'''
+    File(f"{args.output_dir}/displacement.pvd") << FEM_solver.u_sol
+    File(f"{args.output_dir}/strain.pvd") << FEM_solver.eps_field
+    File(f"{args.output_dir}/stress.pvd") << FEM_solver.sig_field
