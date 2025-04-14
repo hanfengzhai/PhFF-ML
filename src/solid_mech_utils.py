@@ -226,3 +226,193 @@ class Elasticity2D:
         print('                 #                                                                #')
         print('                 ##################################################################')
         print('')
+
+
+class Elasticity3D:
+    def __init__(self, mesh, markers, material_parameters, output_dir=None):
+        """
+        Initialize the 3D elasticity solver.
+        
+        Parameters:
+            mesh:        A 3D FEniCS BoxMesh.
+            markers:     A MeshFunction on cells indicating the material 
+                         (e.g. 0 for void, 1 for solid).
+            material_parameters: Dictionary mapping material id to (E, nu).
+            output_dir:  Optional output directory.
+        """
+        self.mesh = mesh
+        self.markers = markers
+        self.material_parameters = material_parameters
+        self.output_dir = output_dir
+
+        # 3D vector function space for displacements.
+        self.V = VectorFunctionSpace(mesh, "CG", 1)
+        # 3D tensor function space (DG0) for cellwise strain/stress.
+        self.W = TensorFunctionSpace(mesh, "DG", 0)
+        # Integration measure with subdomain data.
+        self.dx = Measure("dx", domain=mesh, subdomain_data=markers)
+
+    def strain(self, u):
+        """Return symmetric gradient (strain tensor) of displacement u."""
+        return sym(grad(u))
+
+    def cell_stress(self, eps, mat_id):
+        """
+        Compute the stress for a given cell using 3D isotropic elasticity.
+        
+        Parameters:
+            eps:  Strain tensor at a cell (flattenable to 3x3).
+            mat_id: Material id to pick the material parameters.
+        Returns:
+            A 3x3 NumPy array containing the cell stress.
+        """
+        E, nu = self.material_parameters[mat_id]
+        lmbda = (E * nu) / ((1 + nu) * (1 - 2 * nu))
+        mu = E / (2 * (1 + nu))
+        eps_mat = np.array(eps).reshape(3, 3)  # reshape to 3x3 array
+        return lmbda * np.trace(eps_mat) * np.eye(3) + 2 * mu * eps_mat
+
+    def solve_load_case(self, load_type):
+        """
+        Solve the elasticity problem for a given load type.
+        
+        Supported load types:
+           "tension_x" : u[0]=0 at x=0, u[0]=1 at x=Lx.
+           "tension_y" : u[1]=0 at y=0, u[1]=1 at y=Ly.
+           "tension_z" : u[2]=0 at z=0, u[2]=1 at z=Lz.
+           "shear_xy"  : u[0]=-1 at y=0, u[0]=1 at y=Ly.
+           "shear_xz"  : u[0]=-1 at z=0, u[0]=1 at z=Lz.
+           "shear_yz"  : u[1]=-1 at z=0, u[1]=1 at z=Lz.
+        
+        Returns:
+            A tuple (eps_vec, sig_vec) of average strain and stress in Voigt notation.
+            For 3D, Voigt ordering is:
+                ε: [ε_xx, ε_yy, ε_zz, 2ε_yz, 2ε_xz, 2ε_xy]
+                σ: [σ_xx, σ_yy, σ_zz, σ_yz, σ_xz, σ_xy]
+        """
+        u_trial = TrialFunction(self.V)
+        v = TestFunction(self.V)
+        self.u_sol = Function(self.V)
+
+        # Get domain dimensions from mesh coordinates.
+        coords = self.mesh.coordinates()
+        Lx = coords[:, 0].max()
+        Ly = coords[:, 1].max()
+        Lz = coords[:, 2].max()
+
+        # Define boundary conditions based on the load type.
+        bcs = []
+        if load_type == "tension_x":
+            bc0 = DirichletBC(self.V.sub(0), Constant(0.0), "on_boundary && near(x[0], 0)")
+            bc1 = DirichletBC(self.V.sub(0), Constant(1.0), f"on_boundary && near(x[0], {Lx})")
+            bcs = [bc0, bc1]
+        elif load_type == "tension_y":
+            bc0 = DirichletBC(self.V.sub(1), Constant(0.0), "on_boundary && near(x[1], 0)")
+            bc1 = DirichletBC(self.V.sub(1), Constant(1.0), f"on_boundary && near(x[1], {Ly})")
+            bcs = [bc0, bc1]
+        elif load_type == "tension_z":
+            bc0 = DirichletBC(self.V.sub(2), Constant(0.0), "on_boundary && near(x[2], 0)")
+            bc1 = DirichletBC(self.V.sub(2), Constant(1.0), f"on_boundary && near(x[2], {Lz})")
+            bcs = [bc0, bc1]
+        elif load_type == "shear_xy":
+            bc_bottom = DirichletBC(self.V.sub(0), Constant(-1.0), "on_boundary && near(x[1], 0)")
+            bc_top = DirichletBC(self.V.sub(0), Constant(1.0), f"on_boundary && near(x[1], {Ly})")
+            # Fix one corner to eliminate rigid body motion.
+            corner = DirichletBC(self.V, Constant((0.0, 0.0, 0.0)),
+                                  "on_boundary && near(x[0], 0) && near(x[1], 0) && near(x[2], 0)")
+            bcs = [bc_bottom, bc_top, corner]
+        elif load_type == "shear_xz":
+            bc_bottom = DirichletBC(self.V.sub(0), Constant(-1.0), "on_boundary && near(x[2], 0)")
+            bc_top = DirichletBC(self.V.sub(0), Constant(1.0), f"on_boundary && near(x[2], {Lz})")
+            corner = DirichletBC(self.V, Constant((0.0, 0.0, 0.0)),
+                                  "on_boundary && near(x[0], 0) && near(x[1], 0) && near(x[2], 0)")
+            bcs = [bc_bottom, bc_top, corner]
+        elif load_type == "shear_yz":
+            bc_bottom = DirichletBC(self.V.sub(1), Constant(-1.0), "on_boundary && near(x[2], 0)")
+            bc_top = DirichletBC(self.V.sub(1), Constant(1.0), f"on_boundary && near(x[2], {Lz})")
+            corner = DirichletBC(self.V, Constant((0.0, 0.0, 0.0)),
+                                  "on_boundary && near(x[0], 0) && near(x[1], 0) && near(x[2], 0)")
+            bcs = [bc_bottom, bc_top, corner]
+        else:
+            raise ValueError("Unknown load type")
+
+        # Build the weak form by summing contributions from each material region.
+        a = 0
+        for mat_id, (E, nu) in self.material_parameters.items():
+            lmbda = (E * nu) / ((1 + nu) * (1 - 2 * nu))
+            mu = E / (2 * (1 + nu))
+            a += inner(lmbda * tr(self.strain(u_trial)) * Identity(3) + 2 * mu * self.strain(u_trial),
+                       self.strain(v)) * self.dx(mat_id)
+        
+        L_form = Constant(0.0) * v[0] * dx  # zero body forces
+        solve(a == L_form, self.u_sol, bcs)
+
+        # Project the strain field.
+        self.eps_field = project(self.strain(self.u_sol), self.W)
+        self.sig_field = Function(self.W)
+        sig_array = self.sig_field.vector().get_local().copy()
+        cell2dofs = self.W.dofmap().cell_dofs
+        total_cells = self.mesh.num_cells()
+        
+        # Loop over cells (with progress bar) to compute cell-wise stresses.
+        for cell in tqdm(cells(self.mesh), total=total_cells, desc="Computing cell stresses"):
+            eps_val = self.eps_field(cell.midpoint())
+            mat_id = self.markers[cell]
+            stress_val = self.cell_stress(eps_val, mat_id)
+            dofs = cell2dofs(cell.index())
+            sig_array[dofs] = stress_val.flatten()
+        self.sig_field.vector().set_local(sig_array)
+        self.sig_field.vector().apply("insert")
+
+        # Compute the total volume.
+        vol = assemble(Constant(1.0) * dx(domain=self.mesh))
+        # Average strain and stress in tensor form.
+        avg_eps = np.zeros((3, 3))
+        avg_sig = np.zeros((3, 3))
+        for i in range(3):
+            for j in range(3):
+                avg_eps[i, j] = assemble(self.eps_field[i, j] * dx(domain=self.mesh)) / vol
+                avg_sig[i, j] = assemble(self.sig_field[i, j] * dx(domain=self.mesh)) / vol
+
+        # Convert to Voigt notation.
+        # For strain: [ε_xx, ε_yy, ε_zz, 2ε_yz, 2ε_xz, 2ε_xy]
+        eps_vec = np.array([avg_eps[0, 0], avg_eps[1, 1], avg_eps[2, 2],
+                           2.0 * avg_eps[1, 2], 2.0 * avg_eps[0, 2], 2.0 * avg_eps[0, 1]])
+        # For stress: [σ_xx, σ_yy, σ_zz, σ_yz, σ_xz, σ_xy]
+        sig_vec = np.array([avg_sig[0, 0], avg_sig[1, 1], avg_sig[2, 2],
+                           avg_sig[1, 2], avg_sig[0, 2], avg_sig[0, 1]])
+
+        return eps_vec, sig_vec
+
+    def compute_stiffness_matrix(self, print_info=False):
+        """
+        Compute the effective 6x6 stiffness matrix in Voigt notation
+        using six independent load cases.
+        """
+        load_cases = ["tension_x", "tension_y", "tension_z", "shear_xy", "shear_xz", "shear_yz"]
+        eps_mat = np.zeros((6, 6))
+        sig_mat = np.zeros((6, 6))
+        for i, load in enumerate(tqdm(load_cases, desc="Solving load cases", total=len(load_cases))):
+            eps_vec, sig_vec = self.solve_load_case(load)
+            eps_mat[:, i] = eps_vec
+            sig_mat[:, i] = sig_vec
+            tqdm.write(f"Load case {load}: eps = {eps_vec}, sig = {sig_vec}")
+        # Compute effective stiffness matrix: sig = C_eff * eps
+        C_eff = np.dot(sig_mat, np.linalg.inv(eps_mat))
+        self.C_eff_3D = C_eff
+        if print_info:
+            print("\n✅ Effective 6x6 Stiffness Matrix C_eff (3D, Voigt notation):")
+            np.set_printoptions(precision=2)
+            print(C_eff)
+
+    def print_info(self):
+        print('')
+        print('                 ###################################################################')
+        print('                 #                                                                 #')
+        print('                 #                                                                 #')
+        print('                 #    Homogenization of 3D Elasticity for Heterogeneous Media      #')
+        print('                 #                Hanfeng Zhai (hzhai@stanford.edu)                #')
+        print('                 #                                                                 #')
+        print('                 #                                                                 #')
+        print('                 ###################################################################')
+        print('')

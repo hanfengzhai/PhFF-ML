@@ -1,5 +1,5 @@
 '''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
-    This code simulates a hole damage field with a precrack in 2D.
+    This code simulates a slit crack problem as damage field in 2D.
 
     Copyright ⓒ 2025 Hanfeng Zhai
     (hzhai@stanford.edu)
@@ -8,7 +8,7 @@ from dolfin import *
 from mshr import *
 import argparse, sys
 sys.path.append('../src')
-from frac_mech_utils import fracture_mechanics
+from frac_mech_utils import PhaseFieldFracture2D
 set_log_level(LogLevel.ERROR)
 
 parser = argparse.ArgumentParser(description="Specify the parameters for the test case")
@@ -20,17 +20,15 @@ parser.add_argument("-tol", "--tolerance", default=1e-3, type=float, help="toler
 parser.add_argument("-deltaT", "--time_step", default=5e-2, type=float, help="time step interval")
 parser.add_argument("-crack_w", "--crack_width", default=1e-2, type=float, help="crack width")
 parser.add_argument("-u_r", "--displacement_ratio", default=0.005, type=float, help="displacement ratio")
-parser.add_argument("-mesh", "--mesh_cells", default=100, type=int, help="num of mesh cells")
+parser.add_argument("-mesh", "--mesh_cells", default=100, type=int, help="num of mesh cells") # key step #103 for 500 meshing
 parser.add_argument("-crack_len", "--precrack_length", default=0.3, type=float, help="precrack length")
 parser.add_argument("-crack_cent", "--precrack_center", default=[0.0, 0.0], type=list, help="precrack center")
-parser.add_argument("-hole_cent", "--hole_center", default=[0.0, 0.0], type=list, help="hole center")
-parser.add_argument("-radius", "--hole_radius", default=0.1, type=float, help="hole radius")
 args = parser.parse_args()
 
 mesh = generate_mesh(Rectangle(Point(-0.5, -0.5), Point(0.5, 0.5)), args.mesh_cells)
 
 '''Define the output directory'''
-output_dir = 'ResultsDir_SphHole_precrack'
+output_dir = 'ResultsDir_slit'
 
 '''Define Spaces'''
 V = FunctionSpace(mesh, 'CG', 1)
@@ -39,21 +37,16 @@ WW = FunctionSpace(mesh, 'DG', 0)
 
 '''Define the Precrack function'''
 def SlitCrack(x):
-    x_crack_pos, y_crack_pos = args.precrack_center
+    x_pos, y_pos = args.precrack_center
     '''Define the Precrack function (a short horizontal line centered at x=x_pos)'''
-    return abs(x[1]-y_crack_pos) < args.crack_width and \
-        (-args.precrack_length/2 <= x[0]-x_crack_pos <= args.precrack_length/2)
+    return abs(x[1]-y_pos) < args.crack_width and \
+        (-args.precrack_length/2 <= x[0]-x_pos <= args.precrack_length/2)
 
-'''Spherical Hole'''
-def SphericalHole(x):
-    x_hole_pos, y_hole_pos = args.hole_center
-    return ((x[0]-x_hole_pos)**2 + (x[1]-y_hole_pos)**2) < args.hole_radius**2
-
-Precrack = [SlitCrack, SphericalHole]
+Precrack = [SlitCrack]
 '''Instantiate and run the fracture mechanics simulation'''
-frac_mech = fracture_mechanics(V, W, WW, mesh, Precrack, args, output_dir)
-frac_mech.solve(total_time=0.18) # Key fracture step:
-frac_mech.plot_force_disp(keyword='hole') # plot force-displacement curve
-frac_mech.print_info() # class information
+FracMech2D = PhaseFieldFracture2D(V, W, WW, mesh, Precrack, args, output_dir)
+FracMech2D.solve(total_time=0.18) # Key fracture step: 117
+FracMech2D.plot_force_disp(keyword='slit') # plot force-displacement curve
+FracMech2D.print_info() # class information
 
-print(f'{frac_mech.color.GREEN}Simulation completed{frac_mech.color.RESET}!')
+print(f'{FracMech2D.color.GREEN}Simulation completed{FracMech2D.color.RESET}!')

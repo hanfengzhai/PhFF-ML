@@ -15,8 +15,7 @@ if __name__ == "__main__":
     parser.add_argument("-keyword", "--keyword", default="SphericalHole", type=str, help='Keyword for the marker array')
     args = parser.parse_args()
 
-    if args.mesh_dir not in os.listdir():
-        os.mkdir(args.mesh_dir)
+    os.makedirs(args.mesh_dir, exist_ok=True)
 
     if args.dimension == 2: 
         Lx, Ly = args.box_length, args.box_length
