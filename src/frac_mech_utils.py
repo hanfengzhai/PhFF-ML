@@ -202,7 +202,7 @@ class PhaseFieldFracture2D:
         print('                 ##################################################################')
 
 
-class fracture_mechanics_3D:
+class PhaseFieldFracture3D:
     '''Class to solve phase‑field fracture mechanics problems in 3D.'''
     def __init__(self, V, W, WW, mesh, Precrack, args, output_dir):
         self.color = init_color_object()

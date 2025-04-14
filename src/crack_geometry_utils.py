@@ -2,7 +2,7 @@ from dolfin import *
 import numpy as np
 from tqdm import tqdm
 
-class PhaseSubDomain(SubDomain):
+class PhaseSubDomain2D(SubDomain):
     def __init__(self, mask, x_min, x_max, y_min, y_max):
         super().__init__()
         self.mask = mask
@@ -17,18 +17,59 @@ class PhaseSubDomain(SubDomain):
         # Map the physical coordinate x = (x[0], x[1]) to an index in the mask.
         i = int(round((x[0] - self.x_min) / ((self.x_max - self.x_min) / (self.Nx - 1))))
         j = int(round((x[1] - self.y_min) / ((self.y_max - self.y_min) / (self.Ny - 1))))
-        
-        if i < 0 or i >= self.Nx or j < 0 or j >= self.Ny: # Check bounds
+        if i < 0 or i >= self.Nx or j < 0 or j >= self.Ny:
             return False
         return self.mask[j, i]
 
 
-def create_phase_subdomain(phase_positions, x_min=-0.5, x_max=0.5, y_min=-0.5, y_max=0.5, Nx=800, Ny=800):
+def create_phase_subdomain2D(phase_positions, 
+                             x_min=-0.5, x_max=0.5, 
+                             y_min=-0.5, y_max=0.5, 
+                             Nx=800, Ny=800):
     # Create a binary mask of shape (Ny, Nx)
     mask = np.zeros((Ny, Nx), dtype=bool)
+    # phase_positions is assumed to be a tuple: (rows, cols)
     rows, cols = phase_positions
     mask[rows, cols] = True
-    return PhaseSubDomain(mask, x_min, x_max, y_min, y_max)
+    return PhaseSubDomain2D(mask, x_min, x_max, y_min, y_max)
+
+
+class PhaseSubDomain3D(SubDomain):
+    def __init__(self, mask, x_min, x_max, y_min, y_max, z_min, z_max):
+        super().__init__()
+        self.mask = mask
+        self.x_min = x_min
+        self.x_max = x_max
+        self.y_min = y_min
+        self.y_max = y_max
+        self.z_min = z_min
+        self.z_max = z_max
+        # Expect mask shape to be (Nz, Ny, Nx)
+        self.Nx = mask.shape[2]
+        self.Ny = mask.shape[1]
+        self.Nz = mask.shape[0]
+
+    def inside(self, x, on_boundary):
+        # Map x = (x[0], x[1], x[2]) to indices in the mask.
+        i = int(round((x[0] - self.x_min) / ((self.x_max - self.x_min) / (self.Nx - 1))))
+        j = int(round((x[1] - self.y_min) / ((self.y_max - self.y_min) / (self.Ny - 1))))
+        k = int(round((x[2] - self.z_min) / ((self.z_max - self.z_min) / (self.Nz - 1))))
+        if i < 0 or i >= self.Nx or j < 0 or j >= self.Ny or k < 0 or k >= self.Nz:
+            return False
+        return self.mask[k, j, i]
+
+
+def create_phase_subdomain3D(phase_positions, 
+                             x_min=-0.5, x_max=0.5, 
+                             y_min=-0.5, y_max=0.5, 
+                             z_min=-0.5, z_max=0.5, 
+                             Nx=800, Ny=800, Nz=800):
+    # Create a binary mask of shape (Nz, Ny, Nx)
+    mask = np.zeros((Nz, Ny, Nx), dtype=bool)
+    # phase_positions is assumed to be a tuple: (z_indices, y_indices, x_indices)
+    z_inds, y_inds, x_inds = phase_positions
+    mask[z_inds, y_inds, x_inds] = True
+    return PhaseSubDomain3D(mask, x_min, x_max, y_min, y_max, z_min, z_max)
 
 
 def generate_spherical_hole_marker_array(nx, ny, nz=None, hole_center=None, hole_radius=None, dimension=2):

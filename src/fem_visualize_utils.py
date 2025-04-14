@@ -148,13 +148,12 @@ class visualize_geomat():
     def __init__(self, mesh=None, field=None, cmap='jet', name='field', vmin=0, vmax=10, output_folder='.'):
         self.mesh = mesh
         self.field = field
-        self.cmap = cmap
         self.name = name
         self.vmin = vmin
         self.vmax = vmax
         self.output_folder = output_folder
         
-        '''define colormap in a discrete manner'''
+        # Define colormap in a discrete manner:
         self.color_list = ['black', 'dimgrey', 'gray', 'lightgray', 'white']
         self.cmap = colors.ListedColormap(self.color_list)
         self.bounds = np.arange(0.5, 6.5, 1)  # 5 values
@@ -163,79 +162,131 @@ class visualize_geomat():
     def plot_field(self):
         coordinates = self.mesh.coordinates()
         values = self.field.compute_vertex_values(self.mesh)
-        print(values.shape)
         x, y = coordinates[:, 1], coordinates[:, 0]
-
-        # triang = Triangulation(x, y)
         triang = Triangulation(x, y, self.mesh.cells())
         plt.figure()
-        if self.vmin is not None and self.vmax is not None:
-            levels = np.linspace(self.vmin, self.vmax, num=100)  # 100 levels between vmin and vmax
-        else:
-            levels = 100  # default number of levels
-
+        levels = np.linspace(self.vmin, self.vmax, num=100)
         plt.tricontourf(triang, values, levels=levels, cmap=self.cmap, vmin=self.vmin, vmax=self.vmax)
         plt.colorbar(label=f'{self.name}')
         plt.triplot(triang, 'k-', lw=0.5)
-        plt.xlabel(r"$X$", fontsize=12); plt.ylabel(r"$Y$", fontsize=12)
+        plt.xlabel(r"$X$", fontsize=12)
+        plt.ylabel(r"$Y$", fontsize=12)
         plt.title(f'{self.name} field')
-        plt.savefig(f'{self.output_folder}/{self.name}.png', dpi=300, transparent=True); plt.close()
+        plt.savefig(f'{self.output_folder}/{self.name}.png', dpi=300, transparent=True)
+        plt.close()
         return values
 
-    def plot_digital_rock_discrete_gray_scale(self, phase_slice=None, slice_index=400, \
-            Xdim=800, Ydim=800, Zdim=800):
+    def plot_digital_rock_discrete_gray_scale(self, phase_slice=None, slice_index=400, 
+                                               Xdim=800, Ydim=800, Zdim=800):
         plt.figure(figsize=(5, 5))
         plt.imshow(phase_slice, cmap=self.cmap, norm=self.norm, origin='lower')
         cb = plt.colorbar(boundaries=self.bounds, ticks=np.arange(1, 6), fraction=0.05, shrink=0.8)
         cb.set_label('Phase')
-        plt.title(rf"Digital Rock Slice @ $Z={slice_index}$" "\n"
-                rf"(Full Rock: $\mathbb{{R}}^{{{Xdim}\times {Ydim}\times {Zdim}}}$)")
-        plt.xlabel(r"$X$", fontsize=12); plt.ylabel(r"$Y$", fontsize=12)
+        plt.title(rf"Digital Rock Slice @ $Z={slice_index}$" "\n" 
+                  rf"(Full Rock: $\mathbb{{R}}^{{{Xdim}\times {Ydim}\times {Zdim}}}$)")
+        plt.xlabel(r"$X$", fontsize=12)
+        plt.ylabel(r"$Y$", fontsize=12)
         plt.tight_layout()
         plt.savefig(f'{self.output_folder}/digital_rock_discrete_{slice_index}.png', dpi=300, transparent=True)
         plt.close()
-    
-    def plot_digital_rock_continuous_gray_scale(self, phase_slice=None, slice_index=400, \
-            Xdim=800, Ydim=800, Zdim=800):
+
+    def plot_digital_rock_continuous_gray_scale(self, phase_slice=None, slice_index=400, 
+                                                  Xdim=800, Ydim=800, Zdim=800):
         plt.figure(figsize=(5, 5))
         plt.imshow(phase_slice, cmap='gray', origin='lower')
         plt.colorbar(ticks=[1, 2, 3, 4, 5], label='Phase', fraction=0.05, shrink=0.8)
-        plt.title(rf"Digital Rock Slice @ $Z={slice_index}$" "\n"
-                rf"(Full Rock: $\mathbb{{R}}^{{{Xdim}\times {Ydim}\times {Zdim}}}$)")
-        plt.xlabel(r"$X$", fontsize=12); plt.ylabel(r"$Y$", fontsize=12)
+        plt.title(rf"Digital Rock Slice @ $Z={slice_index}$" "\n" 
+                  rf"(Full Rock: $\mathbb{{R}}^{{{Xdim}\times {Ydim}\times {Zdim}}}$)")
+        plt.xlabel(r"$X$", fontsize=12)
+        plt.ylabel(r"$Y$", fontsize=12)
         plt.tight_layout()
         plt.savefig(f'{self.output_folder}/digital_rock_ref_{slice_index}.png', dpi=300, transparent=True)
         plt.close()
-    
+
+    def plot_digital_rock_3D(self, phase_field, downsample=4, key='full'):
+        """
+        Plot the full 3D digital rock field as a scatter plot.
+        Parameters:
+            phase_field: a 3D numpy array representing the digital rock (with shape (Z, Y, X))
+            downsample: integer factor to reduce the number of points plotted.
+        """
+        # Get indices where phase value is nonzero (or you can choose a specific phase value)
+        # Here we plot all voxel centers.
+        Z, Y, X = phase_field.shape
+        z, y, x = np.indices(phase_field.shape)
+        
+        # Optionally, downsample the data to speed up plotting.
+        x = x[::downsample, ::downsample, ::downsample].flatten()
+        y = y[::downsample, ::downsample, ::downsample].flatten()
+        z = z[::downsample, ::downsample, ::downsample].flatten()
+        values = phase_field[::downsample, ::downsample, ::downsample].flatten()
+        
+        # Create a 3D scatter plot
+        fig = plt.figure(figsize=(5, 5))
+        ax = fig.add_subplot(111, projection='3d')
+        sc = ax.scatter(x, y, z, c=values, cmap='gray', marker='s', s=1)
+        plt.colorbar(sc, ax=ax, fraction=0.03, pad=0.1, label='Phase')
+        ax.set_xlabel('X')
+        ax.set_ylabel('Y')
+        ax.set_zlabel('Z')
+        ax.set_title("Digital Rock 3D Field")
+        plt.tight_layout()
+        plt.savefig(f'{self.output_folder}/digital_rock_3D_down{downsample}_{key}.png', dpi=300, transparent=True)
+        plt.close()
+
     def calculate_mineral_ratios(self, phase_slice=None):
-        color = init_color_object()
         phase_values, phase_counts = np.unique(phase_slice, return_counts=True)
         phase_ratio = phase_counts / np.sum(phase_counts)
+        for value, ratio in zip(phase_values, phase_ratio):
+            print(f" -> Phase {int(value)}: {ratio:.2%}")
 
-        for value, ratio in tqdm(zip(phase_values, phase_ratio)):
-            tqdm.write(f" -> {color.BLUE}Phase {int(value)}{color.RESET}: {ratio:.2%}")
-    
-    def mark_phase_visualize(self, phase_slice, slice_index=400, save_dict=True):
+    def mark_phase_visualize(self, phase_slice, slice_index=400, save_dict=True, dim=2):
         import pickle
         phase_dict = {}
-        for phase_val, phase_color in tqdm(enumerate(self.color_list, start=1)):
-            idx = np.where(phase_slice == phase_val) # Get the indices (row, col) where the phase_slice equals phase_val
-            x_coords, y_coords = idx[1], idx[0] # For scatter, treat the second index as x and first as y.
-            
+        for phase_val, phase_color in enumerate(self.color_list, start=1):
+            idx = np.where(phase_slice == phase_val)
+            x_coords, y_coords = idx[1], idx[0]
             plt.figure(figsize=(3.5, 3.5))
             plt.scatter(x_coords, y_coords, c=phase_color, s=1, marker='o', label=rf'$\Phi = {phase_val}$')
-            plt.xlabel(r"$X$", fontsize=12); plt.ylabel(r"$Y$", fontsize=12)
+            plt.xlabel(r"$X$", fontsize=12)
+            plt.ylabel(r"$Y$", fontsize=12)
             plt.title(rf"Phase $\Phi = {phase_val}$ @ $Z={slice_index}$")
             plt.legend()
             plt.tight_layout()
-            # Save the figure; filename includes the phase value and slice index.
             out_file = f"{self.output_folder}/mark_phase_{phase_val}_{slice_index}.png"
             plt.savefig(out_file, dpi=300, transparent=True)
             plt.close()
-            
             phase_dict[phase_val] = (x_coords, y_coords)
         if save_dict:
-            with open(f"{self.output_folder}/phase_dict.pkl", 'wb') as f:
+            with open(f"{self.output_folder}/phase_dict_{dim}D.pkl", 'wb') as f:
+                pickle.dump(phase_dict, f)
+        return phase_dict
+    
+    def mark_phase_visualize_3D(self, phase_field, save_dict=True, plotting=True):
+        import pickle
+        phase_dict = {}
+        unique_phases = np.unique(phase_field)
+        for phase_val in tqdm(unique_phases):
+            idx = np.where(phase_field == phase_val)
+            z_coords, y_coords, x_coords = idx[0], idx[1], idx[2]
+            # Create a 3D scatter plot for visualization.
+            if plotting:
+                fig = plt.figure(figsize=(5, 5))
+                ax = fig.add_subplot(111, projection='3d')
+                sc = ax.scatter(x_coords, y_coords, z_coords, s=1, c='white', \
+                    edgecolors='black', alpha=0.5, marker='o', label=f'Phase {phase_val}')
+                ax.set_xlabel('X')
+                ax.set_ylabel('Y')
+                ax.set_zlabel('Z')
+                ax.set_title(f"Phase {phase_val} distribution")
+                ax.legend()
+                plt.tight_layout()
+                out_file = f"{self.output_folder}/mark_phase_{int(phase_val)}_3D_sub.png"
+                plt.savefig(out_file, dpi=300, transparent=True)
+                plt.close(fig)
+            phase_dict[phase_val] = (z_coords, y_coords, x_coords)
+        if save_dict:
+            with open(f"{self.output_folder}/phase_dict_3D.pkl", 'wb') as f:
                 pickle.dump(phase_dict, f)
         return phase_dict
 
@@ -256,13 +307,14 @@ class visualize_geomat():
         if coords.size == 0:
             print(f"No boundary found for phase {phase_val}")
             return None
-        
         plt.figure(figsize=(5, 5))
         if incl_phase:
-            idx = np.where(phase_slice == phase_val); x_coords, y_coords = idx[1], idx[0]
+            idx = np.where(phase_slice == phase_val)
+            x_coords, y_coords = idx[1], idx[0]
             plt.scatter(x_coords, y_coords, c='darkblue', s=1, marker='o', label=rf'$\Phi = {phase_val}$', alpha=0.25)
         plt.scatter(coords[:, 1], coords[:, 0], c='red', s=1, marker='.', label=rf'Boundary $\Phi = {phase_val}$')
-        plt.xlabel(r"$X$", fontsize=12); plt.ylabel(r"$Y$", fontsize=12)
+        plt.xlabel(r"$X$", fontsize=12)
+        plt.ylabel(r"$Y$", fontsize=12)
         plt.title(rf"Boundary for $\Phi = {phase_val}$ @ $Z={slice_index}$")
         plt.legend()
         plt.tight_layout()
