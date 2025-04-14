@@ -260,31 +260,31 @@ class DarcyFlow3D:
         self.k_eff = k_eff
         return k_eff
 
-    def plot_results(self):
-        # Plot the pressure field.
-        plt.figure()
-        p = plot(self.p_sol, title="Pressure Field")
-        plt.colorbar(p)
-        plt.tight_layout()
-        plt.savefig(os.path.join(self.output_dir, "pressure.png"), dpi=300)
+    # def plot_results(self):
+    #     # Plot the pressure field.
+    #     plt.figure()
+    #     p = plot(self.p_sol, title="Pressure Field")
+    #     plt.colorbar(p)
+    #     plt.tight_layout()
+    #     plt.savefig(os.path.join(self.output_dir, "pressure.png"), dpi=300)
 
-        # Plot the magnitude of the velocity field.
-        V0 = FunctionSpace(self.mesh, "DG", 0)
-        q_mag = project(sqrt(dot(self.q, self.q)), V0)
-        plt.figure()
-        q_plot = plot(q_mag, title="Darcy Velocity Magnitude")
-        plt.colorbar(q_plot)
-        plt.tight_layout()
-        plt.savefig(os.path.join(self.output_dir, "velocity.png"), dpi=300)
-        plt.close("all")
+    #     # Plot the magnitude of the velocity field.
+    #     V0 = FunctionSpace(self.mesh, "DG", 0)
+    #     q_mag = project(sqrt(dot(self.q, self.q)), V0)
+    #     plt.figure()
+    #     q_plot = plot(q_mag, title="Darcy Velocity Magnitude")
+    #     plt.colorbar(q_plot)
+    #     plt.tight_layout()
+    #     plt.savefig(os.path.join(self.output_dir, "velocity.png"), dpi=300)
+    #     plt.close("all")
 
-    def solve_darcy(self, plot_results=True, print_info=True):
+    def solve_darcy(self, plot_results=False, print_info=True):
         self.solve_pressure()
         self.compute_velocity()
         k_eff = self.compute_effective_permeability()
         print("✅ Effective permeability estimated from Darcy simulation:", k_eff)
-        if plot_results:
-            self.plot_results()
+        # if plot_results:
+        #     self.plot_results()
         if print_info:
             print("\n✅ Simulation completed successfully!")
 

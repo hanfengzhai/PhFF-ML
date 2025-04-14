@@ -405,6 +405,57 @@ class Elasticity3D:
             np.set_printoptions(precision=2)
             print(C_eff)
 
+    def build_full_6x6_stiffness(self, print_info=False):
+        self.C_full = self.C_eff_3D
+        if print_info:
+            print(f"\n✅ Full 6x6 Stiffness Matrix C_full (3D, Voigt notation):")
+            np.set_printoptions(precision=2)
+            print(self.C_full)
+
+    def compute_bulk_shear_moduli(self):
+        self.C = am.ElasticConstants(Cij=self.C_full)
+        self.bulk_voigt  = self.C.bulk("Voigt")
+        self.bulk_reuss  = self.C.bulk("Reuss")
+        self.bulk_hill   = self.C.bulk("Hill")
+        self.shear_voigt = self.C.shear("Voigt")
+        self.shear_reuss = self.C.shear("Reuss")
+        self.shear_hill  = self.C.shear("Hill")
+
+    def print_all_moduli_from_C(self):
+        print("\n✅ Effective moduli from homogenization:")
+        print(f" -> {colors.BLUE}Bulk Modulus (Hill) = {colors.RESET}{self.bulk_hill}")
+        print(f" -> {colors.BLUE}Shear Modulus (Hill) = {colors.RESET}{self.shear_hill}")
+        print(f" -> {colors.BLUE}Bulk Modulus (Voigt) = {colors.RESET}{self.bulk_voigt}")
+        print(f" -> {colors.BLUE}Shear Modulus (Voigt) = {colors.RESET}{self.shear_voigt}")
+        print(f" -> {colors.BLUE}Bulk Modulus (Reuss) = {colors.RESET}{self.bulk_reuss}")
+        print(f" -> {colors.BLUE}Shear Modulus (Reuss) = {colors.RESET}{self.shear_reuss}")
+
+    def characterize_moduli(self, print_info=False):
+        self.E_solid = self.material_parameters[1][0]
+        self.nu_solid = self.material_parameters[1][1]
+        self.K_solid = self.E_solid / (3 * (1 - 2 * self.nu_solid))
+        self.G_solid = self.E_solid / (2 * (1 + self.nu_solid))
+        if print_info:
+            print("\n✅ Solid material properties:")
+            print(f" -> {colors.BLUE}Bulk modulus = {colors.RESET}{self.K_solid}")
+            print(f" -> {colors.BLUE}Shear modulus = {colors.RESET}{self.G_solid}")
+            print("\n✅ Effective moduli from homogenization:")
+            print(f" -> {colors.BLUE}Bulk Modulus (Hill) = {colors.RESET}{self.bulk_hill}")
+            print(f" -> {colors.BLUE}Shear Modulus (Hill) = {colors.RESET}{self.shear_hill}")
+            print("\n✅ Ratio of effective to solid moduli:")
+            print(f" -> {colors.BLUE}Bulk Modulus (Hill) = {colors.RESET}{self.bulk_hill / self.K_solid}")
+            print(f" -> {colors.BLUE}Shear Modulus (Hill) = {colors.RESET}{self.shear_hill / self.G_solid}")
+    
+    @staticmethod
+    def compute_isotropic_bulk_modulus(E, nu):
+        return E / (3.0 * (1.0 - 2.0 * nu))
+
+    @staticmethod
+    def gassmann_equation(K_dry, K_matrix, K_fluid, phi):
+        top = (1.0 - K_dry / K_matrix)**2
+        bottom = (phi / K_fluid) + ((1.0 - phi) / K_matrix) - (K_dry / (K_matrix**2))
+        return K_dry + top / bottom
+
     def print_info(self):
         print('')
         print('                 ###################################################################')
