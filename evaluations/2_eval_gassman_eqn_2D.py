@@ -11,12 +11,12 @@ set_log_level(50)
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Homogenized Elastic Moduli for Porous Media: Dry vs. Saturated")
     parser.add_argument("-mesh_dir", "--mesh_dir", default="Markers", type=str, help='Folder for mesh & marker')
-    parser.add_argument("-output", "--output_dir", default="GassmanResults", type=str, help="Output folder")
+    parser.add_argument("-output", "--output_dir", default="GassmanResults2D", type=str, help="Output folder")
     parser.add_argument("-keyword", "--keyword", default="SphericalHole", type=str, help='Keyword for the marker array')
     args = parser.parse_args()
     np.random.seed(0)
-    if args.output_dir not in os.listdir():
-        os.mkdir(args.output_dir)
+    
+    os.makedirs(args.output_dir, exist_ok=True)
     oneGPa = 1e9 # Pa
     # --------------------------------------------------------------------------
     # 1) Generate mesh and marker array (circular pore)

@@ -12,18 +12,17 @@ set_log_level(50)
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Darcy Flow Simulation for Digital Rocks")
     parser.add_argument("-mesh_dir", "--mesh_dir", default="Markers", type=str, help='Folder for mesh & marker')
-    parser.add_argument("-output", "--output_dir", default="DarcyResults", type=str, help="Output folder")
+    parser.add_argument("-output", "--output_dir", default="DarcyResults2D", type=str, help="Output folder")
     parser.add_argument("-keyword", "--keyword", default="SphericalHole", type=str, help='Keyword for the marker array')
     args = parser.parse_args()
 
     np.random.seed(0)
-    if args.output_dir not in os.listdir():
-        os.mkdir(args.output_dir)
+    os.makedirs(args.output_dir, exist_ok=True)
 
     mesh = Mesh()
     with XDMFFile(f"{args.mesh_dir}/markers_{args.keyword}_2D.xdmf") as mesh_file:
         mesh_file.read(mesh)
-    
+
     markers = MeshFunction("size_t", mesh, mesh.topology().dim())
     with XDMFFile(f"{args.mesh_dir}/markers_{args.keyword}_2D.xdmf") as markers_file:
         markers_file.read(markers)

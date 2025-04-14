@@ -5,12 +5,11 @@
     Copyright ⓒ 2025 Hanfeng Zhai
     (hzhai@stanford.edu)
 '''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
-
 from dolfin import *
 from mshr import *
 import argparse, sys, pickle
 sys.path.append('../src')
-from frac_mech_utils import fracture_mechanics
+from frac_mech_utils import PhaseFieldFracture2D
 from crack_geometry_utils import create_phase_subdomain
 set_log_level(LogLevel.ERROR)
 
@@ -47,14 +46,14 @@ RockPorePhase = create_phase_subdomain(phase_positions, x_min=-0.5, x_max=0.5, y
 
 Precrack = [RockPorePhase]
 '''Instantiate and run the fracture mechanics simulation'''
-frac_mech = fracture_mechanics(V, W, WW, mesh, Precrack, args, output_dir) 
+FracMech2D = PhaseFieldFracture2D(V, W, WW, mesh, Precrack, args, output_dir) 
 
-frac_mech.solve(total_time=0.3) # Key fracture step: 117
-frac_mech.extract_phase_field_val(phase_coeff=frac_mech.pnew) # extract phase field value
-pore_pos = frac_mech.extract_phase_positions(threshold=0.9) # extract pore positions
-frac_mech.plot_phase_positions(pore_pos, keyword='after') # plot pore positions
+FracMech2D.solve(total_time=0.3) # Key fracture step: 117
+FracMech2D.extract_phase_field_val(phase_coeff=FracMech2D.pnew) # extract phase field value
+pore_pos = FracMech2D.extract_phase_positions(threshold=0.9) # extract pore positions
+FracMech2D.plot_phase_positions(pore_pos, keyword='after') # plot pore positions
 
-frac_mech.plot_force_disp(keyword='geomat') # plot force-displacement curve
-frac_mech.print_info() # class information
+FracMech2D.plot_force_disp(keyword='geomat') # plot force-displacement curve
+FracMech2D.print_info() # class information
 
-print(f'{frac_mech.color.GREEN}Simulation completed{frac_mech.color.RESET}!')
+print(f'{FracMech2D.color.GREEN}Simulation completed{FracMech2D.color.RESET}!')
