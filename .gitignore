@@ -5,3 +5,7 @@
 *.log
 *.png
 ._*
+*.err
+*.out
+*.sh
+__pycache__
