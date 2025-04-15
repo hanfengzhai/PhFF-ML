@@ -102,6 +102,10 @@ class Elasticity2D:
         # Strain vector: [ε_xx, ε_yy, 2ε_xy]; Stress vector: [σ_xx, σ_yy, σ_xy]
         eps_vec = np.array([avg_eps[0,0], avg_eps[1,1], 2.0 * avg_eps[0,1]])
         sig_vec = np.array([avg_sig[0,0], avg_sig[1,1], avg_sig[0,1]])
+
+        File(f"{self.output_dir}/displacement.pvd") << self.u_sol
+        File(f"{self.output_dir}/strain.pvd") << self.eps_field
+        File(f"{self.output_dir}/stress.pvd") << self.sig_field
         return eps_vec, sig_vec
 
     def compute_stiffness_matrix(self, print_info=False):
@@ -382,6 +386,9 @@ class Elasticity3D:
         sig_vec = np.array([avg_sig[0, 0], avg_sig[1, 1], avg_sig[2, 2],
                            avg_sig[1, 2], avg_sig[0, 2], avg_sig[0, 1]])
 
+        File(f"{self.output_dir}/displacement.pvd") << self.u_sol
+        File(f"{self.output_dir}/strain.pvd") << self.eps_field
+        File(f"{self.output_dir}/stress.pvd") << self.sig_field
         return eps_vec, sig_vec
 
     def compute_stiffness_matrix(self, print_info=False):
@@ -406,7 +413,7 @@ class Elasticity3D:
             print(C_eff)
 
     def build_full_6x6_stiffness(self, print_info=False):
-        self.C_full = self.C_eff_3D
+        self.C_full = 0.5 * (self.C_eff_3D + self.C_eff_3D.T) # symmetrize
         if print_info:
             print(f"\n✅ Full 6x6 Stiffness Matrix C_full (3D, Voigt notation):")
             np.set_printoptions(precision=2)
@@ -445,7 +452,7 @@ class Elasticity3D:
             print("\n✅ Ratio of effective to solid moduli:")
             print(f" -> {colors.BLUE}Bulk Modulus (Hill) = {colors.RESET}{self.bulk_hill / self.K_solid}")
             print(f" -> {colors.BLUE}Shear Modulus (Hill) = {colors.RESET}{self.shear_hill / self.G_solid}")
-    
+
     @staticmethod
     def compute_isotropic_bulk_modulus(E, nu):
         return E / (3.0 * (1.0 - 2.0 * nu))
