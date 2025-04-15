@@ -274,7 +274,7 @@ class visualize_geomat():
                 fig = plt.figure(figsize=(5, 5))
                 ax = fig.add_subplot(111, projection='3d')
                 sc = ax.scatter(x_coords, y_coords, z_coords, s=1, c='white', \
-                    edgecolors='black', alpha=0.5, marker='o', label=f'Phase {phase_val}')
+                    edgecolors='black', linewidths=0.2, alpha=0.5, marker='o', label=f'Phase {phase_val}')
                 ax.set_xlabel('X')
                 ax.set_ylabel('Y')
                 ax.set_zlabel('Z')

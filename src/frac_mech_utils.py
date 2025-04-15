@@ -3,6 +3,7 @@ import matplotlib.pyplot as plt
 from matplotlib.tri import Triangulation
 from dolfin import *
 from mshr import *
+from mpi4py import MPI
 from tqdm import tqdm
 from fem_visualize_utils import init_color_object
 from copy import copy
@@ -214,6 +215,10 @@ class PhaseFieldFracture3D:
         self.WW     = WW     # Additional space for projection (e.g., for history variable)
         self.output_dir = output_dir
 
+        # Set up MPI communicator and rank.
+        self.comm = MPI.COMM_WORLD
+        self.rank = self.comm.Get_rank()
+
         # Determine y-coordinate range for the domain
         coords = mesh.coordinates()
         self.y_min = np.min(coords[:, 1])
@@ -226,8 +231,8 @@ class PhaseFieldFracture3D:
         self.load = Expression("t", t=0.0, degree=1)
         # For displacement BCs, set bottom with full zero displacement (3 components)
         self.bcbot = DirichletBC(W, Constant((0.0, 0.0, 0.0)), self.bot)
-        # On the top boundary, only the y‑component is prescribed, leaving others free.
-        self.bctop = DirichletBC(W.sub(1), self.load, self.top)
+        # On the top boundary, only the z‑component is prescribed, leaving others free.
+        self.bctop = DirichletBC(W.sub(2), self.load, self.top)
         self.bc_u = [self.bcbot, self.bctop]
         
         # Phase‑field BC: impose phi = 1.0 on each provided precrack surface (assumed to be a SubDomain)
@@ -257,10 +262,14 @@ class PhaseFieldFracture3D:
         self.tol = args.tolerance
         self.u_r = args.displacement_ratio
         
-        # Output files for the phase field and force-displacement data
-        self.conc_f = File(f"{output_dir}/phi.pvd")
-        self.fname  = open(f"{output_dir}/ForcevsDisp.txt", 'w')
-    
+        # Output files for the phase field and force-displacement data (output only on rank 0)
+        if self.rank == 0:
+            self.conc_f = File(self.comm, f"{output_dir}/phi.pvd")
+            self.fname  = open(f"{output_dir}/ForcevsDisp.txt", 'w')
+        else:
+            self.conc_f = None
+            self.fname  = None
+
     def epsilon(self, u):
         '''Compute strain for a displacement field u.'''
         return sym(grad(u))
@@ -281,10 +290,11 @@ class PhaseFieldFracture3D:
     
     def E_du(self, v):
         '''Variational form for the displacement problem in 3D.'''
-        return ((1.0 - self.pold)**2) * inner(grad(v), self.sigma(self.u)) * dx
+        # Add a small residual stiffness term to ensure a nonzero contribution in fully damaged regions.
+        return (((1.0 - self.pold)**2 + 1e-6) * inner(grad(v), self.sigma(self.u))) * dx
     
     def E_phi(self, uold, unew):
-        '''Variational form for the phase‑field problem in 3D.'''
+        '''Variational form for the phase-field problem in 3D.'''
         return (self.Gc * self.l * inner(grad(self.p), grad(self.q))
                 + ((self.Gc / self.l) + 2.0 * self.H(uold, unew)) * inner(self.p, self.q)
                 - 2.0 * self.H(uold, unew) * self.q) * dx
@@ -304,7 +314,7 @@ class PhaseFieldFracture3D:
         return LinearVariationalSolver(self.p_disp(unew))
     
     def solver_phi(self, uold, unew, pnew):
-        '''Return a solver for the phase‑field problem.'''
+        '''Return a solver for the phase-field problem.'''
         return LinearVariationalSolver(self.p_phi(uold, unew, pnew))
     
     def solve(self, total_time=1.0, print_interval=10):
@@ -317,7 +327,7 @@ class PhaseFieldFracture3D:
         n = FacetNormal(self.mesh)
 
         curr_step = 0
-        with tqdm(total=total_time*1.5, desc='FEniCS Phase-Field Fracture Steps') as pbar:
+        with tqdm(total=total_time*1.5, desc='FEniCS Phase-Field Fracture Steps', disable=(self.rank != 0)) as pbar:
             while self.t <= total_time:
                 self.t += self.deltaT
                 if self.t >= self.u_r:
@@ -342,26 +352,28 @@ class PhaseFieldFracture3D:
                         self.deltaT /= 10
                         if iter >= 100:
                             self.deltaT /= 10
-                        tqdm.write(f' ---> {self.color.RED}Itr{self.color.RESET}: {iter}, '
-                                    f'{self.color.RED}Δt{self.color.RESET}:{self.deltaT}, '
-                                    f'{self.color.RED}t{self.color.RESET}: {self.t}')
+                        if self.rank == 0:
+                            tqdm.write(f' ---> {self.color.RED}Itr{self.color.RESET}: {iter}, '
+                                       f'{self.color.RED}Δt{self.color.RESET}:{self.deltaT}, '
+                                       f'{self.color.RED}t{self.color.RESET}: {self.t}')
                         break
 
                     if err < self.tol:
                         curr_step += 1
-                        # Save phase field and compute traction (force in the y-direction)
-                        self.conc_f << self.pnew
-                        Traction = dot(self.sigma(self.unew), n)
-                        # In 3D, integrate the y-component of traction over the top surface:
-                        fy = assemble(Traction[1] * ds(1))
-                        self.fname.write(f"{self.t*self.u_r}\t{fy}\n")
-                        tqdm.write(f' ---> {self.color.BLUE}Itr{self.color.RESET}: {iter}, '
-                                    f'{self.color.BLUE}Δt{self.color.RESET}:{self.deltaT}, '
-                                    f'{self.color.BLUE}t{self.color.RESET}: {self.t}, '
-                                    f'{self.color.BLUE}step{self.color.RESET}: {curr_step}')
+                        if self.rank == 0:
+                            # Save phase field and compute traction (force in the y-direction)
+                            self.conc_f << self.pnew
+                            Traction = dot(self.sigma(self.unew), n)
+                            fy = assemble(Traction[1] * ds(1))
+                            self.fname.write(f"{self.t*self.u_r}\t{fy}\n")
+                            tqdm.write(f' ---> {self.color.BLUE}Itr{self.color.RESET}: {iter}, '
+                                       f'{self.color.BLUE}Δt{self.color.RESET}:{self.deltaT}, '
+                                       f'{self.color.BLUE}t{self.color.RESET}: {self.t}, '
+                                       f'{self.color.BLUE}step{self.color.RESET}: {curr_step}')
                         
                     pbar.update(self.deltaT)
-        self.fname.close()
+        if self.rank == 0:
+            self.fname.close()
         
     def extract_phase_field_val(self, phase_coeff=None, target_degree=1):
         '''Interpolate the phase field solution and extract vertex values.'''
@@ -391,20 +403,22 @@ class PhaseFieldFracture3D:
         ax.set_zlabel("Z")
         ax.legend()
         plt.tight_layout()
-        plt.savefig(f"{self.output_dir}/phase_pos_{keyword}.png", dpi=300, transparent=True)
+        if self.rank == 0:
+            plt.savefig(f"{self.output_dir}/phase_pos_{keyword}.png", dpi=300, transparent=True)
         plt.close()
     
     def plot_force_disp(self, keyword='crack'):
         '''Plot force versus displacement curve.'''
-        force_disp = np.loadtxt(f"{self.output_dir}/ForcevsDisp.txt")
-        plt.figure(figsize=(5,5))
-        plt.plot(force_disp[:,0], force_disp[:,1], 'k-', lw=2)
-        plt.xlabel(r'$u$', fontsize=12)
-        plt.ylabel(r'$F$', fontsize=12)
-        plt.tight_layout()
-        plt.savefig(f"{self.output_dir}/ForcevsDisp_{keyword}.png", dpi=300, transparent=True)
-        plt.close()
-    
+        if self.rank == 0:
+            force_disp = np.loadtxt(f"{self.output_dir}/ForcevsDisp.txt")
+            plt.figure(figsize=(5,5))
+            plt.plot(force_disp[:,0], force_disp[:,1], 'k-', lw=2)
+            plt.xlabel(r'$u$', fontsize=12)
+            plt.ylabel(r'$F$', fontsize=12)
+            plt.tight_layout()
+            plt.savefig(f"{self.output_dir}/ForcevsDisp_{keyword}.png", dpi=300, transparent=True)
+            plt.close()
+
     def print_info(self):
         print('')
         print('                 ##################################################################')
