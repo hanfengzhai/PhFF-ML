@@ -23,7 +23,7 @@ parser.add_argument("-u_r", "--displacement_ratio", default=0.005, type=float, h
 parser.add_argument("-mesh", "--mesh_cells", default=100, type=int, help="num of mesh cells") # key step #103 for 500 meshing
 parser.add_argument("-crack_len", "--precrack_length", default=0.3, type=float, help="precrack length")
 parser.add_argument("-crack_cent", "--precrack_center", default=[0.0, 0.0], type=list, help="precrack center")
-parser.add_argument("-output", "--output_dir", default="ResultsDir_slit", type=str, help='Output folder')
+parser.add_argument("-output", "--output_dir", default="ResultsDir_slit_2D", type=str, help='Output folder')
 args = parser.parse_args()
 
 mesh = generate_mesh(Rectangle(Point(-0.5, -0.5), Point(0.5, 0.5)), args.mesh_cells)

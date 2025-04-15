@@ -25,7 +25,7 @@ parser.add_argument("-crack_len", "--precrack_length", default=0.3, type=float, 
 parser.add_argument("-crack_cent", "--precrack_center", default=[0.0, 0.0], type=list, help="precrack center")
 parser.add_argument("-hole_cent", "--hole_center", default=[0.0, 0.0], type=list, help="hole center")
 parser.add_argument("-radius", "--hole_radius", default=0.1, type=float, help="hole radius")
-parser.add_argument("-output", "--output_dir", default="ResultsDir_SphHole_precrack", type=str, help='Output folder')
+parser.add_argument("-output", "--output_dir", default="ResultsDir_SphHole_precrack_2D", type=str, help='Output folder')
 args = parser.parse_args()
 
 mesh = generate_mesh(Rectangle(Point(-0.5, -0.5), Point(0.5, 0.5)), args.mesh_cells)
