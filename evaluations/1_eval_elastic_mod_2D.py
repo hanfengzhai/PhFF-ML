@@ -28,7 +28,7 @@ if __name__ == "__main__":
         1: (70e9, 0.33)}   # --- for matrix phase (e.g., mineral, concrete, etc.)
 
     '''Input the geometry of the 2D heterogeneous material'''
-    FEM_solver = Elasticity2D(mesh, markers, material_parameters)
+    FEM_solver = Elasticity2D(mesh, markers, material_parameters, args.output_dir)
     '''Solve the 2D linear elasticity problem'''
     FEM_solver.compute_stiffness_matrix(print_info=True)
     FEM_solver.build_full_6x6_stiffness(print_info=True)

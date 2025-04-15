@@ -57,7 +57,7 @@ if __name__ == "__main__":
     # 4) Dry Rock Simulation
     # --------------------------------------------------------------------------
     print(f"{colors.BG_GREEN}----- Dry Rock Simulation (Mineral + Air) -----{colors.RESET}")
-    dry_solver = Elasticity2D(mesh, markers, material_parameters_dry)
+    dry_solver = Elasticity2D(mesh, markers, material_parameters_dry, args.output_dir)
     dry_solver.compute_stiffness_matrix(print_info=True)
     dry_solver.build_full_6x6_stiffness(print_info=True)
     dry_solver.compute_bulk_shear_moduli()
@@ -78,7 +78,7 @@ if __name__ == "__main__":
     # 5) Saturated Rock Simulation
     # --------------------------------------------------------------------------
     print(f"{colors.BG_GREEN}----- Saturated Rock Simulation (Mineral + Fluid) -----{colors.RESET}")
-    sat_solver = Elasticity2D(mesh, markers, material_parameters_sat)
+    sat_solver = Elasticity2D(mesh, markers, material_parameters_sat, args.output_dir)
     sat_solver.compute_stiffness_matrix(print_info=True)
     sat_solver.build_full_6x6_stiffness(print_info=True)
     sat_solver.compute_bulk_shear_moduli()
