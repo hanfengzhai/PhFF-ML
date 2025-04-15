@@ -78,7 +78,7 @@ if __name__ == "__main__":
     # 5) Saturated Rock Simulation (3D)
     # --------------------------------------------------------------------------
     print(f"{colors.BG_GREEN}----- Saturated Rock Simulation (Mineral + Fluid, 3D) -----{colors.RESET}")
-    sat_solver = Elasticity3D(mesh, markers, material_parameters_sat)
+    sat_solver = Elasticity3D(mesh, markers, material_parameters_sat, args.output_dir)
     sat_solver.compute_stiffness_matrix(print_info=True)
     sat_solver.build_full_6x6_stiffness(print_info=True)
     sat_solver.compute_bulk_shear_moduli()

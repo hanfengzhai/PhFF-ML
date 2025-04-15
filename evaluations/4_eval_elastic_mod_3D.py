@@ -33,7 +33,7 @@ if __name__ == "__main__":
     }
 
     '''Input the geometry of the 3D heterogeneous material'''
-    FEM_solver = Elasticity3D(mesh, markers, material_parameters)
+    FEM_solver = Elasticity3D(mesh, markers, material_parameters, args.output_dir)
     '''Solve the 3D linear elasticity problem by computing effective stiffness'''
     FEM_solver.compute_stiffness_matrix(print_info=True)
     FEM_solver.build_full_6x6_stiffness(print_info=True)
