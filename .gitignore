@@ -9,3 +9,4 @@
 *.out
 *.sh
 __pycache__data_geomat/data_sources/phase_dict_3D_*.pkl
+data_geomat/data_sources/phase_dict_3D_*.pkl
