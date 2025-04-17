@@ -24,7 +24,7 @@ parser.add_argument("-idx_s", "--idx_start", default=0, type=int, help='index st
 parser.add_argument("-idx_e", "--idx_end", default=100, type=int, help='index end')
 args = parser.parse_args()
 
-# | 0--------200<------------------->600---------800 |
+# | 0--------200<---------3D Rock---------->600---------800 |
 # Only rank 0 does the file I/O and plotting.
 if rank == 0:
     # data source: https://www.digitalrocksportal.org/projects/421#:~:text=Origin%20Data%20Bentheimer_Segmentation
