@@ -8,4 +8,4 @@
 *.err
 *.out
 *.sh
-__pycache__
+__pycache__data_geomat/data_sources/phase_dict_3D_*.pkl
