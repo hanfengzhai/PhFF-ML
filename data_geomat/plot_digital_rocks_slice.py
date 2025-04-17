@@ -24,6 +24,7 @@ parser.add_argument("-idx_s", "--idx_start", default=0, type=int, help='index st
 parser.add_argument("-idx_e", "--idx_end", default=100, type=int, help='index end')
 args = parser.parse_args()
 
+# | 0--------200<------------------->600---------800 |
 # Only rank 0 does the file I/O and plotting.
 if rank == 0:
     # data source: https://www.digitalrocksportal.org/projects/421#:~:text=Origin%20Data%20Bentheimer_Segmentation
@@ -43,7 +44,7 @@ if rank == 0:
     viz.calculate_mineral_ratios(phase_slice=phase_slice)
 
     # Produce the 2D phase boundary from the slice.
-    phase_dict_2D = viz.mark_phase_visualize(phase_slice, slice_index=args.slice_id, dim=2)
+    phase_dict_2D = viz.mark_phase_visualize_2D(phase_slice, slice_index=args.slice_id)
     phase_coords = viz.get_phase_boundary_coords(phase_slice, phase_val=1)
     viz.scatter_phase_boundary(phase_slice, phase_val=1, slice_index=args.slice_id)
 
@@ -51,9 +52,8 @@ if rank == 0:
     phase_field_3D = phase.values  # full 3D array (shape: [Z, Y, X])
     index_range = slice(args.idx_start, args.idx_end)
     phase_dict_3D = viz.mark_phase_visualize_3D(
-        phase_field=phase_field_3D,  # If you want to process a subcube, pass: phase_field_3D[index_range, index_range, index_range]
-        save_dict=True,
-        plotting=True)
+        phase_field=phase_field_3D[index_range, index_range, index_range],  # If you want to process a subcube, pass: phase_field_3D[index_range, index_range, index_range]
+        args=args, save_dict=True, plotting=True)
     print(f'{colors.GREEN}3D phase dictionary saved as{colors.RESET} {args.data_src_dir}/phase_dict_3D.pkl')
 
     # Plot the subcube 3D digital rock field.
