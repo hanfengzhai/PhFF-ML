@@ -240,7 +240,7 @@ class visualize_geomat():
         for value, ratio in zip(phase_values, phase_ratio):
             print(f" -> Phase {int(value)}: {ratio:.2%}")
 
-    def mark_phase_visualize(self, phase_slice, slice_index=400, save_dict=True, dim=2):
+    def mark_phase_visualize_2D(self, phase_slice, slice_index=400, save_dict=True):
         import pickle
         phase_dict = {}
         for phase_val, phase_color in enumerate(self.color_list, start=1):
@@ -258,11 +258,11 @@ class visualize_geomat():
             plt.close()
             phase_dict[phase_val] = (x_coords, y_coords)
         if save_dict:
-            with open(f"{self.output_folder}/phase_dict_{dim}D.pkl", 'wb') as f:
+            with open(f"{self.output_folder}/phase_dict_2D.pkl", 'wb') as f:
                 pickle.dump(phase_dict, f)
         return phase_dict
     
-    def mark_phase_visualize_3D(self, phase_field, save_dict=True, plotting=True):
+    def mark_phase_visualize_3D(self, phase_field, args=None, save_dict=True, plotting=True):
         import pickle
         phase_dict = {}
         unique_phases = np.unique(phase_field)
@@ -286,7 +286,7 @@ class visualize_geomat():
                 plt.close(fig)
             phase_dict[phase_val] = (z_coords, y_coords, x_coords)
         if save_dict:
-            with open(f"{self.output_folder}/phase_dict_3D.pkl", 'wb') as f:
+            with open(f"{self.output_folder}/phase_dict_3D_{args.idx_start}_{args.idx_end}.pkl", 'wb') as f:
                 pickle.dump(phase_dict, f)
         return phase_dict
 
