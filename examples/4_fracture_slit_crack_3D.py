@@ -5,16 +5,11 @@
     (hzhai@stanford.edu)
 '''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
 from dolfin import *
-from mshr import *
+from mshr   import *
 import argparse, sys, os
-from mpi4py import MPI
 sys.path.append('../src')
 from frac_mech_utils import PhaseFieldFracture3D
 set_log_level(LogLevel.ERROR)
-
-# MPI communicator and rank
-comm = MPI.COMM_WORLD
-rank = comm.Get_rank()
 
 parser = argparse.ArgumentParser(description="Specify the parameters for the 3D test case")
 parser.add_argument("-Gc", "--fracture_energy", default=0.5, type=float, help="fracture energy")
@@ -34,10 +29,7 @@ args = parser.parse_args()
 
 # Create a 3D mesh. You can either use mshr's generate_mesh or FEniCS' BoxMesh.
 mesh = BoxMesh(Point(-0.5, -0.5, -0.5), Point(0.5, 0.5, 0.5), args.mesh_cells, args.mesh_cells, args.mesh_cells)
-
-if rank == 0: # Only rank 0 creates the output directory.
-    os.makedirs(args.output_dir, exist_ok=True) 
-comm.Barrier() # Ensure all processes wait until the output directory is set.
+os.makedirs(args.output_dir, exist_ok=True)
 
 '''Define Spaces (3D)'''
 V  = FunctionSpace(mesh, 'CG', 1)         # For the phase field (scalar)
@@ -45,15 +37,17 @@ W  = VectorFunctionSpace(mesh, 'CG', 1)     # For displacements (vector in ℝ³
 WW = FunctionSpace(mesh, 'DG', 0)          # For projecting the history variable
 
 '''Define the Precrack function for 3D'''
-def SlitCrack3D(x):
-    x_pos, y_pos, z_pos = args.precrack_center
-    # Define a precrack as a thin region in y and z directions,
-    # with its x-coordinate centered on x_pos and spanning precrack_length.
-    return (abs(x[2] - z_pos) < args.crack_width) and \
-           (-args.precrack_length/2 <= x[1] - y_pos <= args.precrack_length/2) and \
-           (-args.precrack_length/2 <= x[0] - x_pos <= args.precrack_length/2)
-
-Precrack = [SlitCrack3D]
+class SlitCrack3D(SubDomain):
+    def __init__(self, center, width, length):
+        super().__init__()
+        self.cx, self.cy, self.cz = center
+        self.w, self.l = width, length
+    def inside(self, x, on_boundary): # *interior* strip, ignore on_boundary:
+        return (abs(x[2]-self.cz) < self.w/2 and
+                abs(x[1]-self.cy) < self.l/2 and
+                abs(x[0]-self.cx) < self.l/2)
+crack = SlitCrack3D(args.precrack_center, args.crack_width, args.precrack_length)
+Precrack = [crack]
 
 '''Instantiate and run the 3D fracture mechanics simulation'''
 FracMech3D = PhaseFieldFracture3D(V, W, WW, mesh, Precrack, args, args.output_dir)
@@ -61,5 +55,4 @@ FracMech3D.solve(total_time=0.5)        # Run the simulation
 FracMech3D.plot_force_disp(keyword='slit') # Plot the force–displacement curve
 FracMech3D.print_info()                  # Print simulation information
 
-if rank == 0: # Only rank 0 prints the final completion message.
-    print(f'{FracMech3D.color.GREEN}Simulation completed{FracMech3D.color.RESET}!')
+print(f'{FracMech3D.color.GREEN}Simulation completed{FracMech3D.color.RESET}!')
