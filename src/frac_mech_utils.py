@@ -1,13 +1,14 @@
 import numpy as np
 import matplotlib.pyplot as plt
 from matplotlib.tri import Triangulation
+# from mpi4py import MPI | not used
 from dolfin import *
-from mshr import *
-from mpi4py import MPI
-from tqdm import tqdm
-from fem_visualize_utils import init_color_object
-from copy import copy
+from mshr   import *
+from tqdm   import tqdm
+from copy   import copy
+from dolfin import MPI as dfMPI
 set_log_level(50)
+from fem_visualize_utils import init_color_object
 
 class PhaseFieldFracture2D:
     '''class to solve phase-field fracture mechanics problems'''
@@ -201,6 +202,7 @@ class PhaseFieldFracture2D:
         print('                 #                                                                #')
         print('                 #                                                                #')
         print('                 ##################################################################')
+        print('')
 
 
 class PhaseFieldFracture3D:
@@ -216,8 +218,9 @@ class PhaseFieldFracture3D:
         self.output_dir = output_dir
 
         # Set up MPI communicator and rank.
-        self.comm = MPI.COMM_WORLD
-        self.rank = self.comm.Get_rank()
+        self.comm = dfMPI.comm_world
+        self.rank = dfMPI.rank(self.comm)
+        self.conc_f = File(self.comm, f"{output_dir}/phi.pvd")
 
         # Determine y-coordinate range for the domain
         coords = mesh.coordinates()
@@ -234,34 +237,34 @@ class PhaseFieldFracture3D:
         # On the top boundary, only the z‑component is prescribed, leaving others free.
         self.bctop = DirichletBC(W.sub(2), self.load, self.top)
         self.bc_u = [self.bcbot, self.bctop]
-        
+
         # Phase‑field BC: impose phi = 1.0 on each provided precrack surface (assumed to be a SubDomain)
         BCs_phi = []
         for precrack in Precrack:
             BCs_phi.append(DirichletBC(V, Constant(1.0), precrack))
         self.bc_phi = BCs_phi
-        
+
         # Define trial and test functions for the phase field (p) and displacement (u)
         self.p, self.q = TrialFunction(V), TestFunction(V)
         self.u, self.v = TrialFunction(W), TestFunction(W)
-        
+
         # Material parameters
         self.Gc     = args.fracture_energy
         self.l      = args.length_scale
         self.lmbda  = args.lambda_param
         self.mu     = args.mu_param
-        
+
         # Functions for the solution fields
         self.unew, self.uold = Function(W), Function(W)
         self.pnew, self.pold = Function(V), Function(V)
         self.Hold = Function(V)  # History variable
-        
+
         # Time stepping parameters
         self.t = 0
         self.deltaT = args.time_step
         self.tol = args.tolerance
         self.u_r = args.displacement_ratio
-        
+
         # Output files for the phase field and force-displacement data (output only on rank 0)
         if self.rank == 0:
             self.conc_f = File(self.comm, f"{output_dir}/phi.pvd")
@@ -273,50 +276,50 @@ class PhaseFieldFracture3D:
     def epsilon(self, u):
         '''Compute strain for a displacement field u.'''
         return sym(grad(u))
-    
+
     def sigma(self, u):
         '''Compute stress for a displacement field u.'''
         E = self.epsilon(u)
         return 2.0 * self.mu * E + self.lmbda * tr(E) * Identity(u.geometric_dimension())
-    
+
     def psi(self, u):
         '''Compute the strain energy density for a displacement field u.'''
         E = self.epsilon(u)
         return 0.5*(self.lmbda + self.mu) * (0.5*(tr(E) + abs(tr(E))))**2 + self.mu * inner(dev(E), dev(E))
-    
+
     def H(self, uold, unew):
         '''Compute the history variable H from displacement fields.'''
         return conditional(lt(self.psi(uold), self.psi(unew)), self.psi(unew), self.Hold)
-    
+
     def E_du(self, v):
         '''Variational form for the displacement problem in 3D.'''
         # Add a small residual stiffness term to ensure a nonzero contribution in fully damaged regions.
         return (((1.0 - self.pold)**2 + 1e-6) * inner(grad(v), self.sigma(self.u))) * dx
-    
+
     def E_phi(self, uold, unew):
         '''Variational form for the phase-field problem in 3D.'''
         return (self.Gc * self.l * inner(grad(self.p), grad(self.q))
                 + ((self.Gc / self.l) + 2.0 * self.H(uold, unew)) * inner(self.p, self.q)
                 - 2.0 * self.H(uold, unew) * self.q) * dx
-    
+
     def p_disp(self, unew):
         '''Create the linear variational problem for displacement.'''
         return LinearVariationalProblem(lhs(self.E_du(self.v)),
                                         rhs(self.E_du(self.v)), unew, self.bc_u)
-    
+
     def p_phi(self, uold, unew, pnew):
         '''Create the linear variational problem for the phase field.'''
         return LinearVariationalProblem(lhs(self.E_phi(uold, unew)),
                                         rhs(self.E_phi(uold, unew)), pnew, self.bc_phi)
-    
+
     def solver_disp(self, unew):
         '''Return a solver for the displacement problem.'''
         return LinearVariationalSolver(self.p_disp(unew))
-    
+
     def solver_phi(self, uold, unew, pnew):
         '''Return a solver for the phase-field problem.'''
         return LinearVariationalSolver(self.p_phi(uold, unew, pnew))
-    
+
     def solve(self, total_time=1.0, print_interval=10):
         '''Main staggered solution loop.'''
         # Setup boundary markers for traction computation on the top surface.
@@ -335,7 +338,7 @@ class PhaseFieldFracture3D:
                 self.load.t = self.t * self.u_r
                 iter = 0
                 err = 1.0
-                
+
                 while err > self.tol:
                     iter += 1
                     self.solver_disp(self.unew).solve()
@@ -360,26 +363,27 @@ class PhaseFieldFracture3D:
 
                     if err < self.tol:
                         curr_step += 1
-                        if self.rank == 0:
-                            # Save phase field and compute traction (force in the y-direction)
-                            self.conc_f << self.pnew
-                            Traction = dot(self.sigma(self.unew), n)
-                            fy = assemble(Traction[1] * ds(1))
-                            self.fname.write(f"{self.t*self.u_r}\t{fy}\n")
-                            tqdm.write(f' ---> {self.color.BLUE}Itr{self.color.RESET}: {iter}, '
-                                       f'{self.color.BLUE}Δt{self.color.RESET}:{self.deltaT}, '
-                                       f'{self.color.BLUE}t{self.color.RESET}: {self.t}, '
-                                       f'{self.color.BLUE}step{self.color.RESET}: {curr_step}')
-                        
-                    pbar.update(self.deltaT)
+
+                if self.rank == 0:
+                    # Save phase field and compute traction (force in the y-direction)
+                    self.conc_f << self.pnew
+                    Traction = dot(self.sigma(self.unew), n)
+                    fy = assemble(Traction[1] * ds(1))
+                    self.fname.write(f"{self.t*self.u_r}\t{fy}\n")
+                    tqdm.write(f' ---> {self.color.BLUE}Itr{self.color.RESET}: {iter}, '
+                               f'{self.color.BLUE}Δt{self.color.RESET}:{self.deltaT}, '
+                               f'{self.color.BLUE}t{self.color.RESET}: {self.t}, '
+                               f'{self.color.BLUE}step{self.color.RESET}: {curr_step}')
+
+                pbar.update(self.deltaT)
         if self.rank == 0:
             self.fname.close()
-        
+
     def extract_phase_field_val(self, phase_coeff=None, target_degree=1):
         '''Interpolate the phase field solution and extract vertex values.'''
         self.phase_func = interpolate(phase_coeff, self.V)
         self.phase_values = self.phase_func.compute_vertex_values(self.mesh)
-    
+
     def extract_phase_positions(self, threshold=0.95):
         '''Return the (x,y,z) coordinates where the phase field exceeds the threshold.'''
         self.phase_threshold = threshold
@@ -389,7 +393,7 @@ class PhaseFieldFracture3D:
         y_coords = mesh_coord[pore_ind, 1]
         z_coords = mesh_coord[pore_ind, 2]
         return np.array([x_coords, y_coords, z_coords])
-    
+
     def plot_phase_positions(self, pore_pos, keyword='before'):
         '''Plot the 3D positions of the phase field (using a 3D scatter plot).'''
         from mpl_toolkits.mplot3d import Axes3D
@@ -406,7 +410,7 @@ class PhaseFieldFracture3D:
         if self.rank == 0:
             plt.savefig(f"{self.output_dir}/phase_pos_{keyword}.png", dpi=300, transparent=True)
         plt.close()
-    
+
     def plot_force_disp(self, keyword='crack'):
         '''Plot force versus displacement curve.'''
         if self.rank == 0:
