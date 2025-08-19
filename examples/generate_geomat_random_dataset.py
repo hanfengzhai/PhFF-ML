@@ -56,12 +56,11 @@ def run_random_sim(sim_id: int, out_dir: str) -> None:
     W = VectorFunctionSpace(mesh, "CG", 1)
     WW = FunctionSpace(mesh, "DG", 0)
 
-    marker_array = generate_random_holes_marker_array(
-        80, 80, porosity=porosity, seed=seed
-    )
+    marker_array = generate_random_holes_marker_array(80, 80, porosity=porosity, seed=seed)
     phase_positions = np.where(marker_array == 0)
     Ny, Nx = marker_array.shape  # grid dimensions for phase subdomain
     precrack = [create_phase_subdomain2D(phase_positions, Nx=Nx, Ny=Ny)]
+
 
     os.makedirs(out_dir, exist_ok=True)
     sim = PhaseFieldFracture2D(V, W, WW, mesh, precrack, args, out_dir)
