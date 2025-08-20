@@ -118,17 +118,14 @@ def run_random_sim_using_crop(sim_id: int, out_dir: str,
     # extract & save (same format as your demo)
     sim.extract_phase_field_val(sim.pnew)
     phase_tensor = torch.from_numpy(sim.phase_values.copy())
-    torch.save({"phase": phase_tensor,
-                "displacement_ratio": displacement_ratio,
-                "porosity": porosity,
-                "crop_origin_rc": (int(i0), int(j0)),
+    torch.save({"phase": phase_tensor, "displacement_ratio": displacement_ratio,
+                "porosity": porosity, "crop_origin_rc": (int(i0), int(j0)),
                 "crop_size": crop_size},
                os.path.join(out_dir, f"result_{sim_id:03d}.pth"),)
 
 # -------------------- run 100 crops --------------------
 if __name__ == "__main__":
     set_log_level(LogLevel.ERROR)
-
     pkl_path = os.path.join(DATA_DIR, "phase_dict_2D.pkl")
     full_phase_pos_rc = load_geomaterial_phase_positions(pkl_path)
     dataset_dir = os.path.join(CURRENT_DIR, "dataset_geomaterial_crops")
