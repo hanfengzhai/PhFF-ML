@@ -1,8 +1,8 @@
 from dolfin import *
 import argparse, sys, os
-sys.path.append('../src/')
-from fem_visualize_utils import mesh_visualizer, init_color_object
-from crack_geometry_utils import *
+sys.path.append('../')
+from src.fem_visualize_utils import mesh_visualizer, init_color_object
+from src.crack_geometry_utils import *
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Specify the simulation parameters")

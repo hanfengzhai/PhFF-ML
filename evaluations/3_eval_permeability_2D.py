@@ -3,10 +3,10 @@ import numpy as np
 import argparse, sys, os
 import matplotlib.pyplot as plt
 
-sys.path.append('../src/')
-from crack_geometry_utils import *
-from fem_visualize_utils import mesh_visualizer
-from fluid_mech_utils import DarcyFlow2D
+sys.path.append('../')
+from src.crack_geometry_utils import *
+from src.fem_visualize_utils import mesh_visualizer
+from src.fluid_mech_utils import DarcyFlow2D
 set_log_level(50)
 
 if __name__ == "__main__":

@@ -1,9 +1,9 @@
 from dolfin import *
 import argparse, sys, os
-sys.path.append('../src/')
-from solid_mech_utils import Elasticity3D
-from fem_visualize_utils import mesh_visualizer, init_color_object
-from crack_geometry_utils import *
+sys.path.append('../')
+from src.solid_mech_utils import Elasticity3D
+from src.fem_visualize_utils import mesh_visualizer, init_color_object
+from src.crack_geometry_utils import *
 set_log_level(50)
 
 if __name__ == "__main__":
