@@ -1,10 +1,10 @@
 from dolfin import *
 import numpy as np, atomman as am
 import argparse, sys, os
-sys.path.append('../src/')
-from solid_mech_utils import Elasticity3D
-from fem_visualize_utils import mesh_visualizer, init_color_object
-from crack_geometry_utils import generate_spherical_hole_marker_array
+sys.path.append('../')
+from src.solid_mech_utils import Elasticity3D
+from src.fem_visualize_utils import mesh_visualizer, init_color_object
+from src.crack_geometry_utils import generate_spherical_hole_marker_array
 colors = init_color_object()
 set_log_level(50)
 

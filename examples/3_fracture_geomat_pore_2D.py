@@ -8,9 +8,9 @@
 from dolfin import *
 from mshr import *
 import argparse, os, sys, pickle
-sys.path.append('../src')
-from frac_mech_utils import PhaseFieldFracture2D
-from crack_geometry_utils import create_phase_subdomain
+sys.path.append('../')
+from src.frac_mech_utils import PhaseFieldFracture2D
+from src.crack_geometry_utils import create_phase_subdomain
 set_log_level(LogLevel.ERROR)
 
 parser = argparse.ArgumentParser(description="Specify the parameters for the test case")

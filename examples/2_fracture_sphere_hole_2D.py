@@ -7,8 +7,8 @@
 from dolfin import *
 from mshr import *
 import argparse, sys, os
-sys.path.append('../src')
-from frac_mech_utils import PhaseFieldFracture2D
+sys.path.append('../')
+from src.frac_mech_utils import PhaseFieldFracture2D
 set_log_level(LogLevel.ERROR)
 
 parser = argparse.ArgumentParser(description="Specify the parameters for the test case")
