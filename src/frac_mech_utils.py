@@ -143,7 +143,14 @@ class PhaseFieldFracture2D:
                         self.deltaT /= 10 # reduce time step if convergence is slow
                         if iter >= 100:
                             self.deltaT /= 10 # keep reducing time step
-                        tqdm.write(f' ---> {self.color.RED}Itr{self.color.RESET}: {iter}, {self.color.RED}Δt{self.color.RESET}:{self.deltaT}, {self.color.RED}t{self.color.RESET}: {self.t}')
+
+                        if self.deltaT < 1e-32:
+                            tqdm.write(f' ---> {self.color.RED}Aborting: Δt < 1e-32 at t={self.t}{self.color.RESET}')
+                            return  # exit solve() early
+
+                        tqdm.write(f' ---> {self.color.RED}Itr{self.color.RESET}: {iter}, '
+                                f'{self.color.RED}Δt{self.color.RESET}:{self.deltaT}, '
+                                f'{self.color.RED}t{self.color.RESET}: {self.t}')
                         break
 
                     if err < self.tol:
