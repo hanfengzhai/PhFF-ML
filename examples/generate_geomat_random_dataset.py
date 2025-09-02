@@ -1,9 +1,14 @@
 from __future__ import annotations
-import os, random, sys, torch, numpy as np, pickle, glob
+import os, random, sys, torch, numpy as np, pickle, glob, time, multiprocessing as mp
 from types import SimpleNamespace
 from dolfin import *  # type: ignore
 from mshr import Rectangle, generate_mesh  # type: ignore
 from tqdm import tqdm
+
+# ---------------- config ----------------
+MAX_HOURS = 3       # hard wall-clock cap per simulation
+VTU_CAP   = 100      # keep your existing VTU guard
+# ----------------------------------------
 
 # Ensure src modules are importable when executed from repository root
 CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -31,12 +36,11 @@ def count_vtu_files(path: str) -> int:
 
 class VTUCapper:
     """Wrap a fenics.File to cap number of VTU writes mid-run."""
-    def __init__(self, fenics_file: File, out_dir: str, cap: int = 100, start_count: int = 0):
+    def __init__(self, fenics_file: File, out_dir: str, cap: int = VTU_CAP, start_count: int = 0):
         self._f = fenics_file
         self.out_dir = out_dir
         self.cap = cap
-        self.count = start_count  # include existing .vtu files
-
+        self.count = start_count
     def __lshift__(self, obj):
         if self.count >= self.cap:
             raise RuntimeError(f"VTU cap ({self.cap}) reached in '{self.out_dir}'. Aborting solve.")
@@ -44,15 +48,12 @@ class VTUCapper:
         self.count += 1
         return self
 
-# ---------- one simulation ----------
-def run_random_sim_using_crop(sim_id: int, out_dir: str,
-                              full_phase_pos_rc,
-                              grid_size_full: int = 800,
-                              crop_size: int = 100) -> None:
+# ---------- worker that runs ONE sim (in a child process) ----------
+def _worker_run_one(sim_id: int, out_dir: str, full_phase_pos_rc,
+                    grid_size_full: int = 800, crop_size: int = 100):
     # early skip if dir already exploded
-    if os.path.isdir(out_dir) and count_vtu_files(out_dir) > 100:
-        print(f"[skip] {out_dir} already has >100 .vtu files — sim_id={sim_id}.")
-        return
+    if os.path.isdir(out_dir) and count_vtu_files(out_dir) > VTU_CAP:
+        print(f"[skip] {out_dir} has >{VTU_CAP} .vtu — sim_id={sim_id}."); return
 
     seed = sim_id
     random.seed(seed); np.random.seed(seed)
@@ -75,7 +76,7 @@ def run_random_sim_using_crop(sim_id: int, out_dir: str,
     if crop_rc[0].size > 0: mask[crop_rc] = True
     porosity = float(mask.mean())
 
-    # loading (same BC type as your class; larger final disp)
+    # loading (same BC type; larger final disp)
     displacement_ratio = random.uniform(0.012, 0.02)
     steps = 100
     target_final_u = 0.02
@@ -87,6 +88,7 @@ def run_random_sim_using_crop(sim_id: int, out_dir: str,
         mu_param=1.0e6, tolerance=1e-3, time_step=time_step,
         crack_width=1e-2, displacement_ratio=displacement_ratio,
         mesh_cells=40, precrack_length=0.3, precrack_center=[0.0, 0.0],)
+
     # mesh & spaces
     mesh = generate_mesh(Rectangle(Point(-0.5, -0.5), Point(0.5, 0.5)), args.mesh_cells)
     V = FunctionSpace(mesh, "CG", 1)
@@ -97,39 +99,47 @@ def run_random_sim_using_crop(sim_id: int, out_dir: str,
     precrack = [create_phase_subdomain2D(crop_rc, x_min=-0.5, x_max=0.5,
                                          y_min=-0.5, y_max=0.5, Nx=crop_size, Ny=crop_size)]
     os.makedirs(out_dir, exist_ok=True)
-    # build solver
     sim = PhaseFieldFracture2D(V, W, WW, mesh, precrack, args, out_dir)
-    # ---- MID-RUN VTU CAP: wrap the File used inside the class ----
-    # count existing .vtu files to start from that number
-    existing = count_vtu_files(out_dir)
-    # replace the File with a capped writer
-    sim.conc_f = VTUCapper(sim.conc_f, out_dir, cap=100, start_count=existing)
 
-    try: # solve with mid-run interrupt
+    # mid-run VTU cap
+    sim.conc_f = VTUCapper(sim.conc_f, out_dir, cap=VTU_CAP, start_count=count_vtu_files(out_dir))
+
+    try: # run
         sim.solve(total_time=args.time_step * steps)
     except RuntimeError as e:
         print(f"[abort] sim_id={sim_id}: {e}")
-        return  # do not save tensors from a truncated run
-    # final sanity check
-    if count_vtu_files(out_dir) > 100:
-        print(f"[abort-save] {out_dir} produced >100 .vtu files — skipping tensor save (sim_id={sim_id}).")
         return
 
-    # extract & save (same format as your demo)
+    # final sanity on VTU count
+    if count_vtu_files(out_dir) > VTU_CAP:
+        print(f"[abort-save] {out_dir} >{VTU_CAP} .vtu — skipping tensor save (sim_id={sim_id}).")
+        return
+
+    # extract & save like your demo
     sim.extract_phase_field_val(sim.pnew)
     phase_tensor = torch.from_numpy(sim.phase_values.copy())
     torch.save({"phase": phase_tensor, "displacement_ratio": displacement_ratio,
                 "porosity": porosity, "crop_origin_rc": (int(i0), int(j0)),
-                "crop_size": crop_size},
-               os.path.join(out_dir, f"result_{sim_id:03d}.pth"),)
+                "crop_size": crop_size}, os.path.join(out_dir, f"result_{sim_id:03d}.pth"))
 
-# -------------------- run 100 crops --------------------
+# ---------- top-level loop with hard timeout per sim ----------
 if __name__ == "__main__":
     set_log_level(LogLevel.ERROR)
+    try: mp.set_start_method("spawn", force=True)  # safer with FEniCS objects
+    except Exception: pass
+
     pkl_path = os.path.join(DATA_DIR, "phase_dict_2D.pkl")
     full_phase_pos_rc = load_geomaterial_phase_positions(pkl_path)
-    dataset_dir = os.path.join(CURRENT_DIR, "dataset_geomaterial_crops")
-    os.makedirs(dataset_dir, exist_ok=True)
-    for sim_id in tqdm(range(100), desc="Geomaterial crop simulations"):
+    dataset_dir = os.path.join(CURRENT_DIR, "dataset_geomaterial_crops"); os.makedirs(dataset_dir, exist_ok=True)
+
+    for sim_id in tqdm(range(110), desc="Geomaterial crop simulations"):
         sim_dir = os.path.join(dataset_dir, f"sim_{sim_id:03d}")
-        run_random_sim_using_crop(sim_id, sim_dir, full_phase_pos_rc, grid_size_full=800, crop_size=100)
+        p = mp.Process(target=_worker_run_one, args=(sim_id, sim_dir, full_phase_pos_rc, 800, 100))
+        p.start()
+        p.join(timeout=int(MAX_HOURS * 3600))
+        if p.is_alive():
+            print(f"[timeout] sim_id={sim_id}: exceeded {MAX_HOURS} hours — terminating.")
+            p.terminate(); p.join()
+            # optional: mark the folder so you can skip later runs
+            with open(os.path.join(sim_dir, "_timeout.flag"), "w") as f:
+                f.write("timeout\n")
