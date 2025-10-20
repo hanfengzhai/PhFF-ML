@@ -2,7 +2,7 @@
 import os, sys, glob, re, numpy as np, matplotlib.pyplot as plt
 sys.path.append(os.path.dirname('../'))
 from src.data_processing import *
-from src.machine_learning import *
+from src.machine_learning_lite import *  # Using ultra-lite model to match training
 plt.rcParams.update(plotting_params)
 import torch, torch.nn as nn, torch.nn.functional as F
 from sklearn.metrics import r2_score
@@ -34,7 +34,7 @@ class PhaseFieldEvaluator:
         ckpt = torch.load(self.checkpoint_path, map_location=self.device)
         model = Model().to(self.device, dtype=self.dtype).eval()
         model.load_state_dict(ckpt["model"])
-        print(f"Loaded: {self.checkpoint_path}, epoch={ckpt.get('epoch','?')}, loss={ckpt.get('loss','?'):.2e}")
+        print(f"Loaded: {self.checkpoint_path}, epoch={ckpt.get('epoch','?')}, loss={ckpt.get('test_loss','?'):.2e}")
         return model
 
     def process_phase_field(self, data, sigma=10.0):
@@ -136,15 +136,34 @@ class PhaseFieldEvaluator:
         return r2s
 
     def plot_combined_parity(self, yp_tr, yt_tr, yp_te, yt_te, r2_tr, r2_te, path):
-        plt.figure(figsize=(8, 8))
-        plt.scatter(yt_tr, yp_tr, s=3, alpha=0.4, color='blue', label=f"Train R²={r2_tr:.3f}", edgecolors='none')
-        plt.scatter(yt_te, yp_te, s=3, alpha=0.4, color='red', label=f"Test R²={r2_te:.3f}", edgecolors='none')
+        max_pts = 50000
+        if len(yt_tr) > max_pts:
+            idx = np.random.choice(len(yt_tr), max_pts, replace=False)
+            yt_tr_plot, yp_tr_plot = yt_tr[idx], yp_tr[idx]
+        else:
+            yt_tr_plot, yp_tr_plot = yt_tr, yp_tr
+        if len(yt_te) > max_pts:
+            idx = np.random.choice(len(yt_te), max_pts, replace=False)
+            yt_te_plot, yp_te_plot = yt_te[idx], yp_te[idx]
+        else:
+            yt_te_plot, yp_te_plot = yt_te, yp_te
+        fig, axes = plt.subplots(1, 2, figsize=(12, 5))
         lo = float(min(yt_tr.min(), yp_tr.min(), yt_te.min(), yp_te.min()))
         hi = float(max(yt_tr.max(), yp_tr.max(), yt_te.max(), yp_te.max()))
-        plt.plot([lo, hi], [lo, hi], '--', lw=2, color='k', alpha=0.8)
-        plt.xlabel("True", fontsize=16); plt.ylabel("Predicted", fontsize=16)
-        plt.legend(loc='upper left', fontsize=14); plt.gca().set_aspect('equal')
-        plt.grid(True, ls='--', alpha=0.25); plt.tight_layout()
+        axes[0].scatter(yt_tr_plot, yp_tr_plot, s=1, alpha=0.3, color='blue', edgecolors='none')
+        axes[0].scatter(yt_te_plot, yp_te_plot, s=1, alpha=0.3, color='red', edgecolors='none')
+        axes[0].plot([lo, hi], [lo, hi], '--', lw=1.5, color='black')
+        axes[0].set_xlabel("True Phase Field"); axes[0].set_ylabel("Predicted Phase Field")
+        axes[0].set_title(f"Parity (sampled)\nTrain $R^2$={r2_tr:.3f}, Test $R^2$={r2_te:.3f}")
+        axes[0].set_aspect('equal'); axes[0].grid(True, ls='--', alpha=0.25)
+        hb = axes[1].hexbin(yt_tr, yp_tr, gridsize=50, cmap='Blues', mincnt=1, alpha=0.7, edgecolors='none')
+        axes[1].hexbin(yt_te, yp_te, gridsize=50, cmap='Reds', mincnt=1, alpha=0.7, edgecolors='none')
+        axes[1].plot([lo, hi], [lo, hi], '--', lw=1.5, color='black')
+        axes[1].set_xlabel("True Phase Field"); axes[1].set_ylabel("Predicted Phase Field")
+        axes[1].set_title(f"Density (hexbin)\nAll data")
+        axes[1].set_aspect('equal'); axes[1].grid(True, ls='--', alpha=0.25)
+        plt.colorbar(hb, ax=axes[1], label='Count')
+        plt.tight_layout()
         plt.savefig(path, dpi=250, bbox_inches='tight'); plt.close()
         print(f"Saved: {path}")
 
@@ -152,22 +171,24 @@ class PhaseFieldEvaluator:
 if __name__ == "__main__":
     import argparse
     p = argparse.ArgumentParser(description='Eval phase field model')
+    p.add_argument('--checkpoint', type=str, default='results/ckpt_best_test.pth', help='Checkpoint path')
     p.add_argument('--mode', choices=['full', 'sampled'], default='sampled')
     p.add_argument('--samples-per-set', type=int, default=10)
     p.add_argument('--sigma', type=float, default=10.0)
     p.add_argument('--output-dir', type=str, default='evaluation_results')
     p.add_argument('--use-cuda', action='store_true')
     p.add_argument('--hist-len', type=int, default=5)
-    p.add_argument('--test-ratio', type=float, default=0.2)
+    p.add_argument('--test-ratio', type=float, default=0.3, help='Must match training split!')
     args = p.parse_args()
     device = "cuda" if (args.use_cuda and torch.cuda.is_available()) else "cpu"
     print(f"Device: {device}, Mode: {args.mode}")
-    dataset_root = os.path.join(os.path.dirname(__file__), "dataset_geomaterial_crops")
-    ev = PhaseFieldEvaluator(dataset_root, "ckpt_best_single.pth", device, args.hist_len, args.test_ratio)
+    dataset_root = os.path.join(os.path.dirname(__file__), "..", "examples", "dataset_geomaterial_crops")
+    ev = PhaseFieldEvaluator(dataset_root, args.checkpoint, device, args.hist_len, args.test_ratio)
     if args.mode == 'full':
         tr_s, te_s, tr_n, te_n = ev.load_and_split(limit=None)
         yp_tr, yt_tr, r2_tr = ev.evaluate_full(tr_s, "Train")
         yp_te, yt_te, r2_te = ev.evaluate_full(te_s, "Test")
+        os.makedirs(args.output_dir, exist_ok=True)
         ev.plot_combined_parity(yp_tr, yt_tr, yp_te, yt_te, r2_tr, r2_te, f"{args.output_dir}/parity_combined.png")
         print("Train R^2: {:.4f}, Test R^2: {:.4f}, Gap: {:.4f}".format(r2_tr, r2_te, r2_tr-r2_te))
     else:
