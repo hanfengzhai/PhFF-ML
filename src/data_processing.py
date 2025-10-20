@@ -1,9 +1,16 @@
 import matplotlib.pyplot as plt
 import torch, os, glob, re, numpy as np
+import torch.nn.functional as F
+try:
+    import meshio
+except ImportError:
+    meshio = None  # Will use cached sequences only
+
+FIX_H, FIX_W = 128, 128
 
 global plotting_params
 plotting_params = {"font.family": "serif", "font.serif": ["Libertinus Serif"],
-                   "mathtext.fontset": "stix", # custom
+                   "mathtext.fontset": "cm",
                    "xtick.labelsize": 15, "ytick.labelsize": 15,
                    "axes.labelsize": 15, "legend.fontsize": 12}
 
@@ -14,6 +21,8 @@ def natural_key(s):
 
 
 def read_vtu_to_grid(vtu_path):
+    if meshio is None:
+        raise ImportError("meshio not available - use cached sequences (seq.pth)")
     m = meshio.read(vtu_path)
     pts = np.round(m.points[:, :2].astype(np.float64), 12)
     if not m.point_data: raise RuntimeError(f"No point_data in {vtu_path}")

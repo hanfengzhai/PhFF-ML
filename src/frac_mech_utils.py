@@ -38,7 +38,7 @@ class PhaseFieldFracture2D:
         # Define trial and test functions for the phase field (p) and displacement (u)
         self.p, self.q = TrialFunction(self.V), TestFunction(self.V)
         self.u, self.v = TrialFunction(self.W), TestFunction(self.W)
-        
+
         # Material parameters
         self.Gc     = args.fracture_energy
         self.l      = args.length_scale

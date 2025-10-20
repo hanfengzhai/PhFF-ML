@@ -16,7 +16,7 @@ class PhaseFieldVisualizer:
         self.hist_len = hist_len
         self.dtype = torch.float32
         self.model = None
-    
+
     def process_phase_field(self, data, sigma=10.0):
         a = np.nan_to_num(np.asarray(data, dtype=np.float64), nan=np.nanmedian(data))
         b = gf(a, sigma=sigma)
@@ -25,14 +25,14 @@ class PhaseFieldVisualizer:
             m, s = float(np.mean(b)), float(np.std(b))
             vmin, vmax = m - 3*s, m + 3*s
         return b, vmin, vmax
-    
+
     def load_model(self):
         if self.model is None and os.path.exists(self.checkpoint_path):
             ckpt = torch.load(self.checkpoint_path, map_location=self.device)
             self.model = Model().to(self.device, dtype=self.dtype).eval()
             self.model.load_state_dict(ckpt["model"])
         return self.model
-    
+
     def plot_evolution(self, sim_dir, num_frames=10, sigma=10.0):
         nm = os.path.basename(sim_dir)
         seq = load_or_build_seq(sim_dir)
@@ -57,7 +57,7 @@ class PhaseFieldVisualizer:
         plt.savefig(path, dpi=150, bbox_inches='tight')
         plt.close()
         return path
-    
+
     def plot_predictions(self, sim_dir, num_timepoints=6, sigma=10.0):
         if self.load_model() is None:
             print(f"Skip predictions: {self.checkpoint_path} not found")
@@ -95,7 +95,7 @@ class PhaseFieldVisualizer:
         plt.savefig(path, dpi=150, bbox_inches='tight')
         plt.close()
         return path
-    
+
     def plot_histogram(self, sim_dir):
         nm = os.path.basename(sim_dir)
         seq = load_or_build_seq(sim_dir)
@@ -119,6 +119,7 @@ class PhaseFieldVisualizer:
         plt.savefig(path, dpi=150, bbox_inches='tight')
         plt.close()
         return path
+
 
 if __name__ == "__main__":
     import argparse
