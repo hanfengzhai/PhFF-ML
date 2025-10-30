@@ -1,3 +1,9 @@
+'''
+python3 evaluate_model.py  \
+            --model-path results_phase_evolution/best_model.pth \
+            --sim sim_001 \
+            --timesteps 0 15 50 100 120 150 185
+'''
 import os, sys, argparse, numpy as np
 import torch, torch.nn as nn
 import torch.nn.functional as F
@@ -18,7 +24,6 @@ from train_phase_field_evolution import PhaseFieldGRUModel, FFTPreprocessor, Bou
 
 class ModelEvaluator:
     """Evaluate pretrained model on specific simulations."""
-    
     def __init__(self, model_path, phase_dir, boundary_dir, seq_len=10, 
                  use_fft=True, device='cuda'):
         self.model_path = model_path
@@ -36,29 +41,14 @@ class ModelEvaluator:
         print("✓ Model loaded successfully!")
 
     def run_simulation(self, sim_name, max_steps=200):
-        """
-        Run autoregressive simulation for a specific simulation.
-        
-        Args:
-            sim_name: Name of simulation directory (e.g., 'sim_001')
-            max_steps: Maximum number of timesteps to simulate
-            
-        Returns:
-            target_seq: Ground truth phase fields (FEM)
-            pred_seq: Predicted phase fields (CNN)
-        """
         sim_phase_dir = os.path.join(self.phase_dir, sim_name)
         sim_boundary_dir = os.path.join(self.boundary_dir, sim_name)
-        
         if not os.path.exists(sim_phase_dir) or not os.path.exists(sim_boundary_dir):
             raise FileNotFoundError(f"Simulation data not found for {sim_name}")
-        
         # Load all timestep files
         phase_files = sorted([f for f in os.listdir(sim_phase_dir) if f.endswith('.npy')])
         max_files = min(max_steps, len(phase_files))
-        
         print(f"Running simulation for {sim_name} over {max_files} timesteps...")
-        
         # Load initial sequence
         long_phase = []
         long_boundary = []
@@ -67,10 +57,9 @@ class ModelEvaluator:
             boundary = np.load(os.path.join(sim_boundary_dir, phase_files[i]))
             long_phase.append(phase)
             long_boundary.append(boundary)
-        
         long_phase = np.array(long_phase)  # (T, 1, H, W)
         long_boundary = np.array(long_boundary)  # (T, 4, 2)
-        
+
         # Run autoregressive prediction
         print("Running autoregressive prediction...")
         pred_sequence = []
@@ -82,24 +71,14 @@ class ModelEvaluator:
                 pred, _ = self.model(phase_input, boundary_input)
                 # Take the last prediction
                 pred_sequence.append(pred[0, -1].cpu().numpy())
-        
         # Skip first seq_len timesteps (used as input)
         target_seq = long_phase[self.seq_len:]  # (T, 1, H, W)
         pred_seq = np.array(pred_sequence)  # (T, 1, H, W)
-        
+        boundary_seq = long_boundary[self.seq_len:]  # (T, 4, 2)
         print(f"✓ Simulation complete: {len(pred_seq)} timesteps predicted")
-        return target_seq, pred_seq
-    
+        return target_seq, pred_seq, boundary_seq
+
     def plot_comparison(self, target_seq, pred_seq, output_dir, timesteps, sim_name):
-        """
-        Plot comparison between FEM and CNN at specific timesteps.
-        Args:
-            target_seq: Ground truth phase fields (T, 1, H, W)
-            pred_seq: Predicted phase fields (T, 1, H, W)
-            output_dir: Output directory for plots
-            timesteps: List of timestep indices to plot
-            sim_name: Simulation name for filename
-        """
         os.makedirs(output_dir, exist_ok=True)
         print(f"Generating comparison plots for timesteps: {timesteps}")
         for t in tqdm(timesteps, desc='Plotting'):
@@ -133,36 +112,68 @@ class ModelEvaluator:
             output_path = os.path.join(output_dir, f'{sim_name}_step{t}.png')
             plt.savefig(output_path, dpi=250, bbox_inches='tight')
             plt.close()
-        print(f"✓ Saved {len([t for t in timesteps if t < len(pred_seq)])} plots to {output_dir}")
+        print(f"---> saved {len([t for t in timesteps if t < len(pred_seq)])} plots to {output_dir}")
+
+    def plot_boundary_displacements(self, boundary_seq, output_dir, timesteps, sim_name):
+        os.makedirs(output_dir, exist_ok=True)
+        print(f"Generating boundary displacement plots for timesteps: {timesteps}")
+        # Boundary labels
+        boundary_labels = ['Top', 'Bottom', 'Left', 'Right']
+        for t in tqdm(timesteps, desc='Plotting boundary'):
+            if t >= len(boundary_seq):
+                print(f"Warning: Timestep {t} exceeds sequence length ({len(boundary_seq)}). Skipping.")
+                continue
+            fig, axes = plt.subplots(2, 2, figsize=(7, 7), sharey=True, sharex=True)
+            fig.suptitle(f'Boundary Displacements at $t={t}$: {sim_name}', 
+                        fontsize=16, y=0.995)
+            # Plot each boundary (top, bottom, left, right)
+            for i, (boundary_name, ax) in enumerate(zip(boundary_labels, axes.flat)):
+                boundary_data = boundary_seq[t, i]  # (u_x, u_y)
+                u_x_val = boundary_data[0]
+                u_y_val = boundary_data[1]
+                x_line = np.linspace(0, 100, 100)
+                u_x_line = np.full_like(x_line, u_x_val)
+                u_y_line = np.full_like(x_line, u_y_val)
+                # Plot lines
+                ax.plot(x_line, u_x_line, 'b-', linewidth=2, label=r'$u_x$', alpha=0.7)
+                ax.plot(x_line, u_y_line, 'r-', linewidth=2, label=r'$u_y$', alpha=0.7)
+                # Customize plot
+                if i == 0:
+                    ax.set_ylabel('Displacement', fontsize=15)
+                if i == 2:
+                    ax.set_xlabel('Position along boundary', fontsize=15)
+                    ax.set_ylabel('Displacement', fontsize=15)
+                if i == 3:
+                    ax.set_xlabel('Position along boundary', fontsize=15)
+                ax.set_title(f'{boundary_name} Boundary', fontsize=15, pad=10)
+                ax.grid(True, alpha=0.3, linestyle='--')
+                ax.set_axisbelow(True)
+                ax.legend(loc='best', fontsize=15)
+                ax.axhline(y=0, color='black', linestyle='-', linewidth=0.8, alpha=0.3)
+            plt.tight_layout()
+            # Save with timestep suffix
+            output_path = os.path.join(output_dir, f'{sim_name}_boundary_step{t}.png')
+            plt.savefig(output_path, dpi=250, bbox_inches='tight')
+            plt.close()
+        print(f"---> saved {len([t for t in timesteps if t < len(boundary_seq)])} boundary plots to {output_dir}")
 
 
-def main():
+if __name__ == '__main__':
     parser = argparse.ArgumentParser(
         description='Evaluate pretrained phase field evolution model on specific simulations')
-    parser.add_argument('--model-path', type=str, required=True,
-                        help='Path to pretrained model (.pth file)')
-    parser.add_argument('--phase-dir', type=str, default='dataset_phase_images',
-                        help='Directory with phase field images')
-    parser.add_argument('--boundary-dir', type=str, default='dataset_boundary_conditions',
-                        help='Directory with boundary conditions')
-    parser.add_argument('--sim', type=str, required=True,
-                        help='Simulation name to evaluate (e.g., sim_001)')
+    parser.add_argument('--model-path', type=str, required=True, help='Path to pretrained model (.pth file)')
+    parser.add_argument('--phase-dir', type=str, default='dataset_phase_images', help='Directory with phase field images')
+    parser.add_argument('--boundary-dir', type=str, default='dataset_boundary_conditions', help='Directory with boundary conditions')
+    parser.add_argument('--sim', type=str, required=True, help='Simulation name to evaluate (e.g., sim_001)')
     parser.add_argument('--timesteps', nargs='+', type=int, 
-                        default=[0, 15, 50, 100, 150],
-                        help='Timesteps to plot (default: 0 15 50 100 150)')
-    parser.add_argument('--max-steps', type=int, default=200,
-                        help='Maximum timesteps to simulate (default: 200)')
-    parser.add_argument('--seq-len', type=int, default=10,
-                        help='Sequence length used during training (default: 10)')
-    parser.add_argument('--no-fft', action='store_true',
-                        help='Disable FFT preprocessing')
-    parser.add_argument('--output-dir', type=str, default='evaluation_results',
-                        help='Output directory for plots')
-    parser.add_argument('--device', type=str, 
-                        default='cuda' if torch.cuda.is_available() else 'cpu')
-    
+                        default=[0, 15, 50, 100, 150], help='Timesteps to plot (default: 0 15 50 100 150)')
+    parser.add_argument('--max-steps', type=int, default=200, help='Maximum timesteps to simulate (default: 200)')
+    parser.add_argument('--seq-len', type=int, default=10, help='Sequence length used during training (default: 10)')
+    parser.add_argument('--no-fft', action='store_true', help='Disable FFT preprocessing')
+    parser.add_argument('--output-dir', type=str, default='evaluation_results', help='Output directory for plots')
+    parser.add_argument('--device', type=str, default='cuda' if torch.cuda.is_available() else 'cpu')
     args = parser.parse_args()
-    
+
     print("="*60)
     print("Phase Field Evolution Model Evaluation")
     print("="*60)
@@ -174,39 +185,22 @@ def main():
     print(f"Device: {args.device}")
     print("="*60)
     print("")
-    
+
     # Create evaluator
-    evaluator = ModelEvaluator(
-        model_path=args.model_path,
-        phase_dir=args.phase_dir,
-        boundary_dir=args.boundary_dir,
-        seq_len=args.seq_len,
-        use_fft=not args.no_fft,
-        device=args.device
-    )
-    
+    evaluator = ModelEvaluator(model_path=args.model_path, phase_dir=args.phase_dir,
+        boundary_dir=args.boundary_dir, seq_len=args.seq_len,
+        use_fft=not args.no_fft, device=args.device)
     # Run simulation
-    target_seq, pred_seq = evaluator.run_simulation(
-        sim_name=args.sim,
-        max_steps=args.max_steps
-    )
-    
-    # Generate plots
-    evaluator.plot_comparison(
-        target_seq=target_seq,
-        pred_seq=pred_seq,
-        output_dir=args.output_dir,
-        timesteps=args.timesteps,
-        sim_name=args.sim
-    )
-    
+    target_seq, pred_seq, boundary_seq = evaluator.run_simulation(sim_name=args.sim,
+        max_steps=args.max_steps)
+    # Generate phase field plots
+    evaluator.plot_comparison(target_seq=target_seq, pred_seq=pred_seq,
+        output_dir=args.output_dir, timesteps=args.timesteps, sim_name=args.sim)
+    # Generate boundary displacement plots
+    evaluator.plot_boundary_displacements(boundary_seq=boundary_seq, output_dir=args.output_dir,
+            timesteps=args.timesteps, sim_name=args.sim)
     print("")
     print("="*60)
     print("Evaluation complete!")
     print(f"Results saved to: {args.output_dir}/")
     print("="*60)
-
-
-if __name__ == '__main__':
-    main()
-
