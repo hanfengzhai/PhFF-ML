@@ -338,7 +338,6 @@ class PhaseFieldTrainer:
         print(f"✓ Training losses saved to {loss_path}")
         # Generate plots
         self.plot_losses()
-        self.generate_predictions()
 
     def plot_losses(self):
         """Plot training and test losses."""
@@ -357,11 +356,11 @@ class PhaseFieldTrainer:
         plt.close()
         print(f"Loss curve saved to {self.output_dir}/loss_curve.png")
 
-    def generate_predictions(self, num_samples=3, long_seq_len=30):
+    def generate_predictions(self, num_samples=3, long_seq_len=100):
         """Generate autoregressive predictions over LONG sequences for better visualization."""
         self.model.eval()
 
-        # For visualization, we want longer sequences (30 timesteps) to show changes over time
+        # For visualization, we want longer sequences (100 timesteps) to show changes over time
         # We'll run the model autoregressively in chunks
         print(f"Generating predictions over {long_seq_len} timesteps...")
         # Get test sequences - use the dataset directly to access longer sequences
@@ -417,13 +416,16 @@ class PhaseFieldTrainer:
     def _plot_sequences(self, pred_seq, target_seq, num_samples):
         """Plot phase field evolution sequences with CLEAR GT vs Pred distinction."""
         B, T, _, H, W = pred_seq.shape
-        # Plot timesteps with larger spacing to show evolution more clearly
-        if T >= 20:
-            # Use intervals of ~10 timesteps
+        # Plot timesteps with MUCH larger spacing to show evolution clearly
+        if T >= 100:
+            # Very long sequence: show 0, 50, 100
+            timesteps = [0, min(50, T-1), min(100, T-1)]
+        elif T >= 50:
+            # Long sequence: show 0, 25, 50
+            timesteps = [0, min(25, T-1), min(50, T-1)]
+        elif T >= 20:
+            # Medium sequence: show every ~10 steps
             timesteps = [0, min(10, T-1), min(20, T-1)]
-        elif T >= 15:
-            # Medium sequence: show every 5 steps
-            timesteps = [0, min(5, T-1), min(10, T-1)]
         else:
             # Short sequence: spread evenly
             timesteps = [0, max(1, T//2), T-1]
@@ -554,11 +556,11 @@ if __name__ == '__main__':
         # Skip training, just run evaluation
         print("Generating evaluation plots...")
         trainer.plot_losses()  # Plot existing losses if available
-        trainer.generate_predictions()  # Generate prediction visualizations
         print("="*60)
         print("Evaluation complete!")
         print(f"Results saved to: {args.output_dir}/")
         print("="*60)
+        print("\nNOTE: To run detailed simulations, use: evaluate_model.py")
     else:
         # Normal training mode
         trainer = PhaseFieldTrainer(model, train_loader, test_loader, args.output_dir, device=args.device)
