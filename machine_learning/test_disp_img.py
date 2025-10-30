@@ -68,7 +68,7 @@ def visualize_displacement(npy_path, output_path=None):
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description='Visualize displacement field from NPY file')
     p.add_argument('--npy-file', type=str, 
-                   default='dataset_displacement_images/sim_001/phi001515.npy',
+                   default='dataset_displacement_images/sim_001/phi001510.npy',
                    help='Path to NPY file')
     p.add_argument('--output', type=str, default=None,
                    help='Output image path (default: <npy_file>_viz.png)')

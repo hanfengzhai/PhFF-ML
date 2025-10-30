@@ -58,7 +58,7 @@ SIMS="sim_001 sim_002 sim_003 sim_004 sim_005"      # Which simulations to use
 
 # Training hyperparameters
 SEQ_LEN=10          # Sequence length (5-15 recommended, 10=balanced)
-EPOCHS=150          # Training epochs (increase if loss still decreasing)
+EPOCHS=500          # Training epochs (increase if loss still decreasing)
 BATCH_SIZE=8        # Batch size (reduce to 4 if GPU memory issues)
 USE_FFT=true        # Enable FFT preprocessing (recommended: keep true)
 
@@ -68,7 +68,7 @@ DEVICE="cuda"
 # ============================================================================
 # PARSE COMMAND LINE ARGUMENTS
 # ============================================================================
-SKIP_TRAIN=true
+SKIP_TRAIN=false
 
 while [[ $# -gt 0 ]]; do
     case $1 in

@@ -6,6 +6,7 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 from matplotlib.colors import LogNorm
 from sklearn.metrics import r2_score
+from tqdm import tqdm
 # Add src to path for plotting params
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 from src.data_processing import plotting_params
@@ -145,15 +146,13 @@ class PhaseFieldGRUModel(nn.Module):
             nn.Conv2d(8, 1, kernel_size=3, padding=1),
             nn.Sigmoid(),  # Phase field is in [0, 1]
         )
-        
         self.fft_preprocessor = FFTPreprocessor()
-    
+
     def forward(self, phi_seq, boundary_seq, hidden=None):
         """
         phi_seq: (B, T, 1, H, W) - phase field sequence
         boundary_seq: (B, T, 4, 2) - boundary displacement sequence
         hidden: GRU hidden state (optional)
-        
         Returns:
             output: (B, T, 1, H, W) - predicted next phase field
             hidden: final GRU hidden state
@@ -197,7 +196,8 @@ class PhaseFieldDataset(Dataset):
         self.seq_len = seq_len
         self.sequences = []
         # Build sequences from all simulations
-        for sim_name in sim_names:
+        print(f"Loading sequences from {len(sim_names)} simulations...")
+        for sim_name in tqdm(sim_names, desc='Loading sims'):
             phase_sim_dir = os.path.join(phase_dir, sim_name)
             boundary_sim_dir = os.path.join(boundary_dir, sim_name)
             if not os.path.exists(phase_sim_dir) or not os.path.exists(boundary_sim_dir):
@@ -211,7 +211,7 @@ class PhaseFieldDataset(Dataset):
                     'start_idx': i,
                     'files': phase_files[i:i+seq_len+1]  # seq_len inputs + 1 target
                 })
-        print(f"Created {len(self.sequences)} sequences from {len(sim_names)} simulations")
+        print(f"✓ Created {len(self.sequences)} sequences from {len(sim_names)} simulations")
 
     def __len__(self):
         return len(self.sequences)
@@ -252,7 +252,7 @@ class PhaseFieldTrainer:
         self.output_dir = output_dir
         self.device = device
         os.makedirs(output_dir, exist_ok=True)
-        
+
         self.optimizer = torch.optim.Adam(model.parameters(), lr=1e-3)
         self.scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
             self.optimizer, mode='min', factor=0.5, patience=10)
@@ -260,10 +260,26 @@ class PhaseFieldTrainer:
         self.train_losses = []
         self.test_losses = []
 
+        # Load existing losses if available
+        self.load_losses()
+
+    def load_losses(self):
+        """Load training losses from NPZ if available."""
+        loss_path = os.path.join(self.output_dir, 'training_losses.npz')
+        if os.path.exists(loss_path):
+            data = np.load(loss_path)
+            self.train_losses = data['train_losses'].tolist()
+            self.test_losses = data['test_losses'].tolist()
+            print(f"✓ Loaded training history from {loss_path}")
+            print(f"  ({len(self.train_losses)} epochs)")
+        else:
+            print(f"No previous training history found at {loss_path}")
+
     def train_epoch(self):
         self.model.train()
         epoch_loss = 0.0
-        for phase_seq, boundary_seq, target_seq in self.train_loader:
+        pbar = tqdm(self.train_loader, desc='Training', leave=False)
+        for phase_seq, boundary_seq, target_seq in pbar:
             phase_seq = phase_seq.to(self.device)
             boundary_seq = boundary_seq.to(self.device)
             target_seq = target_seq.to(self.device)
@@ -277,39 +293,49 @@ class PhaseFieldTrainer:
             torch.nn.utils.clip_grad_norm_(self.model.parameters(), max_norm=1.0)
             self.optimizer.step()
             epoch_loss += loss.item()
+            pbar.set_postfix({'loss': f'{loss.item():.6f}'})
         return epoch_loss / len(self.train_loader)
-    
+
     def validate(self):
         self.model.eval()
         val_loss = 0.0
         with torch.no_grad():
-            for phase_seq, boundary_seq, target_seq in self.test_loader:
+            pbar = tqdm(self.test_loader, desc='Validating', leave=False)
+            for phase_seq, boundary_seq, target_seq in pbar:
                 phase_seq = phase_seq.to(self.device)
                 boundary_seq = boundary_seq.to(self.device)
                 target_seq = target_seq.to(self.device)
                 pred_seq, _ = self.model(phase_seq, boundary_seq)
                 loss = self.criterion(pred_seq, target_seq)
                 val_loss += loss.item()
+                pbar.set_postfix({'val_loss': f'{loss.item():.6f}'})
         return val_loss / len(self.test_loader)
 
     def train(self, epochs=100):
         print(f"Training for {epochs} epochs...")
         print(f"Device: {self.device}")
         print("-" * 60)
-        for epoch in range(epochs):
+        pbar_epochs = tqdm(range(epochs), desc='Epochs', unit='epoch')
+        for epoch in pbar_epochs:
             train_loss = self.train_epoch()
             test_loss = self.validate()
             self.train_losses.append(train_loss)
             self.test_losses.append(test_loss)
             self.scheduler.step(test_loss)
-            if (epoch + 1) % 10 == 0 or epoch == 0:
-                print(f"Epoch {epoch+1}/{epochs} | Train Loss: {train_loss:.6f} | Test Loss: {test_loss:.6f}")
+            pbar_epochs.set_postfix({
+                'train_loss': f'{train_loss:.6f}',
+                'test_loss': f'{test_loss:.6f}'
+            })
             # Save best model
             if test_loss == min(self.test_losses):
                 torch.save(self.model.state_dict(), 
                           os.path.join(self.output_dir, 'best_model.pth'))
-        print("-" * 60)
+        print("\n" + "-" * 60)
         print("Training complete!")
+        # Save losses to NPZ for future plotting
+        loss_path = os.path.join(self.output_dir, 'training_losses.npz')
+        np.savez(loss_path, train_losses=self.train_losses, test_losses=self.test_losses)
+        print(f"✓ Training losses saved to {loss_path}")
         # Generate plots
         self.plot_losses()
         self.generate_predictions()
@@ -331,20 +357,59 @@ class PhaseFieldTrainer:
         plt.close()
         print(f"Loss curve saved to {self.output_dir}/loss_curve.png")
 
-    def generate_predictions(self, num_samples=3):
-        """Generate autoregressive predictions and visualize."""
+    def generate_predictions(self, num_samples=3, long_seq_len=30):
+        """Generate autoregressive predictions over LONG sequences for better visualization."""
         self.model.eval()
-        # Get a batch from test set
-        phase_seq, boundary_seq, target_seq = next(iter(self.test_loader))
-        phase_seq = phase_seq[:num_samples].to(self.device)
-        boundary_seq = boundary_seq[:num_samples].to(self.device)
-        target_seq = target_seq[:num_samples].to(self.device)
 
-        with torch.no_grad():
-            pred_seq, _ = self.model(phase_seq, boundary_seq)
-        # Convert to numpy
-        pred_seq = pred_seq.cpu().numpy()
-        target_seq = target_seq.cpu().numpy()
+        # For visualization, we want longer sequences (30 timesteps) to show changes over time
+        # We'll run the model autoregressively in chunks
+        print(f"Generating predictions over {long_seq_len} timesteps...")
+        # Get test sequences - use the dataset directly to access longer sequences
+        test_dataset = self.test_loader.dataset
+        all_preds = []
+        all_targets = []
+        for sample_idx in tqdm(range(min(num_samples, len(test_dataset))), desc='Samples'):
+            # Get one sequence from test set
+            phase_seq, boundary_seq, target_seq = test_dataset[sample_idx]
+            seq_len = phase_seq.shape[0]  # Original sequence length (e.g., 10)
+            # For longer visualization, we need to run autoregressively
+            # Load MORE timesteps from the same simulation
+            seq_info = test_dataset.dataset.sequences[test_dataset.indices[sample_idx]]
+            sim_name = seq_info['sim']
+            start_idx = seq_info['start_idx']
+            # Load up to long_seq_len timesteps
+            phase_dir = test_dataset.dataset.phase_dir
+            boundary_dir = test_dataset.dataset.boundary_dir
+            phase_sim_dir = os.path.join(phase_dir, sim_name)
+            boundary_sim_dir = os.path.join(boundary_dir, sim_name)
+            all_files = sorted([f for f in os.listdir(phase_sim_dir) if f.endswith('.npy')])
+
+            # Load long sequence
+            max_files = min(start_idx + long_seq_len + 1, len(all_files))
+            long_phase = []
+            long_boundary = []
+            for i in range(start_idx, max_files):
+                phase = np.load(os.path.join(phase_sim_dir, all_files[i]))
+                boundary = np.load(os.path.join(boundary_sim_dir, all_files[i]))
+                long_phase.append(phase)
+                long_boundary.append(boundary)
+            long_phase = np.array(long_phase)  # (T, 1, H, W)
+            long_boundary = np.array(long_boundary)  # (T, 4, 2)
+            # Run autoregressive prediction
+            pred_sequence = []
+            with torch.no_grad():
+                for t in range(len(long_phase) - seq_len):
+                    # Use last seq_len steps to predict next
+                    phase_input = torch.FloatTensor(long_phase[t:t+seq_len]).unsqueeze(0).to(self.device)
+                    boundary_input = torch.FloatTensor(long_boundary[t:t+seq_len]).unsqueeze(0).to(self.device)
+                    pred, _ = self.model(phase_input, boundary_input)
+                    # Take the last prediction (t+seq_len)
+                    pred_sequence.append(pred[0, -1].cpu().numpy())
+            # Collect results (skip first seq_len as they're inputs)
+            all_preds.append(np.array(pred_sequence))
+            all_targets.append(long_phase[seq_len:])
+        pred_seq = np.array(all_preds)  # (num_samples, T, 1, H, W)
+        target_seq = np.array(all_targets)
         # Plot comparisons
         self._plot_sequences(pred_seq, target_seq, num_samples)
         self._plot_parity(pred_seq, target_seq)
@@ -352,8 +417,17 @@ class PhaseFieldTrainer:
     def _plot_sequences(self, pred_seq, target_seq, num_samples):
         """Plot phase field evolution sequences with CLEAR GT vs Pred distinction."""
         B, T, _, H, W = pred_seq.shape
-        # Plot first, middle, and last timesteps for each sample
-        timesteps = [0, T//2, T-1]
+        # Plot timesteps with larger spacing to show evolution more clearly
+        if T >= 20:
+            # Use intervals of ~10 timesteps
+            timesteps = [0, min(10, T-1), min(20, T-1)]
+        elif T >= 15:
+            # Medium sequence: show every 5 steps
+            timesteps = [0, min(5, T-1), min(10, T-1)]
+        else:
+            # Short sequence: spread evenly
+            timesteps = [0, max(1, T//2), T-1]
+        print(f"Visualizing timesteps: {timesteps} (out of {T} total)")
         fig, axes = plt.subplots(num_samples*2, len(timesteps), figsize=(6, 3*num_samples))
         for i in range(num_samples):
             for j, t in enumerate(timesteps):
