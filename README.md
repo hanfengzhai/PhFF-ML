@@ -4,6 +4,9 @@
 
 This repository provides an implementation of phase-field fracture mechanics for geo-materials using the FEniCS finite element framework. The formulation is based on the approach by [Hirshikesh et al.](https://doi.org/10.1016/j.compositesb.2019.04.003), and further extended to simulate complex fracture patterns in digital rocks & geomaterials.
 
+# Key question to be answered:
+Given a final fractured porous media and some measurements of the displacements on the boundaries, what could be the loading path and fracturing process?
+
 ## Overview
 
 - **Phase-field fracture modeling:** Captures both crack initiation and propagation using a variational formulation.
