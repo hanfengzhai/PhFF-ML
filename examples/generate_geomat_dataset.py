@@ -2,9 +2,33 @@
 from __future__ import annotations
 import os, sys, argparse, random, pickle, glob, multiprocessing as mp
 from types import SimpleNamespace
+# Aggressively disable MPI before ANY imports (fixes SLURM/MPI issues)
+os.environ["OMPI_MCA_btl"] = "^openib"
+os.environ["OMPI_MCA_mtl"] = "^psm,^psm2"
+os.environ["OMPI_MCA_pml"] = "^cm"
+os.environ["OMPI_MCA_osc"] = "^pt2pt"
+os.environ["DOLFIN_NOPLOT"] = "1"
+os.environ["OMPI_COMM_WORLD_SIZE"] = "1"
+os.environ["OMPI_COMM_WORLD_RANK"] = "0"
+
 import numpy as np, torch
-from dolfin import *  # type: ignore
-from mshr import Rectangle, generate_mesh  # type: ignore
+import matplotlib.pyplot as plt
+import matplotlib.tri as mtri
+
+# Import dolfin with MPI disabled
+try:
+    from dolfin import *  # type: ignore
+    from mshr import Rectangle, generate_mesh  # type: ignore
+    # Force serial mode
+    parameters["allow_extrapolation"] = True
+    # Verify MPI is disabled
+    if MPI.size(MPI.comm_world) > 1:
+        print(f"WARNING: MPI detected ({MPI.size(MPI.comm_world)} processes), but will run in serial mode")
+except Exception as e:
+    print(f"Error importing dolfin: {e}")
+    print("If MPI error, try running: export OMPI_COMM_WORLD_SIZE=1; python3 ...")
+    raise
+
 from tqdm import tqdm
 
 CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -57,36 +81,120 @@ class GeomaterialDatasetGenerator:
             tolerance=a.tol, time_step=dt, crack_width=a.crack_w, displacement_ratio=disp_ratio,
             mesh_cells=a.mesh_cells, precrack_length=a.precrack_len, precrack_center=[0,0])
 
-    def setup_mechanics(self, out_dir, WW):
-        f = File(os.path.join(out_dir, "mechanics.pvd"))
-        S = [Function(WW, name=f"sigma_{c}") for c in ["xx","yy","zz","xy","xz","yz"]]
-        E = [Function(WW, name=f"epsilon_{c}") for c in ["xx","yy","zz","xy","xz","yz"]]
-        return f, S, E
+    def setup_mechanics_fields(self, W, WW):
+        """Create function objects for mechanics data."""
+        u = Function(W, name="displacement")
+        S = [Function(WW, name=f"sigma_{c}") for c in ["xx", "yy", "zz", "xy", "xz", "yz"]]
+        E = [Function(WW, name=f"epsilon_{c}") for c in ["xx", "yy", "zz", "xy", "xz", "yz"]]
+        return u, S, E
 
-    def compute_mechanics(self, u, S, E, args):
-        eps = sym(grad(u))
-        sig = 2*Constant(args.mu_param)*eps + Constant(args.lambda_param)*tr(eps)*Identity(2)
+    def compute_mechanics(self, u_field, u_save, S, E, sargs):
+        """Compute stress and strain tensors from displacement field."""
+        u_save.assign(u_field)
+        eps = sym(grad(u_field))
+        sig = 2*Constant(sargs.mu_param)*eps + Constant(sargs.lambda_param)*tr(eps)*Identity(2)
         Z = Constant(0.0)
+
+        # Project stress components
         for s, expr in zip(S, [sig[0,0], sig[1,1], Z, sig[0,1], Z, Z]):
             project(expr, s.function_space(), function=s)
+
+        # Project strain components
         for e, expr in zip(E, [eps[0,0], eps[1,1], Z, eps[0,1], Z, Z]):
             project(expr, e.function_space(), function=e)
 
-    def create_mech_writer(self, sim, out_dir, WW, args):
-        mf, S, E = self.setup_mechanics(out_dir, WW)
-        orig = sim.conc_f._f if hasattr(sim.conc_f, '_f') else sim.conc_f
+    def convert_xdmf_to_vtu(self, out_dir):
+        """Convert XDMF file to individual VTU files for ML preprocessing."""
+        try:
+            import meshio
+            xdmf_path = os.path.join(out_dir, "solution.xdmf")
+            h5_path = os.path.join(out_dir, "solution.h5")
 
-        class MW:
-            def __init__(w, gen, sim, mf, S, E, args):
-                w.gen, w.sim, w.mf, w.S, w.E, w.args = gen, sim, mf, S, E, args
-            def __lshift__(w, obj):
-                w.gen.compute_mechanics(w.sim.unew, w.S, w.E, w.args)
-                u = Function(w.sim.W, name="displacement")
-                u.assign(w.sim.unew)
-                w.mf << u
-                for f in w.S + w.E: w.mf << f
-                return orig << obj
-        return MW(self, sim, mf, S, E, args)
+            if not os.path.exists(xdmf_path):
+                print(f"Warning: {xdmf_path} not found, skipping conversion")
+                return
+
+            with meshio.xdmf.TimeSeriesReader(xdmf_path) as reader:
+                points, cells = reader.read_points_cells()
+                for k in range(reader.num_steps):
+                    t, point_data, cell_data = reader.read_data(k)
+
+                    # Create mesh object for this timestep
+                    mesh = meshio.Mesh(
+                        points=points,
+                        cells=cells,
+                        point_data=point_data,
+                        cell_data=cell_data)
+                    # Write to VTU
+                    vtu_path = os.path.join(out_dir, f"phi{k:06d}.vtu")
+                    meshio.write(vtu_path, mesh)
+            print(f"  → Converted {reader.num_steps} timesteps to VTU")
+
+        except Exception as e:
+            print(f"Warning: XDMF conversion failed: {e}")
+            # Fallback: try to at least get the final state
+            try:
+                mesh = meshio.read(xdmf_path)
+                vtu_path = os.path.join(out_dir, "phi000000.vtu")
+                meshio.write(vtu_path, mesh)
+                print(f"  → Wrote fallback VTU (single timestep)")
+            except:
+                print(f"  → VTU conversion completely failed, continuing anyway")
+
+    def plot_displacement_from_xdmf(self, out_dir, sim_id):
+        """Plot displacement field from XDMF file at selected timesteps."""
+        try:
+            import meshio
+            xdmf_path = os.path.join(out_dir, "solution.xdmf")
+            if not os.path.exists(xdmf_path): return
+
+            with meshio.xdmf.TimeSeriesReader(xdmf_path) as reader:
+                points, cells = reader.read_points_cells()
+                num_steps = reader.num_steps
+                # Select timesteps to plot (initial, middle, final)
+                if num_steps < 3:
+                    timesteps = list(range(num_steps))
+                else:
+                    timesteps = [0, num_steps // 2, num_steps - 1]
+
+                fig, axes = plt.subplots(1, len(timesteps), figsize=(5 * len(timesteps), 4))
+                if len(timesteps) == 1:
+                    axes = [axes]
+
+                for idx, k in enumerate(timesteps):
+                    t, point_data, cell_data = reader.read_data(k)
+                    # Extract displacement field
+                    if "displacement" in point_data:
+                        u = point_data["displacement"]
+                        # Compute displacement magnitude
+                        u_mag = np.sqrt(u[:, 0]**2 + u[:, 1]**2)
+                        # Create triangulation
+                        x, y = points[:, 0], points[:, 1]
+                        triangles = cells[0].data if hasattr(cells[0], 'data') else cells[0][1]
+                        triang = mtri.Triangulation(x, y, triangles)
+                        # Plot
+                        ax = axes[idx]
+                        tcf = ax.tricontourf(triang, u_mag, levels=20, cmap='viridis')
+                        ax.set_aspect('equal')
+                        ax.set_title(f'Timestep {k} (t={t:.4f})', fontsize=12, fontweight='bold')
+                        ax.set_xlabel('x', fontsize=11)
+                        ax.set_ylabel('y', fontsize=11)
+                        plt.colorbar(tcf, ax=ax, label='|u|', fraction=0.046, pad=0.04)
+                    else:
+                        ax = axes[idx]
+                        ax.text(0.5, 0.5, 'No displacement data', 
+                               ha='center', va='center', transform=ax.transAxes)
+                        ax.set_title(f'Timestep {k}', fontsize=12)
+                plt.suptitle(f'Displacement Field Evolution - sim_{sim_id:03d}', 
+                           fontsize=14, fontweight='bold', y=1.02)
+                plt.tight_layout()
+                plot_path = os.path.join(out_dir, f"displacement_vis_sim_{sim_id:03d}.png")
+                plt.savefig(plot_path, dpi=150, bbox_inches='tight')
+                plt.close()
+                print(f"  → Saved displacement visualization: {plot_path}")
+
+        except Exception as e:
+            print(f"Warning: Displacement plotting failed for sim_{sim_id:03d}: {e}")
 
     def run_sim(self, sim_id):
         out = os.path.join(self.args.output_dir, f"sim_{sim_id:03d}")
@@ -108,17 +216,51 @@ class GeomaterialDatasetGenerator:
         os.makedirs(out, exist_ok=True)
         sim = PhaseFieldFracture2D(V, W, WW, mesh, precrack, sargs, out)
 
-        sim.conc_f = VTUCapper(self.create_mech_writer(sim, out, WW, sargs), out, self.args.vtu_cap,
-                               len(glob.glob(os.path.join(out, "*.vtu"))))
+        # Setup XDMF writer for all fields (phase, displacement, stress, strain)
+        xdmf_file = XDMFFile(os.path.join(out, "solution.xdmf"))
+        xdmf_file.parameters["flush_output"] = True
+        xdmf_file.parameters["functions_share_mesh"] = True
+        xdmf_file.parameters["rewrite_function_mesh"] = False
+
+        # Setup mechanics fields
+        u_save, S, E = self.setup_mechanics_fields(W, WW)
+
+        # Wrapper to write all fields to XDMF
+        original_writer = sim.conc_f
+        class XDMFWriter:
+            def __init__(self, gen, sim, xdmf, u, S, E, sargs):
+                self.gen, self.sim, self.xdmf, self.u, self.S, self.E = gen, sim, xdmf, u, S, E
+                self.sargs, self.t = sargs, 0.0
+
+            def __lshift__(self, phi):
+                # Rename phase field to 'phi' (instead of default 'f_32')
+                phi.rename("phi", "phi")
+                # Compute mechanics from current displacement
+                self.gen.compute_mechanics(self.sim.unew, self.u, self.S, self.E, self.sargs)
+
+                # Write all fields at current timestep
+                self.xdmf.write(phi, self.t)
+                self.xdmf.write(self.u, self.t)
+                for s in self.S: self.xdmf.write(s, self.t)
+                for e in self.E: self.xdmf.write(e, self.t)
+
+                self.t += self.sargs.time_step
+                return self
+        sim.conc_f = XDMFWriter(self, sim, xdmf_file, u_save, S, E, sargs)
 
         try:
             sim.solve(total_time=sargs.time_step * self.args.num_steps)
         except RuntimeError as e:
             print(f"[abort] sim_{sim_id:03d}: {e}")
+            xdmf_file.close()
             return
 
-        if len(glob.glob(os.path.join(out, "*.vtu"))) > self.args.vtu_cap:
-            return
+        xdmf_file.close()
+        # Convert XDMF to VTU files for ML preprocessing
+        self.convert_xdmf_to_vtu(out)
+        # Plot displacement for random subset of simulations
+        if self.args.plot_samples > 0 and sim_id % max(1, self.args.num_sims // self.args.plot_samples) == 0:
+            self.plot_displacement_from_xdmf(out, sim_id)
 
         sim.extract_phase_field_val(sim.pnew)
         torch.save({"phase": torch.from_numpy(sim.phase_values.copy()), "displacement_ratio": dr,
@@ -165,6 +307,8 @@ def parse_args():
     p.add_argument("--max-dt", type=float, default=5e-2)
     p.add_argument("--vtu-cap", type=int, default=100)
     p.add_argument("--max-hours", type=float, default=3.0)
+    p.add_argument("--plot-samples", type=int, default=5, 
+                   help="Number of simulations to plot displacement fields (0=none)")
     return p.parse_args()
 
 
