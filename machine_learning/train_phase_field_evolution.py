@@ -1,16 +1,3 @@
-#!/usr/bin/env python3
-"""
-CNN-GRU model for autoregressive phase field evolution.
-
-Input: phi(t) + boundary displacements → Output: phi(t+1)
-
-Features:
-- FFT preprocessing for better spectral learning
-- Boundary condition encoding
-- Autoregressive prediction with teacher forcing
-- Sequence length: configurable (5-15 recommended)
-"""
-
 import os, sys, argparse, numpy as np
 import torch, torch.nn as nn
 import torch.nn.functional as F
@@ -19,7 +6,6 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 from matplotlib.colors import LogNorm
 from sklearn.metrics import r2_score
-
 # Add src to path for plotting params
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 from src.data_processing import plotting_params
@@ -173,38 +159,29 @@ class PhaseFieldGRUModel(nn.Module):
             hidden: final GRU hidden state
         """
         B, T, _, H, W = phi_seq.shape
-        
         outputs = []
-        
+
         for t in range(T):
             phi_t = phi_seq[:, t]  # (B, 1, H, W)
             boundary_t = boundary_seq[:, t]  # (B, 4, 2)
-            
             # FFT preprocessing
             if self.use_fft:
                 phi_t = self.fft_preprocessor.forward(phi_t)
-            
             # Encode boundary conditions
             boundary_feat = self.boundary_encoder(boundary_t, B)  # (B, 64, H, W)
-            
+
             # Concatenate phase field and boundary features
             x = torch.cat([phi_t, boundary_feat], dim=1)  # (B, 65, H, W)
-            
             # Spatial encoding with aggressive downsampling
             x = self.encoder(x)  # (B, C_hid, 8, 8)
-            
             # Flatten for GRU
             x_flat = x.view(B, 1, -1)  # (B, 1, C_hid*8*8) = (B, 1, 4096)
-            
             # Temporal processing with compact GRU
             x_temporal, hidden = self.gru(x_flat, hidden)  # (B, 1, 512)
-            
             # Project back to spatial dimensions
             x_projected = self.gru_to_spatial(x_temporal.squeeze(1))  # (B, C_hid*8*8)
-            
             # Reshape to spatial
             x_spatial = x_projected.view(B, self.C_hid, 8, 8)  # (B, C_hid, 8, 8)
-            
             # Decode to phase field
             phi_next = self.decoder(x_spatial)  # (B, 1, H, W)
             outputs.append(phi_next)
@@ -290,67 +267,53 @@ class PhaseFieldTrainer:
             phase_seq = phase_seq.to(self.device)
             boundary_seq = boundary_seq.to(self.device)
             target_seq = target_seq.to(self.device)
-            
+
             self.optimizer.zero_grad()
-            
             # Forward pass with teacher forcing
             pred_seq, _ = self.model(phase_seq, boundary_seq)
-            
             # Compute loss
             loss = self.criterion(pred_seq, target_seq)
-            
             loss.backward()
             torch.nn.utils.clip_grad_norm_(self.model.parameters(), max_norm=1.0)
             self.optimizer.step()
-            
             epoch_loss += loss.item()
-        
         return epoch_loss / len(self.train_loader)
     
     def validate(self):
         self.model.eval()
         val_loss = 0.0
-        
         with torch.no_grad():
             for phase_seq, boundary_seq, target_seq in self.test_loader:
                 phase_seq = phase_seq.to(self.device)
                 boundary_seq = boundary_seq.to(self.device)
                 target_seq = target_seq.to(self.device)
-                
                 pred_seq, _ = self.model(phase_seq, boundary_seq)
                 loss = self.criterion(pred_seq, target_seq)
                 val_loss += loss.item()
         return val_loss / len(self.test_loader)
-    
+
     def train(self, epochs=100):
         print(f"Training for {epochs} epochs...")
         print(f"Device: {self.device}")
         print("-" * 60)
-        
         for epoch in range(epochs):
             train_loss = self.train_epoch()
             test_loss = self.validate()
-            
             self.train_losses.append(train_loss)
             self.test_losses.append(test_loss)
-            
             self.scheduler.step(test_loss)
-            
             if (epoch + 1) % 10 == 0 or epoch == 0:
                 print(f"Epoch {epoch+1}/{epochs} | Train Loss: {train_loss:.6f} | Test Loss: {test_loss:.6f}")
-            
             # Save best model
             if test_loss == min(self.test_losses):
                 torch.save(self.model.state_dict(), 
                           os.path.join(self.output_dir, 'best_model.pth'))
-        
         print("-" * 60)
         print("Training complete!")
-        
         # Generate plots
         self.plot_losses()
         self.generate_predictions()
-    
+
     def plot_losses(self):
         """Plot training and test losses."""
         if not self.train_losses or not self.test_losses:
@@ -376,7 +339,7 @@ class PhaseFieldTrainer:
         phase_seq = phase_seq[:num_samples].to(self.device)
         boundary_seq = boundary_seq[:num_samples].to(self.device)
         target_seq = target_seq[:num_samples].to(self.device)
-        
+
         with torch.no_grad():
             pred_seq, _ = self.model(phase_seq, boundary_seq)
         # Convert to numpy
@@ -428,19 +391,18 @@ class PhaseFieldTrainer:
         """Plot parity plot for all predictions."""
         pred_flat = pred_seq.flatten()
         target_flat = target_seq.flatten()
-        
         r2 = r2_score(target_flat, pred_flat)
-        
+
         plt.figure(figsize=(5.5, 5.5))
         # Use logarithmic normalization for depth perception
-        plt.hexbin(target_flat, pred_flat, gridsize=50, cmap='plasma', 
+        plt.hexbin(target_flat, pred_flat, gridsize=50, cmap='seismic', 
                    mincnt=1, norm=LogNorm())
-        plt.plot([0, 1], [0, 1], 'r--', linewidth=2, label='Perfect Prediction')
+        plt.plot([0, 1], [0, 1], 'k--', linewidth=2, label='Baseline')
         plt.xlabel(r"Ground Truth $\phi$")
         plt.ylabel(r'Predicted $\phi$')
-        plt.title(fr'Phase Field Parity Plot ($R^2={r2:.4f}$)')
-        plt.colorbar(label='Count')
-        plt.legend()
+        plt.title(fr'Phase Field Parity Plot ($R^2={r2:.3f}$)', fontsize=15)
+        plt.colorbar(label='Count', shrink=0.5)
+        plt.legend(fontsize=15)
         plt.grid(True, alpha=0.3)
         plt.xlim(0, 1)
         plt.ylim(0, 1)
@@ -451,7 +413,7 @@ class PhaseFieldTrainer:
         print(f"Parity plot saved (R² = {r2:.4f}) to {self.output_dir}/parity_plot.png")
 
 
-def main():
+if __name__ == '__main__':
     parser = argparse.ArgumentParser(description='Train phase field evolution model')
     parser.add_argument('--phase-dir', type=str, default='dataset_phase_images',
                         help='Directory with phase field images')
@@ -508,7 +470,6 @@ def main():
         print("EVALUATION MODE (--skip-train)")
         print("="*60)
         print(f"Loading pretrained model from: {model_path}")
-
         # Load model
         model.load_state_dict(torch.load(model_path, map_location=args.device))
         model = model.to(args.device)
@@ -528,7 +489,3 @@ def main():
         # Normal training mode
         trainer = PhaseFieldTrainer(model, train_loader, test_loader, args.output_dir, device=args.device)
         trainer.train(epochs=args.epochs)
-
-
-if __name__ == '__main__':
-    main()
