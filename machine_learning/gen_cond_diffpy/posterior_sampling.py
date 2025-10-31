@@ -1,6 +1,5 @@
 """Posterior sampling with data-consistency guidance (DPS/PIE style)."""
-import torch
-import torch.nn.functional as F
+import torch, torch.nn.functional as F
 import numpy as np
 
 class PosteriorSampler:
