@@ -22,12 +22,21 @@ class ResidualBlock(nn.Module):
     def __init__(self, in_channels, out_channels, time_emb_dim):
         super().__init__()
         self.time_mlp = nn.Linear(time_emb_dim, out_channels)
+        # Adaptive group norm: use min(8, channels) groups to avoid divisibility issues
+        # For single channel, skip normalization
+        if in_channels == 1:
+            norm1 = nn.Identity()
+        else:
+            groups1 = min(8, in_channels) if in_channels >= 8 else 1
+            norm1 = nn.GroupNorm(groups1, in_channels)
+        groups2 = min(8, out_channels) if out_channels >= 8 else 1
+        norm2 = nn.GroupNorm(groups2, out_channels)
         self.block1 = nn.Sequential(
-            nn.GroupNorm(8, in_channels),
+            norm1,
             nn.SiLU(),
             nn.Conv2d(in_channels, out_channels, 3, padding=1))
         self.block2 = nn.Sequential(
-            nn.GroupNorm(8, out_channels),
+            norm2,
             nn.SiLU(),
             nn.Conv2d(out_channels, out_channels, 3, padding=1))
         self.res_conv = nn.Conv2d(in_channels, out_channels, 1) if in_channels != out_channels else nn.Identity()
@@ -74,8 +83,9 @@ class UNet(nn.Module):
         self.dec4 = ResidualBlock(base_channels, base_channels, time_emb_dim)
 
         # Output
+        out_groups = min(8, base_channels) if base_channels >= 8 else 1
         self.out = nn.Sequential(
-            nn.GroupNorm(8, base_channels),
+            nn.GroupNorm(out_groups, base_channels),
             nn.SiLU(),
             nn.Conv2d(base_channels, 1, 3, padding=1))
 

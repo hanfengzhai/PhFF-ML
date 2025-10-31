@@ -7,9 +7,13 @@ import matplotlib.pyplot as plt
 
 # Add parent directory to path
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
+# sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(__file__)), '..', '../../'))
 sys.path.append('../')
+sys.path.append('../../')
 from gen_cond_diffpy.data_utils import PhaseFieldBoundaryDataset
 from gen_cond_diffpy.diffusion_prior import DiffusionPrior
+from src.data_processing import plotting_params
+plt.rcParams.update(plotting_params)
 
 def train(args):
     device = torch.device(args.device)

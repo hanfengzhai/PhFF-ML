@@ -5,6 +5,7 @@ from pathlib import Path
 try:
     from scipy.ndimage import zoom
 except ImportError:
+    print("scipy not available, using fallback")
     # Fallback if scipy not available
     def zoom(arr, zoom_factor, order=1):
         """Simple nearest-neighbor zoom fallback."""
@@ -64,8 +65,7 @@ class PhaseFieldBoundaryDataset(Dataset):
         boundary = np.load(boundary_path)  # (4, 2)
         boundary = torch.FloatTensor(boundary)  # (4, 2)
 
-        return {
-            'phi': phi,
+        return {'phi': phi,
             'boundary': boundary,
             'sim_name': sim_name,
             'timestep': timestep}
@@ -99,7 +99,6 @@ class SequentialBoundaryDataset(Dataset):
 
     def __getitem__(self, idx):
         sim_name, start_idx = self.samples[idx]
-
         # Load phase field at first timestep
         sim_phase_dir = os.path.join(self.phase_dir, sim_name)
         phase_files = sorted([f for f in os.listdir(sim_phase_dir) if f.endswith('.npy')])

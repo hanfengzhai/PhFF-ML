@@ -6,11 +6,15 @@ import matplotlib.pyplot as plt
 
 # Add parent directory to path
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
+# sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(__file__)), '..', '../../'))
 sys.path.append('../')
+sys.path.append('../../')
 from gen_cond_diffpy.data_utils import SequentialBoundaryDataset
 from gen_cond_diffpy.forward_surrogate import ForwardSurrogate
 from gen_cond_diffpy.diffusion_prior import DiffusionPrior
 from gen_cond_diffpy.posterior_sampling import PosteriorSampler
+from src.data_processing import plotting_params
+plt.rcParams.update(plotting_params)
 
 def load_models(args, device):
     """Load trained models."""
