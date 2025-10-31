@@ -26,7 +26,6 @@ def train(args):
         else:
             print(f"Warning: --skip-train specified but model not found: {final_path}")
             print("Proceeding with training...")
-
     # Create dataset
     print("Loading dataset...")
     dataset = PhaseFieldBoundaryDataset(
@@ -103,11 +102,11 @@ def train(args):
 
     # Save loss curve
     np.save(os.path.join(args.output_dir, 'train_losses.npy'), train_losses)
-    plt.figure(figsize=(8, 6))
-    plt.plot(train_losses)
-    plt.xlabel('Epoch')
-    plt.ylabel('Loss')
-    plt.title('Diffusion Prior Training Loss')
+    plt.figure(figsize=(7,5))
+    plt.plot(train_losses, color='darkblue', lw=1.5)
+    plt.xlabel('Epoch', fontsize=15)
+    plt.ylabel('Loss', fontsize=15)
+    plt.title('Diffusion Prior Training Loss', fontsize=15)
     plt.savefig(os.path.join(args.output_dir, 'loss_curve.png'), dpi=150, bbox_inches='tight')
     plt.close()
     print("Training complete!")

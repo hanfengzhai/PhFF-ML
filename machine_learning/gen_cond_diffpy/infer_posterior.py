@@ -2,6 +2,7 @@
 import os, sys, argparse, numpy as np, torch
 from tqdm import tqdm
 import matplotlib.pyplot as plt
+from sklearn.metrics import r2_score
 
 # Add parent directory to path
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
@@ -57,6 +58,20 @@ def load_models(args, device):
     return forward_model, diffusion_model
 
 def infer(args):
+    if args.skip_inference:
+        output_files = [
+            os.path.join(args.output_dir, 'inferred_phase_field.png'),
+            os.path.join(args.output_dir, 'parity_plot.png'),
+            os.path.join(args.output_dir, 'guidance_loss_curve.png'),
+            os.path.join(args.output_dir, 'inferred_phi.npy')
+        ]
+        if all(os.path.exists(f) for f in output_files):
+            print(f"✓ Inference results already exist in {args.output_dir}, skipping...")
+            return
+        else:
+            print(f"Warning: --skip-inference specified but results incomplete in {args.output_dir}")
+            print("Proceeding with inference...")
+
     device = torch.device(args.device)
     print(f"Using device: {device}")
     forward_model, diffusion_model = load_models(args, device)
@@ -76,7 +91,7 @@ def infer(args):
             seq_len=args.seq_len,
             image_size=args.image_size)
         test_sample = None
-        for i, (sim_name, start_idx, _) in enumerate(dataset.samples):
+        for i, (sim_name, start_idx) in enumerate(dataset.samples):
             if sim_name == args.test_sim and start_idx == args.test_timestep:
                 test_sample = dataset[i]
                 break
@@ -105,17 +120,27 @@ def infer(args):
     inferred_np = inferred_phi[0, 0].cpu().numpy()
     np.save(os.path.join(args.output_dir, 'inferred_phi.npy'), inferred_np)
     print(f"✓ Saved inferred phase field: {args.output_dir}/inferred_phi.npy")
+
+    # Plot comparison with ground truth if available
     fig, axes = plt.subplots(1, 2 if true_phi is not None else 1, figsize=(10 if true_phi is not None else 5, 5))
     if true_phi is not None:
-        axes[0].imshow(true_phi[0, 0].cpu().numpy(), cmap='seismic', vmin=0, vmax=1)
+        true_np = true_phi[0, 0].cpu().numpy()
+        axes[0].imshow(true_np, cmap='seismic', vmin=0, vmax=1)
         axes[0].set_title('True Phase Field', fontsize=14)
         axes[0].axis('off')
         axes[1].imshow(inferred_np, cmap='seismic', vmin=0, vmax=1)
         axes[1].set_title('Inferred Phase Field', fontsize=14)
         axes[1].axis('off')
 
-        mse = np.mean((true_phi[0, 0].cpu().numpy() - inferred_np) ** 2)
+        # Compute metrics
+        mse = np.mean((true_np - inferred_np) ** 2)
+        rmse = np.sqrt(mse)
+        r2 = r2_score(true_np.flatten(), inferred_np.flatten())
+        mae = np.mean(np.abs(true_np - inferred_np))
         print(f"Reconstruction MSE: {mse:.6f}")
+        print(f"Reconstruction RMSE: {rmse:.6f}")
+        print(f"Reconstruction MAE: {mae:.6f}")
+        print(f"Reconstruction R²: {r2:.6f}")
     else:
         axes.imshow(inferred_np, cmap='seismic', vmin=0, vmax=1)
         axes.set_title('Inferred Phase Field', fontsize=14)
@@ -124,6 +149,22 @@ def infer(args):
     plt.savefig(os.path.join(args.output_dir, 'inferred_phase_field.png'), dpi=200, bbox_inches='tight')
     plt.close()
     print(f"✓ Saved visualization: {args.output_dir}/inferred_phase_field.png")
+
+    # Plot parity plot with metrics if ground truth is available
+    if true_phi is not None:
+        true_np = true_phi[0, 0].cpu().numpy()
+        fig, ax = plt.subplots(figsize=(6, 6))
+        ax.scatter(true_np.flatten(), inferred_np.flatten(), s=1, alpha=0.5, c='darkblue')
+        ax.plot([true_np.min(), true_np.max()], [true_np.min(), true_np.max()], 'r--', lw=2, label='y=x')
+        ax.set_xlabel('True Phase Field', fontsize=12)
+        ax.set_ylabel('Inferred Phase Field', fontsize=12)
+        ax.set_title(f'Parity Plot (R²={r2:.4f}, RMSE={rmse:.4e})', fontsize=14)
+        ax.legend()
+        ax.grid(True, alpha=0.3)
+        plt.tight_layout()
+        plt.savefig(os.path.join(args.output_dir, 'parity_plot.png'), dpi=200, bbox_inches='tight')
+        plt.close()
+        print(f"✓ Saved parity plot: {args.output_dir}/parity_plot.png")
 
     plt.figure(figsize=(7,5))
     plt.plot(guidance_losses, color='darkblue', lw=1.5)
@@ -157,6 +198,7 @@ if __name__ == '__main__':
     parser.add_argument('--test-sim', type=str, default=None, help='Test simulation name')
     parser.add_argument('--test-timestep', type=int, default=None, help='Test timestep')
     parser.add_argument('--device', type=str, default='cuda' if torch.cuda.is_available() else 'cpu')
+    parser.add_argument('--skip-inference', action='store_true', help='Skip inference if results already exist')
 
     args = parser.parse_args()
     infer(args)
