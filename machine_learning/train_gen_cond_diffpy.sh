@@ -79,6 +79,15 @@ DIFFUSION_BATCH_SIZE="${DIFFUSION_BATCH_SIZE:-8}"
 DIFFUSION_EPOCHS="${DIFFUSION_EPOCHS:-100}"
 DIFFUSION_LR="${DIFFUSION_LR:-1e-4}"
 
+# Inference parameters
+INFERENCE_OUTPUT_DIR="${INFERENCE_OUTPUT_DIR:-results_inference}"
+INFERENCE_TEST_SIM="${INFERENCE_TEST_SIM:-sim_001}"
+INFERENCE_TEST_TIMESTEP="${INFERENCE_TEST_TIMESTEP:-0}"
+INFERENCE_GUIDANCE_SCALE="${INFERENCE_GUIDANCE_SCALE:-1.0}"
+INFERENCE_NUM_STEPS="${INFERENCE_NUM_STEPS:-50}"
+RUN_INFERENCE="${RUN_INFERENCE:-true}"
+SKIP_INFERENCE="${SKIP_INFERENCE:-true}"
+
 # Check if data directories exist
 echo "Checking data directories..."
 if [ ! -d "$PHASE_DIR" ]; then
@@ -113,7 +122,7 @@ echo "Output directory: $FORWARD_OUTPUT_DIR"
 echo "Epochs: $FORWARD_EPOCHS"
 echo "Batch size: $FORWARD_BATCH_SIZE"
 echo "Learning rate: $FORWARD_LR"
-SKIP_FORWARD="${SKIP_FORWARD:-false}"
+SKIP_FORWARD="${SKIP_FORWARD:-true}"
 echo "Skip training: $SKIP_FORWARD"
 echo ""
 
@@ -155,7 +164,7 @@ echo "Output directory: $DIFFUSION_OUTPUT_DIR"
 echo "Epochs: $DIFFUSION_EPOCHS"
 echo "Batch size: $DIFFUSION_BATCH_SIZE"
 echo "Learning rate: $DIFFUSION_LR"
-SKIP_DIFFUSION="${SKIP_DIFFUSION:-false}"
+SKIP_DIFFUSION="${SKIP_DIFFUSION:-true}"
 echo "Skip training: $SKIP_DIFFUSION"
 echo ""
 
@@ -186,17 +195,62 @@ if [ $? -ne 0 ]; then
 fi
 echo ""
 
+# Step 3: Run Inference (if enabled)
+if [ "$RUN_INFERENCE" = "true" ]; then
+    echo "=========================================="
+    echo "Step 3: Running Posterior Inference"
+    echo "=========================================="
+    echo "Test simulation: $INFERENCE_TEST_SIM"
+    echo "Test timestep: $INFERENCE_TEST_TIMESTEP"
+    echo "Guidance scale: $INFERENCE_GUIDANCE_SCALE"
+    echo "Inference steps: $INFERENCE_NUM_STEPS"
+    echo "Output directory: $INFERENCE_OUTPUT_DIR"
+    echo "Skip inference: $SKIP_INFERENCE"
+    echo ""
+
+    SKIP_FLAG=""
+    if [ "$SKIP_INFERENCE" = "true" ]; then
+        SKIP_FLAG="--skip-inference"
+    fi
+
+    python3 infer_posterior.py \
+        --forward-model-path "$FORWARD_OUTPUT_DIR/forward_model_final.pth" \
+        --diffusion-model-path "$DIFFUSION_OUTPUT_DIR/diffusion_prior_final.pth" \
+        --phase-dir "$PHASE_DIR" \
+        --boundary-dir "$BOUNDARY_DIR" \
+        --output-dir "$INFERENCE_OUTPUT_DIR" \
+        --image-size "$IMAGE_SIZE" \
+        --seq-len "$SEQ_LEN" \
+        --forward-channels "$FORWARD_CHANNELS" \
+        --forward-modes "$FORWARD_MODES" \
+        --diffusion-channels "$DIFFUSION_CHANNELS" \
+        --num-timesteps "$DIFFUSION_TIMESTEPS" \
+        --beta-schedule "$DIFFUSION_BETA_SCHEDULE" \
+        --guidance-scale "$INFERENCE_GUIDANCE_SCALE" \
+        --num-inference-steps "$INFERENCE_NUM_STEPS" \
+        --test-sim "$INFERENCE_TEST_SIM" \
+        --test-timestep "$INFERENCE_TEST_TIMESTEP" \
+        --device "$DEVICE" \
+        $SKIP_FLAG
+
+    if [ $? -ne 0 ]; then
+        echo "ERROR: Posterior inference failed"
+        exit 1
+    fi
+    echo ""
+fi
+
 # Summary
 echo "=========================================="
-echo "Training Complete!"
+echo "Pipeline Complete!"
 echo "=========================================="
 echo "Forward model: $FORWARD_OUTPUT_DIR/forward_model_final.pth"
 echo "Diffusion prior: $DIFFUSION_OUTPUT_DIR/diffusion_prior_final.pth"
-echo ""
-echo "Next steps:"
-echo "  cd $GEN_COND_DIFFPY_DIR"
-echo "  python3 infer_posterior.py \\"
-echo "    --forward-model-path $FORWARD_OUTPUT_DIR/forward_model_final.pth \\"
-echo "    --diffusion-model-path $DIFFUSION_OUTPUT_DIR/diffusion_prior_final.pth \\"
-echo "    --output-dir results_inference"
+if [ "$RUN_INFERENCE" = "true" ]; then
+    echo "Inference results: $INFERENCE_OUTPUT_DIR/"
+    echo "  - inferred_phase_field.png (side-by-side comparison)"
+    echo "  - parity_plot.png (with R² and RMSE)"
+    echo "  - guidance_loss_curve.png"
+    echo "  - inferred_phi.npy (raw data)"
+fi
 echo "=========================================="
