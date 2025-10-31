@@ -113,7 +113,7 @@ echo "Output directory: $FORWARD_OUTPUT_DIR"
 echo "Epochs: $FORWARD_EPOCHS"
 echo "Batch size: $FORWARD_BATCH_SIZE"
 echo "Learning rate: $FORWARD_LR"
-SKIP_FORWARD="${SKIP_FORWARD:-true}"
+SKIP_FORWARD="${SKIP_FORWARD:-false}"
 echo "Skip training: $SKIP_FORWARD"
 echo ""
 

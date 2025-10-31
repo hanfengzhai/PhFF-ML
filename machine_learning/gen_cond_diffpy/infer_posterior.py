@@ -80,7 +80,6 @@ def infer(args):
             if sim_name == args.test_sim and start_idx == args.test_timestep:
                 test_sample = dataset[i]
                 break
-
         if test_sample is None:
             print(f"Warning: Could not find test sample. Using first sample.")
             test_sample = dataset[0]
@@ -95,11 +94,10 @@ def infer(args):
         true_phi = None
 
     print("Running posterior sampling...")
-    with torch.no_grad():
-        inferred_phi, guidance_losses = sampler.sample(
-            observed_boundary_history=observed_boundary,
-            batch_size=1,
-            device=device)
+    inferred_phi, guidance_losses = sampler.sample(
+        observed_boundary_history=observed_boundary,
+        batch_size=1,
+        device=device)
 
     print(f"✓ Sampling complete. Final guidance loss: {guidance_losses[-1]:.4e}")
     os.makedirs(args.output_dir, exist_ok=True)
@@ -112,7 +110,6 @@ def infer(args):
         axes[0].imshow(true_phi[0, 0].cpu().numpy(), cmap='seismic', vmin=0, vmax=1)
         axes[0].set_title('True Phase Field', fontsize=14)
         axes[0].axis('off')
-        
         axes[1].imshow(inferred_np, cmap='seismic', vmin=0, vmax=1)
         axes[1].set_title('Inferred Phase Field', fontsize=14)
         axes[1].axis('off')
@@ -123,20 +120,15 @@ def infer(args):
         axes.imshow(inferred_np, cmap='seismic', vmin=0, vmax=1)
         axes.set_title('Inferred Phase Field', fontsize=14)
         axes.axis('off')
-
     plt.tight_layout()
     plt.savefig(os.path.join(args.output_dir, 'inferred_phase_field.png'), dpi=200, bbox_inches='tight')
     plt.close()
     print(f"✓ Saved visualization: {args.output_dir}/inferred_phase_field.png")
 
-    plt.figure(figsize=(8, 6))
-    plt.plot(guidance_losses)
-    plt.xlabel('Sampling Step')
-    plt.ylabel('Guidance Loss')
-    plt.title('Data-Consistency Guidance Loss')
-    plt.yscale('log')
-    plt.savefig(os.path.join(args.output_dir, 'guidance_loss_curve.png'), dpi=150, bbox_inches='tight')
-    plt.close()
+    plt.figure(figsize=(7,5))
+    plt.plot(guidance_losses, color='darkblue', lw=1.5)
+    plt.yscale("log"); plt.xlabel("Sampling Step"); plt.ylabel(r"Loss $\mathcal{L}$")
+    plt.tight_layout(); plt.savefig(os.path.join(args.output_dir, 'guidance_loss_curve.png'), dpi=250,); plt.close()
     print(f"✓ Saved guidance loss curve: {args.output_dir}/guidance_loss_curve.png")
     print("Verifying forward prediction...")
     with torch.no_grad():
