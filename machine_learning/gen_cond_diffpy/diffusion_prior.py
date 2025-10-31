@@ -69,18 +69,18 @@ class UNet(nn.Module):
 
         # Bottleneck
         self.bottleneck = ResidualBlock(base_channels * 8, base_channels * 8, time_emb_dim)
-        # Decoder
+        # Decoder (input channels doubled due to concatenation with skip connections)
         self.up1 = nn.ConvTranspose2d(base_channels * 8, base_channels * 4, 2, stride=2)
-        self.dec1 = ResidualBlock(base_channels * 8, base_channels * 4, time_emb_dim)
+        self.dec1 = ResidualBlock(base_channels * 4 + base_channels * 8, base_channels * 4, time_emb_dim)
 
         self.up2 = nn.ConvTranspose2d(base_channels * 4, base_channels * 2, 2, stride=2)
-        self.dec2 = ResidualBlock(base_channels * 4, base_channels * 2, time_emb_dim)
+        self.dec2 = ResidualBlock(base_channels * 2 + base_channels * 4, base_channels * 2, time_emb_dim)
 
         self.up3 = nn.ConvTranspose2d(base_channels * 2, base_channels, 2, stride=2)
-        self.dec3 = ResidualBlock(base_channels * 2, base_channels, time_emb_dim)
+        self.dec3 = ResidualBlock(base_channels + base_channels * 2, base_channels, time_emb_dim)
 
         self.up4 = nn.ConvTranspose2d(base_channels, base_channels, 2, stride=2)
-        self.dec4 = ResidualBlock(base_channels, base_channels, time_emb_dim)
+        self.dec4 = ResidualBlock(base_channels * 2, base_channels, time_emb_dim)
 
         # Output
         out_groups = min(8, base_channels) if base_channels >= 8 else 1
@@ -98,16 +98,13 @@ class UNet(nn.Module):
             noise_pred: (B, 1, H, W) predicted noise
         """
         t_emb = self.time_embed(t)
-
         # Encoder
         e1 = self.enc1(x, t_emb)
         e2 = self.enc2(self.down(e1), t_emb)
         e3 = self.enc3(self.down(e2), t_emb)
         e4 = self.enc4(self.down(e3), t_emb)
-
         # Bottleneck
         b = self.bottleneck(self.down(e4), t_emb)
-
         # Decoder
         d1 = self.dec1(torch.cat([self.up1(b), e4], dim=1), t_emb)
         d2 = self.dec2(torch.cat([self.up2(d1), e3], dim=1), t_emb)
@@ -132,7 +129,6 @@ class DiffusionPrior(nn.Module):
             self.betas = torch.tensor([min(1 - (np.cos((i + 1) / num_timesteps + s) / (1 + s) * np.pi / 2) ** 2,
                                           (i + 1) / num_timesteps * (0.02 - 0.0001) + 0.0001)
                                      for i in range(num_timesteps)])
-
         self.alphas = 1 - self.betas
         self.alphas_cumprod = torch.cumprod(self.alphas, dim=0)
         self.alphas_cumprod_prev = F.pad(self.alphas_cumprod[:-1], (1, 0), value=1.0)
@@ -153,10 +149,8 @@ class DiffusionPrior(nn.Module):
         alpha_t = self.alphas[t].reshape(-1, 1, 1, 1).to(x.device)
         alpha_cumprod_t = self.alphas_cumprod[t].reshape(-1, 1, 1, 1).to(x.device)
         sqrt_one_minus_alpha_cumprod_t = self.sqrt_one_minus_alphas_cumprod[t].reshape(-1, 1, 1, 1).to(x.device)
-
         pred_x0 = (x - sqrt_one_minus_alpha_cumprod_t * noise_pred) / torch.sqrt(alpha_cumprod_t)
         pred_x0 = torch.clamp(pred_x0, 0, 1)
-
         if t[0] == 0:
             return pred_x0
         else:
