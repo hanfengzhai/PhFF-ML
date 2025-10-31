@@ -82,7 +82,6 @@ def train(args):
                 'optimizer_state_dict': optimizer.state_dict(),
                 'loss': avg_loss}, checkpoint_path)
             print(f"Saved checkpoint: {checkpoint_path}")
-
     # Save final model
     final_path = os.path.join(args.output_dir, 'forward_model_final.pth')
     torch.save(model.state_dict(), final_path)
