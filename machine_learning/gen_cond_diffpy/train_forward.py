@@ -18,6 +18,14 @@ plt.rcParams.update(plotting_params)
 def train(args):
     device = torch.device(args.device)
     print(f"Using device: {device}")
+    if args.skip_train:
+        final_path = os.path.join(args.output_dir, 'forward_model_final.pth')
+        if os.path.exists(final_path):
+            print(f"⏭️  Skipping training. Model exists: {final_path}")
+            return
+        else:
+            print(f"Warning: --skip-train specified but model not found: {final_path}")
+            print("Proceeding with training...")
     # Create dataset
     print("Loading dataset...")
     dataset = SequentialBoundaryDataset(
@@ -66,7 +74,6 @@ def train(args):
         scheduler.step(avg_loss)
         print(f"Epoch {epoch+1}/{args.epochs}, Loss: {avg_loss:.6f}, LR: {optimizer.param_groups[0]['lr']:.2e}")
 
-        # Save checkpoint
         if (epoch + 1) % args.save_every == 0:
             checkpoint_path = os.path.join(args.output_dir, f'forward_model_epoch_{epoch+1}.pth')
             torch.save({
@@ -83,13 +90,10 @@ def train(args):
 
     # Save loss curve
     np.save(os.path.join(args.output_dir, 'train_losses.npy'), train_losses)
-    plt.figure(figsize=(8, 6))
-    plt.plot(train_losses)
-    plt.xlabel('Epoch')
-    plt.ylabel('Loss')
-    plt.title('Forward Model Training Loss')
-    plt.savefig(os.path.join(args.output_dir, 'loss_curve.png'), dpi=150, bbox_inches='tight')
-    plt.close()
+    plt.figure(figsize=(7,5))
+    plt.plot(train_losses, color='darkblue', lw=1.5)
+    plt.yscale("log"); plt.xlabel("Epoch"); plt.ylabel(r"Loss $\mathcal{L}$")
+    plt.tight_layout(); plt.savefig(os.path.join(args.output_dir, 'loss_curve.png'), dpi=250,); plt.close()
     print("Training complete!")
 
 
@@ -108,6 +112,7 @@ if __name__ == '__main__':
     parser.add_argument('--lr', type=float, default=1e-3, help='Learning rate')
     parser.add_argument('--save-every', type=int, default=10, help='Save checkpoint every N epochs')
     parser.add_argument('--device', type=str, default='cuda' if torch.cuda.is_available() else 'cpu')
+    parser.add_argument('--skip-train', action='store_true', help='Skip training if model already exists')
 
     args = parser.parse_args()
     train(args)

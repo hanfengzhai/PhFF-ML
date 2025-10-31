@@ -1,6 +1,5 @@
 """Posterior sampling: infer phase field φ from boundary displacement history."""
-import os, sys, argparse
-import numpy as np, torch
+import os, sys, argparse, numpy as np, torch
 from tqdm import tqdm
 import matplotlib.pyplot as plt
 
@@ -45,7 +44,6 @@ def load_models(args, device):
             diffusion_model.betas = diffusion_checkpoint['betas'].to(device)
     else:
         diffusion_model.load_state_dict(diffusion_checkpoint)
-
     # Move betas to device
     diffusion_model.betas = diffusion_model.betas.to(device)
     diffusion_model.alphas = diffusion_model.alphas.to(device)
@@ -86,7 +84,6 @@ def infer(args):
         if test_sample is None:
             print(f"Warning: Could not find test sample. Using first sample.")
             test_sample = dataset[0]
-
         observed_boundary = test_sample['boundary_history'].unsqueeze(0).to(device)  # (1, seq_len, 4, 2)
         true_phi = test_sample['phi'].unsqueeze(0).to(device)  # (1, 1, H, W)
 
@@ -105,7 +102,6 @@ def infer(args):
             device=device)
 
     print(f"✓ Sampling complete. Final guidance loss: {guidance_losses[-1]:.4e}")
-
     os.makedirs(args.output_dir, exist_ok=True)
 
     inferred_np = inferred_phi[0, 0].cpu().numpy()

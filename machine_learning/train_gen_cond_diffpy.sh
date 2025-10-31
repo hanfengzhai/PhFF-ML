@@ -113,7 +113,14 @@ echo "Output directory: $FORWARD_OUTPUT_DIR"
 echo "Epochs: $FORWARD_EPOCHS"
 echo "Batch size: $FORWARD_BATCH_SIZE"
 echo "Learning rate: $FORWARD_LR"
+SKIP_FORWARD="${SKIP_FORWARD:-true}"
+echo "Skip training: $SKIP_FORWARD"
 echo ""
+
+SKIP_FLAG=""
+if [ "$SKIP_FORWARD" = "true" ]; then
+    SKIP_FLAG="--skip-train"
+fi
 
 python3 train_forward.py \
     --phase-dir "$PHASE_DIR" \
@@ -128,15 +135,13 @@ python3 train_forward.py \
     --epochs "$FORWARD_EPOCHS" \
     --lr "$FORWARD_LR" \
     --save-every 10 \
-    --device "$DEVICE"
+    --device "$DEVICE" \
+    $SKIP_FLAG
 
 if [ $? -ne 0 ]; then
     echo "ERROR: Forward model training failed"
     exit 1
 fi
-
-echo ""
-echo "✓ Forward surrogate training complete!"
 echo ""
 
 # Step 2: Train Diffusion Prior
@@ -150,7 +155,14 @@ echo "Output directory: $DIFFUSION_OUTPUT_DIR"
 echo "Epochs: $DIFFUSION_EPOCHS"
 echo "Batch size: $DIFFUSION_BATCH_SIZE"
 echo "Learning rate: $DIFFUSION_LR"
+SKIP_DIFFUSION="${SKIP_DIFFUSION:-false}"
+echo "Skip training: $SKIP_DIFFUSION"
 echo ""
+
+SKIP_FLAG=""
+if [ "$SKIP_DIFFUSION" = "true" ]; then
+    SKIP_FLAG="--skip-train"
+fi
 
 python3 train_prior.py \
     --phase-dir "$PHASE_DIR" \
@@ -165,15 +177,13 @@ python3 train_prior.py \
     --epochs "$DIFFUSION_EPOCHS" \
     --lr "$DIFFUSION_LR" \
     --save-every 10 \
-    --device "$DEVICE"
+    --device "$DEVICE" \
+    $SKIP_FLAG
 
 if [ $? -ne 0 ]; then
     echo "ERROR: Diffusion prior training failed"
     exit 1
 fi
-
-echo ""
-echo "✓ Diffusion prior training complete!"
 echo ""
 
 # Summary

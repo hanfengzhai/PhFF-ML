@@ -18,6 +18,14 @@ plt.rcParams.update(plotting_params)
 def train(args):
     device = torch.device(args.device)
     print(f"Using device: {device}")
+    if args.skip_train:
+        final_path = os.path.join(args.output_dir, 'diffusion_prior_final.pth')
+        if os.path.exists(final_path):
+            print(f"⏭️  Skipping training. Model exists: {final_path}")
+            return
+        else:
+            print(f"Warning: --skip-train specified but model not found: {final_path}")
+            print("Proceeding with training...")
 
     # Create dataset
     print("Loading dataset...")
@@ -120,6 +128,7 @@ if __name__ == '__main__':
     parser.add_argument('--lr', type=float, default=1e-4, help='Learning rate')
     parser.add_argument('--save-every', type=int, default=10, help='Save checkpoint every N epochs')
     parser.add_argument('--device', type=str, default='cuda' if torch.cuda.is_available() else 'cpu')
+    parser.add_argument('--skip-train', action='store_true', help='Skip training if model already exists')
 
     args = parser.parse_args()
     train(args)
