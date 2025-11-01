@@ -3,12 +3,20 @@ import torch, torch.nn.functional as F
 import numpy as np
 
 class PosteriorSampler:
-    """Posterior sampler using DPS-style guidance."""
-    def __init__(self, diffusion_model, forward_model, guidance_scale=1.0, num_inference_steps=50):
+    """Posterior sampler using DPS-style guidance with additional constraints."""
+    def __init__(self, diffusion_model, forward_model, guidance_scale=1.0, num_inference_steps=50,
+                 porosity_weight=0.0, smoothness_weight=0.0, true_porosity=None,
+                 sparse_weight=0.0, sparse_indices=None, sparse_values=None):
         self.diffusion_model = diffusion_model
         self.forward_model = forward_model
         self.guidance_scale = guidance_scale
         self.num_inference_steps = num_inference_steps
+        self.porosity_weight = porosity_weight
+        self.smoothness_weight = smoothness_weight
+        self.true_porosity = true_porosity
+        self.sparse_weight = sparse_weight
+        self.sparse_indices = sparse_indices  # Tuple of (row_indices, col_indices)
+        self.sparse_values = sparse_values    # Tensor of measured phi values
 
         # Setup inference schedule (DDIM-like)
         self.timesteps = np.linspace(0, diffusion_model.num_timesteps - 1, num_inference_steps).astype(int)
@@ -16,13 +24,45 @@ class PosteriorSampler:
 
     def compute_guidance_gradient(self, phi_t, observed_boundary_history):
         """Compute gradient of forward model loss w.r.t. φ_t for guidance."""
+        total_loss = 0.0
+        gradients = []
+
         # Forward model prediction
         pred_boundary = self.forward_model(phi_t)  # (B, seq_len, 4, 2)
-        # Compute loss with observed boundary
-        loss = F.mse_loss(pred_boundary, observed_boundary_history)
-        # Gradient w.r.t. phi_t
-        grad = torch.autograd.grad(loss, phi_t, create_graph=False)[0]
-        return grad, loss.item()
+        boundary_loss = F.mse_loss(pred_boundary, observed_boundary_history)
+        total_loss += boundary_loss.item()
+
+        # Compute boundary gradient
+        grad_boundary = torch.autograd.grad(boundary_loss, phi_t, create_graph=True, retain_graph=True)[0]
+        grad = grad_boundary
+
+        # Porosity constraint: ||mean(φ) - porosity||²
+        if self.porosity_weight > 0 and self.true_porosity is not None:
+            current_porosity = phi_t.mean()
+            porosity_loss = self.porosity_weight * F.mse_loss(current_porosity, torch.tensor(self.true_porosity, device=phi_t.device))
+            total_loss += porosity_loss.item()
+            grad_porosity = torch.autograd.grad(porosity_loss, phi_t, create_graph=False, retain_graph=True)[0]
+            grad = grad + grad_porosity
+
+        # Smoothness constraint: Total Variation penalty
+        if self.smoothness_weight > 0:
+            tv_h = torch.abs(phi_t[:, :, 1:, :] - phi_t[:, :, :-1, :]).sum()
+            tv_w = torch.abs(phi_t[:, :, :, 1:] - phi_t[:, :, :, :-1]).sum()
+            tv_loss = self.smoothness_weight * (tv_h + tv_w) / (phi_t.shape[2] * phi_t.shape[3])
+            total_loss += tv_loss.item()
+            grad_tv = torch.autograd.grad(tv_loss, phi_t, create_graph=False, retain_graph=True)[0]
+            grad = grad + grad_tv
+        
+        # Sparse measurement constraint: ||φ[indices] - measured_values||²
+        if self.sparse_weight > 0 and self.sparse_indices is not None and self.sparse_values is not None:
+            row_idx, col_idx = self.sparse_indices
+            predicted_values = phi_t[0, 0, row_idx, col_idx]  # (num_measurements,)
+            sparse_loss = self.sparse_weight * F.mse_loss(predicted_values, self.sparse_values)
+            total_loss += sparse_loss.item()
+            grad_sparse = torch.autograd.grad(sparse_loss, phi_t, create_graph=False, retain_graph=True)[0]
+            grad = grad + grad_sparse
+        
+        return grad, total_loss
 
     def guided_p_sample(self, x, t, observed_boundary_history):
         """Single guided denoising step."""

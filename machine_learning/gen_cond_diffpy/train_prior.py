@@ -22,6 +22,18 @@ def train(args):
         final_path = os.path.join(args.output_dir, 'diffusion_prior_final.pth')
         if os.path.exists(final_path):
             print(f"⏭️  Skipping training. Model exists: {final_path}")
+            # Regenerate plots from saved losses
+            loss_file = os.path.join(args.output_dir, 'train_losses.npy')
+            if os.path.exists(loss_file):
+                train_losses = np.load(loss_file)
+                plt.figure(figsize=(7,5))
+                plt.plot(train_losses, color='darkblue', lw=1.5)
+                plt.xlabel('Epoch', fontsize=15)
+                plt.ylabel('Loss', fontsize=15)
+                plt.title('Diffusion Prior Training Loss', fontsize=15)
+                plt.savefig(os.path.join(args.output_dir, 'loss_curve.png'), dpi=150, bbox_inches='tight')
+                plt.close()
+                print(f"✓ Regenerated loss curve")
             return
         else:
             print(f"Warning: --skip-train specified but model not found: {final_path}")
@@ -58,14 +70,12 @@ def train(args):
     for epoch in range(args.epochs):
         model.train()
         epoch_loss = 0.0
-
         for batch in tqdm(dataloader, desc=f"Epoch {epoch+1}/{args.epochs}"):
             phi = batch['phi'].to(device)
             optimizer.zero_grad()
             loss = model.compute_loss(phi)
             loss.backward()
             optimizer.step()
-
             epoch_loss += loss.item()
         avg_loss = epoch_loss / len(dataloader)
         train_losses.append(avg_loss)

@@ -22,6 +22,15 @@ def train(args):
         final_path = os.path.join(args.output_dir, 'forward_model_final.pth')
         if os.path.exists(final_path):
             print(f"⏭️  Skipping training. Model exists: {final_path}")
+            # Regenerate plots from saved losses
+            loss_file = os.path.join(args.output_dir, 'train_losses.npy')
+            if os.path.exists(loss_file):
+                train_losses = np.load(loss_file)
+                plt.figure(figsize=(7,5))
+                plt.plot(train_losses, color='darkblue', lw=1.5)
+                plt.yscale("log"); plt.xlabel("Epoch"); plt.ylabel(r"Loss $\mathcal{L}$")
+                plt.tight_layout(); plt.savefig(os.path.join(args.output_dir, 'loss_curve.png'), dpi=250,); plt.close()
+                print(f"✓ Regenerated loss curve")
             return
         else:
             print(f"Warning: --skip-train specified but model not found: {final_path}")
