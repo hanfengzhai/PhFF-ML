@@ -54,6 +54,11 @@ else
 fi
 echo ""
 
+# Global skip flag
+SKIP_ALL="${SKIP_ALL:-false}"
+echo "Global skip flag: $SKIP_ALL"
+echo ""
+
 # Default parameters (use absolute paths)
 PHASE_DIR="${PHASE_DIR:-$ML_DIR/dataset_phase_images}"
 BOUNDARY_DIR="${BOUNDARY_DIR:-$ML_DIR/dataset_boundary_conditions}"
@@ -85,8 +90,12 @@ INFERENCE_TEST_SIM="${INFERENCE_TEST_SIM:-sim_001}"
 INFERENCE_TEST_TIMESTEP="${INFERENCE_TEST_TIMESTEP:-0}"
 INFERENCE_GUIDANCE_SCALE="${INFERENCE_GUIDANCE_SCALE:-1.0}"
 INFERENCE_NUM_STEPS="${INFERENCE_NUM_STEPS:-50}"
+INFERENCE_POROSITY_WEIGHT="${INFERENCE_POROSITY_WEIGHT:-1.0}"
+INFERENCE_SMOOTHNESS_WEIGHT="${INFERENCE_SMOOTHNESS_WEIGHT:-0.1}"
+INFERENCE_SPARSE_WEIGHT="${INFERENCE_SPARSE_WEIGHT:-5.0}"
+INFERENCE_NUM_SPARSE="${INFERENCE_NUM_SPARSE:-100}"
 RUN_INFERENCE="${RUN_INFERENCE:-true}"
-SKIP_INFERENCE="${SKIP_INFERENCE:-true}"
+SKIP_INFERENCE="${SKIP_INFERENCE:-$SKIP_ALL}"
 
 # Check if data directories exist
 echo "Checking data directories..."
@@ -122,7 +131,7 @@ echo "Output directory: $FORWARD_OUTPUT_DIR"
 echo "Epochs: $FORWARD_EPOCHS"
 echo "Batch size: $FORWARD_BATCH_SIZE"
 echo "Learning rate: $FORWARD_LR"
-SKIP_FORWARD="${SKIP_FORWARD:-true}"
+SKIP_FORWARD="${SKIP_FORWARD:-$SKIP_ALL}"
 echo "Skip training: $SKIP_FORWARD"
 echo ""
 
@@ -164,7 +173,7 @@ echo "Output directory: $DIFFUSION_OUTPUT_DIR"
 echo "Epochs: $DIFFUSION_EPOCHS"
 echo "Batch size: $DIFFUSION_BATCH_SIZE"
 echo "Learning rate: $DIFFUSION_LR"
-SKIP_DIFFUSION="${SKIP_DIFFUSION:-true}"
+SKIP_DIFFUSION="${SKIP_DIFFUSION:-$SKIP_ALL}"
 echo "Skip training: $SKIP_DIFFUSION"
 echo ""
 
@@ -203,6 +212,10 @@ if [ "$RUN_INFERENCE" = "true" ]; then
     echo "Test simulation: $INFERENCE_TEST_SIM"
     echo "Test timestep: $INFERENCE_TEST_TIMESTEP"
     echo "Guidance scale: $INFERENCE_GUIDANCE_SCALE"
+    echo "Porosity weight: $INFERENCE_POROSITY_WEIGHT"
+    echo "Smoothness weight: $INFERENCE_SMOOTHNESS_WEIGHT"
+    echo "Sparse weight: $INFERENCE_SPARSE_WEIGHT"
+    echo "Num sparse measurements: $INFERENCE_NUM_SPARSE"
     echo "Inference steps: $INFERENCE_NUM_STEPS"
     echo "Output directory: $INFERENCE_OUTPUT_DIR"
     echo "Skip inference: $SKIP_INFERENCE"
@@ -228,6 +241,10 @@ if [ "$RUN_INFERENCE" = "true" ]; then
         --beta-schedule "$DIFFUSION_BETA_SCHEDULE" \
         --guidance-scale "$INFERENCE_GUIDANCE_SCALE" \
         --num-inference-steps "$INFERENCE_NUM_STEPS" \
+        --porosity-weight "$INFERENCE_POROSITY_WEIGHT" \
+        --smoothness-weight "$INFERENCE_SMOOTHNESS_WEIGHT" \
+        --sparse-weight "$INFERENCE_SPARSE_WEIGHT" \
+        --num-sparse-measurements "$INFERENCE_NUM_SPARSE" \
         --test-sim "$INFERENCE_TEST_SIM" \
         --test-timestep "$INFERENCE_TEST_TIMESTEP" \
         --device "$DEVICE" \
