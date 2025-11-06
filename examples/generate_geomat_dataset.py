@@ -198,8 +198,13 @@ class GeomaterialDatasetGenerator:
 
     def run_sim(self, sim_id):
         out = os.path.join(self.args.output_dir, f"sim_{sim_id:03d}")
-        if os.path.isdir(out) and len(glob.glob(os.path.join(out, "*.vtu"))) > self.args.vtu_cap:
-            return
+        # Skip if directory exists and simulation is already completed
+        if os.path.isdir(out):
+            vtu_files = glob.glob(os.path.join(out, "*.vtu"))
+            result_file = os.path.join(out, f"result_{sim_id:03d}.pth")
+            # Skip if we have enough VTU files OR if result file exists (simulation completed)
+            if len(vtu_files) > self.args.vtu_cap or os.path.exists(result_file):
+                return  # Silently skip already completed simulations
 
         crop, (i0, j0) = self.get_random_crop(sim_id)
         mask = np.zeros((self.args.crop_size, self.args.crop_size), bool)
@@ -259,7 +264,8 @@ class GeomaterialDatasetGenerator:
         # Convert XDMF to VTU files for ML preprocessing
         self.convert_xdmf_to_vtu(out)
         # Plot displacement for random subset of simulations
-        if self.args.plot_samples > 0 and sim_id % max(1, self.args.num_sims // self.args.plot_samples) == 0:
+        total_sims = self.args.num_sims
+        if self.args.plot_samples > 0 and sim_id % max(1, total_sims // self.args.plot_samples) == 0:
             self.plot_displacement_from_xdmf(out, sim_id)
 
         sim.extract_phase_field_val(sim.pnew)
@@ -277,15 +283,18 @@ class GeomaterialDatasetGenerator:
 
     def generate(self):
         os.makedirs(self.args.output_dir, exist_ok=True)
-        print(f"\nGenerating {self.args.num_sims} simulations -> {self.args.output_dir}")
-        for i in tqdm(range(self.args.num_sims), desc="Sims"):
+        start_id = self.args.start_sim_id
+        end_id = start_id + self.args.num_sims
+        print(f"\nGenerating {self.args.num_sims} simulations (sim_{start_id:03d} to sim_{end_id-1:03d}) -> {self.args.output_dir}")
+        for i in tqdm(range(start_id, end_id), desc="Sims"):
             self.run_with_timeout(i)
         print(f"Done: {self.args.output_dir}\n")
 
 
 def parse_args():
     p = argparse.ArgumentParser(description="Generate geomaterial phase field dataset")
-    p.add_argument("--num-sims", type=int, default=110)
+    p.add_argument("--num-sims", type=int, default=500, help="Number of simulations to generate (default: 500, starting from --start-sim-id)")
+    p.add_argument("--start-sim-id", type=int, default=100, help="Starting simulation ID (default: 100 to avoid existing sim_000-sim_099)")
     p.add_argument("--output-dir", type=str, default=os.path.join(CURRENT_DIR, "dataset_geomaterial_crops"))
     p.add_argument("--phase-dict-path", type=str, 
                    default=os.path.join(CURRENT_DIR, "../data_geomat/data_sources/phase_dict_2D.pkl"))

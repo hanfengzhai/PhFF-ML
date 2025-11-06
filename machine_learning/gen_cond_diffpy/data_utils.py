@@ -3,7 +3,7 @@ import os, torch, numpy as np
 from torch.utils.data import Dataset
 from pathlib import Path
 try:
-    from scipy.ndimage import zoom
+    from scipy.ndimage import zoom, gaussian_filter
 except ImportError:
     print("scipy not available, using fallback")
     # Fallback if scipy not available
@@ -19,6 +19,118 @@ except ImportError:
         new_h, new_w = int(h * scale), int(w * scale)
         resized = interpolate(arr_t, size=(new_h, new_w), mode='bilinear', align_corners=False)
         return resized.squeeze().numpy()
+    def gaussian_filter(arr, sigma):
+        """Fallback gaussian filter using pytorch."""
+        from torch.nn.functional import conv2d
+        arr_t = torch.from_numpy(arr).unsqueeze(0).unsqueeze(0).float()
+        # Create Gaussian kernel
+        kernel_size = int(6 * sigma) + 1
+        if kernel_size % 2 == 0:
+            kernel_size += 1
+        kernel_1d = torch.arange(kernel_size, dtype=torch.float32) - kernel_size // 2
+        kernel_1d = torch.exp(-0.5 * (kernel_1d / sigma) ** 2)
+        kernel_1d = kernel_1d / kernel_1d.sum()
+        kernel_2d = kernel_1d[:, None] * kernel_1d[None, :]
+        kernel_2d = kernel_2d.unsqueeze(0).unsqueeze(0)
+        filtered = conv2d(arr_t, kernel_2d, padding=kernel_size // 2)
+        return filtered.squeeze().numpy()
+
+
+def mean_field_upsample_sparse_measurements(sparse_values, row_indices, col_indices, 
+                                            output_shape, method='bilinear'):
+    """
+    Upsample sparse measurements to full resolution using mean field approach.
+    
+    Args:
+        sparse_values: (N,) measured values at sparse points
+        row_indices: (N,) row coordinates
+        col_indices: (N,) col coordinates  
+        output_shape: (H, W) output dimensions
+        method: 'bilinear' or 'nearest' interpolation method
+    
+    Returns:
+        upsampled_map: (H, W) mean-field upsampled sparse measurements
+    """
+    from torch.nn.functional import interpolate
+    
+    H, W = output_shape
+    
+    # Find the grid size (assume uniform grid)
+    unique_rows = np.unique(row_indices)
+    unique_cols = np.unique(col_indices)
+    grid_h = len(unique_rows)
+    grid_w = len(unique_cols)
+    
+    # Create a low-resolution grid from sparse measurements
+    # Map sparse points to a grid
+    sparse_grid = np.zeros((grid_h, grid_w), dtype=np.float32)
+    
+    # Create mapping from (row, col) to grid indices
+    row_map = {r: i for i, r in enumerate(sorted(unique_rows))}
+    col_map = {c: i for i, c in enumerate(sorted(unique_cols))}
+    
+    # Fill sparse grid with measurements
+    for val, r, c in zip(sparse_values, row_indices, col_indices):
+        grid_i = row_map.get(r, -1)
+        grid_j = col_map.get(c, -1)
+        if grid_i >= 0 and grid_j >= 0:
+            sparse_grid[grid_i, grid_j] = val
+    
+    # Upsample from grid to full resolution using bilinear interpolation
+    sparse_grid_t = torch.from_numpy(sparse_grid).unsqueeze(0).unsqueeze(0).float()  # (1, 1, grid_h, grid_w)
+    
+    if method == 'bilinear':
+        upsampled = interpolate(sparse_grid_t, size=(H, W), mode='bilinear', align_corners=False)
+    else:  # nearest
+        upsampled = interpolate(sparse_grid_t, size=(H, W), mode='nearest')
+    
+    return upsampled.squeeze().numpy()
+
+
+def gaussian_upsample_sparse_measurements(sparse_values, row_indices, col_indices, 
+                                          output_shape, sigma=None):
+    """
+    Create a Gaussian-blurred sparse measurement map.
+    
+    Args:
+        sparse_values: (N,) measured values at sparse points
+        row_indices: (N,) row coordinates
+        col_indices: (N,) col coordinates  
+        output_shape: (H, W) output dimensions
+        sigma: Gaussian kernel std dev (defaults to ~1/10 of output size)
+    
+    Returns:
+        sparse_map: (H, W) Gaussian-upsampled sparse measurements
+    """
+    H, W = output_shape
+    sparse_map = np.zeros((H, W), dtype=np.float32)
+    
+    # Set measured points to their values
+    sparse_map[row_indices, col_indices] = sparse_values
+    
+    # Apply Gaussian blur
+    if sigma is None:
+        sigma = min(H, W) * 0.05  # ~1/20 of the image size
+    
+    try:
+        sparse_map = gaussian_filter(sparse_map, sigma)
+    except NameError:
+        # Fallback if scipy not available
+        from torch.nn.functional import conv2d
+        import torch
+        sparse_map_t = torch.from_numpy(sparse_map).unsqueeze(0).unsqueeze(0).float()
+        kernel_size = int(6 * sigma) + 1
+        if kernel_size % 2 == 0:
+            kernel_size += 1
+        kernel_1d = torch.arange(kernel_size, dtype=torch.float32) - kernel_size // 2
+        kernel_1d = torch.exp(-0.5 * (kernel_1d / sigma) ** 2)
+        kernel_1d = kernel_1d / kernel_1d.sum()
+        kernel_2d = kernel_1d[:, None] * kernel_1d[None, :]
+        kernel_2d = kernel_2d.unsqueeze(0).unsqueeze(0)
+        filtered = conv2d(sparse_map_t, kernel_2d, padding=kernel_size // 2)
+        sparse_map = filtered.squeeze().numpy()
+    
+    return sparse_map
 
 class PhaseFieldBoundaryDataset(Dataset):
     """Dataset for phase field φ and boundary displacement histories."""
