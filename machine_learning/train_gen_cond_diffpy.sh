@@ -11,6 +11,7 @@
 #SBATCH --mem=32G
 
 set -e  # Exit on error
+rm -rf gen_cond_diffpy/results_*
 
 echo "=========================================="
 echo "Generative Conditional Diffusion Training"
@@ -75,7 +76,7 @@ FORWARD_BATCH_SIZE="${FORWARD_BATCH_SIZE:-8}"
 FORWARD_EPOCHS="${FORWARD_EPOCHS:-100}"
 FORWARD_LR="${FORWARD_LR:-1e-3}"
 
-# Diffusion prior parameters
+# Diffusion prior parameters (old approach)
 DIFFUSION_OUTPUT_DIR="${DIFFUSION_OUTPUT_DIR:-results_diffusion_prior}"
 DIFFUSION_CHANNELS="${DIFFUSION_CHANNELS:-64}"
 DIFFUSION_TIMESTEPS="${DIFFUSION_TIMESTEPS:-1000}"
@@ -84,16 +85,26 @@ DIFFUSION_BATCH_SIZE="${DIFFUSION_BATCH_SIZE:-8}"
 DIFFUSION_EPOCHS="${DIFFUSION_EPOCHS:-100}"
 DIFFUSION_LR="${DIFFUSION_LR:-1e-4}"
 
-# Inference parameters
+# Super-resolution diffusion parameters (new approach)
+SUPERRES_OUTPUT_DIR="${SUPERRES_OUTPUT_DIR:-results_superres}"
+SUPERRES_CHANNELS="${SUPERRES_CHANNELS:-64}"
+SUPERRES_TIMESTEPS="${SUPERRES_TIMESTEPS:-1000}"
+SUPERRES_BETA_SCHEDULE="${SUPERRES_BETA_SCHEDULE:-linear}"
+SUPERRES_BATCH_SIZE="${SUPERRES_BATCH_SIZE:-8}"
+SUPERRES_EPOCHS="${SUPERRES_EPOCHS:-100}"
+SUPERRES_LR="${SUPERRES_LR:-1e-4}"
+SUPERRES_NUM_SPARSE="${SUPERRES_NUM_SPARSE:-100}"
+SUPERRES_SPARSE_METHOD="${SUPERRES_SPARSE_METHOD:-grid}"
+SUPERRES_USE_AUX="${SUPERRES_USE_AUX:-true}"
+RUN_SUPERRES="${RUN_SUPERRES:-true}"
+SKIP_SUPERRES="${SKIP_SUPERRES:-$SKIP_ALL}"
+
+# Inference parameters (super-resolution)
 INFERENCE_OUTPUT_DIR="${INFERENCE_OUTPUT_DIR:-results_inference}"
 INFERENCE_TEST_SIM="${INFERENCE_TEST_SIM:-sim_001}"
 INFERENCE_TEST_TIMESTEP="${INFERENCE_TEST_TIMESTEP:-0}"
-INFERENCE_GUIDANCE_SCALE="${INFERENCE_GUIDANCE_SCALE:-1.0}"
-INFERENCE_NUM_STEPS="${INFERENCE_NUM_STEPS:-50}"
-INFERENCE_POROSITY_WEIGHT="${INFERENCE_POROSITY_WEIGHT:-1.0}"
-INFERENCE_SMOOTHNESS_WEIGHT="${INFERENCE_SMOOTHNESS_WEIGHT:-0.1}"
-INFERENCE_SPARSE_WEIGHT="${INFERENCE_SPARSE_WEIGHT:-5.0}"
 INFERENCE_NUM_SPARSE="${INFERENCE_NUM_SPARSE:-100}"
+INFERENCE_SPARSE_METHOD="${INFERENCE_SPARSE_METHOD:-grid}"
 RUN_INFERENCE="${RUN_INFERENCE:-true}"
 SKIP_INFERENCE="${SKIP_INFERENCE:-$SKIP_ALL}"
 
@@ -204,19 +215,69 @@ if [ $? -ne 0 ]; then
 fi
 echo ""
 
-# Step 3: Run Inference (if enabled)
+# Step 3: Train Super-Resolution Diffusion (if enabled)
+if [ "$RUN_SUPERRES" = "true" ]; then
+    echo "=========================================="
+    echo "Step 3: Training Super-Resolution Diffusion"
+    echo "=========================================="
+    echo "Phase directory: $PHASE_DIR"
+    echo "Boundary directory: $BOUNDARY_DIR"
+    echo "Simulations: $SIM_NAMES"
+    echo "Output directory: $SUPERRES_OUTPUT_DIR"
+    echo "Epochs: $SUPERRES_EPOCHS"
+    echo "Batch size: $SUPERRES_BATCH_SIZE"
+    echo "Learning rate: $SUPERRES_LR"
+    echo "Num sparse: $SUPERRES_NUM_SPARSE"
+    echo "Sparse method: $SUPERRES_SPARSE_METHOD"
+    echo "Use aux conditioning: $SUPERRES_USE_AUX"
+    echo "Skip training: $SKIP_SUPERRES"
+    echo ""
+
+    SKIP_FLAG=""
+    if [ "$SKIP_SUPERRES" = "true" ]; then
+        SKIP_FLAG="--skip-train"
+    fi
+    
+    AUX_FLAG=""
+    if [ "$SUPERRES_USE_AUX" = "true" ]; then
+        AUX_FLAG="--use-aux-conditioning"
+    fi
+    
+    python3 train_superres.py \
+        --phase-dir "$PHASE_DIR" \
+        --boundary-dir "$BOUNDARY_DIR" \
+        --sim-names $SIM_NAMES \
+        --output-dir "$SUPERRES_OUTPUT_DIR" \
+        --image-size "$IMAGE_SIZE" \
+        --base-channels "$SUPERRES_CHANNELS" \
+        --num-timesteps "$SUPERRES_TIMESTEPS" \
+        --beta-schedule "$SUPERRES_BETA_SCHEDULE" \
+        --batch-size "$SUPERRES_BATCH_SIZE" \
+        --epochs "$SUPERRES_EPOCHS" \
+        --lr "$SUPERRES_LR" \
+        --save-every 10 \
+        --num-sparse "$SUPERRES_NUM_SPARSE" \
+        --sparse-method "$SUPERRES_SPARSE_METHOD" \
+        --device "$DEVICE" \
+        $SKIP_FLAG \
+        $AUX_FLAG
+
+    if [ $? -ne 0 ]; then
+        echo "ERROR: Super-resolution training failed"
+        exit 1
+    fi
+    echo ""
+fi
+
+# Step 4: Run Super-Resolution Inference (if enabled)
 if [ "$RUN_INFERENCE" = "true" ]; then
     echo "=========================================="
-    echo "Step 3: Running Posterior Inference"
+    echo "Step 4: Running Super-Resolution Inference"
     echo "=========================================="
     echo "Test simulation: $INFERENCE_TEST_SIM"
     echo "Test timestep: $INFERENCE_TEST_TIMESTEP"
-    echo "Guidance scale: $INFERENCE_GUIDANCE_SCALE"
-    echo "Porosity weight: $INFERENCE_POROSITY_WEIGHT"
-    echo "Smoothness weight: $INFERENCE_SMOOTHNESS_WEIGHT"
-    echo "Sparse weight: $INFERENCE_SPARSE_WEIGHT"
     echo "Num sparse measurements: $INFERENCE_NUM_SPARSE"
-    echo "Inference steps: $INFERENCE_NUM_STEPS"
+    echo "Sparse method: $INFERENCE_SPARSE_METHOD"
     echo "Output directory: $INFERENCE_OUTPUT_DIR"
     echo "Skip inference: $SKIP_INFERENCE"
     echo ""
@@ -225,33 +286,31 @@ if [ "$RUN_INFERENCE" = "true" ]; then
     if [ "$SKIP_INFERENCE" = "true" ]; then
         SKIP_FLAG="--skip-inference"
     fi
+    
+    AUX_FLAG=""
+    if [ "$SUPERRES_USE_AUX" = "true" ]; then
+        AUX_FLAG="--use-aux-conditioning"
+    fi
 
     python3 infer_posterior.py \
-        --forward-model-path "$FORWARD_OUTPUT_DIR/forward_model_final.pth" \
-        --diffusion-model-path "$DIFFUSION_OUTPUT_DIR/diffusion_prior_final.pth" \
+        --superres-model-path "$SUPERRES_OUTPUT_DIR/superres_model_final.pth" \
         --phase-dir "$PHASE_DIR" \
         --boundary-dir "$BOUNDARY_DIR" \
         --output-dir "$INFERENCE_OUTPUT_DIR" \
         --image-size "$IMAGE_SIZE" \
-        --seq-len "$SEQ_LEN" \
-        --forward-channels "$FORWARD_CHANNELS" \
-        --forward-modes "$FORWARD_MODES" \
-        --diffusion-channels "$DIFFUSION_CHANNELS" \
-        --num-timesteps "$DIFFUSION_TIMESTEPS" \
-        --beta-schedule "$DIFFUSION_BETA_SCHEDULE" \
-        --guidance-scale "$INFERENCE_GUIDANCE_SCALE" \
-        --num-inference-steps "$INFERENCE_NUM_STEPS" \
-        --porosity-weight "$INFERENCE_POROSITY_WEIGHT" \
-        --smoothness-weight "$INFERENCE_SMOOTHNESS_WEIGHT" \
-        --sparse-weight "$INFERENCE_SPARSE_WEIGHT" \
+        --base-channels "$SUPERRES_CHANNELS" \
+        --num-timesteps "$SUPERRES_TIMESTEPS" \
+        --beta-schedule "$SUPERRES_BETA_SCHEDULE" \
         --num-sparse-measurements "$INFERENCE_NUM_SPARSE" \
+        --sparse-method "$INFERENCE_SPARSE_METHOD" \
         --test-sim "$INFERENCE_TEST_SIM" \
         --test-timestep "$INFERENCE_TEST_TIMESTEP" \
         --device "$DEVICE" \
-        $SKIP_FLAG
+        $SKIP_FLAG \
+        $AUX_FLAG
 
     if [ $? -ne 0 ]; then
-        echo "ERROR: Posterior inference failed"
+        echo "ERROR: Super-resolution inference failed"
         exit 1
     fi
     echo ""
@@ -261,13 +320,15 @@ fi
 echo "=========================================="
 echo "Pipeline Complete!"
 echo "=========================================="
-echo "Forward model: $FORWARD_OUTPUT_DIR/forward_model_final.pth"
-echo "Diffusion prior: $DIFFUSION_OUTPUT_DIR/diffusion_prior_final.pth"
+if [ "$RUN_SUPERRES" = "true" ]; then
+    echo "Super-resolution model: $SUPERRES_OUTPUT_DIR/superres_model_final.pth"
+fi
 if [ "$RUN_INFERENCE" = "true" ]; then
     echo "Inference results: $INFERENCE_OUTPUT_DIR/"
     echo "  - inferred_phase_field.png (side-by-side comparison)"
     echo "  - parity_plot.png (with R² and RMSE)"
-    echo "  - guidance_loss_curve.png"
+    echo "  - sparse_measurements.png (sparse measurement visualization)"
+    echo "  - fft_filtered_comparison.png (FFT filtered comparison)"
     echo "  - inferred_phi.npy (raw data)"
 fi
 echo "=========================================="

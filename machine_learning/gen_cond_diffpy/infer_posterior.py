@@ -1,4 +1,4 @@
-"""Posterior sampling: infer phase field φ from boundary displacement history."""
+"""Super-resolution inference: infer phase field φ from sparse measurements."""
 import os, sys, argparse, numpy as np, torch
 from tqdm import tqdm
 import matplotlib.pyplot as plt
@@ -6,25 +6,70 @@ from sklearn.metrics import r2_score
 
 # Add parent directory to path
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
-# sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(__file__)), '..', '../../'))
 sys.path.append('../')
 sys.path.append('../../')
-from gen_cond_diffpy.data_utils import SequentialBoundaryDataset
-from gen_cond_diffpy.forward_surrogate import ForwardSurrogate
-from gen_cond_diffpy.diffusion_prior import DiffusionPrior
-from gen_cond_diffpy.posterior_sampling import PosteriorSampler
+from gen_cond_diffpy.data_utils import PhaseFieldBoundaryDataset, mean_field_upsample_sparse_measurements
+from gen_cond_diffpy.conditional_superres_diffusion import ConditionalSuperResDiffusion
 from src.data_processing import plotting_params
 plt.rcParams.update(plotting_params)
 
-def generate_sparse_measurements(phi_true, num_measurements=100, seed=None):
-    """Generate random sparse measurements from true phase field."""
+def generate_sparse_measurements(phi_true, num_measurements=100, seed=None, method='grid'):
+    """Generate sparse measurements from true phase field using grid, voronoi, or random sampling."""
     if seed is not None:
         np.random.seed(seed)
     H, W = phi_true.shape
-    # Sample random indices
-    flat_indices = np.random.choice(H * W, size=num_measurements, replace=False)
-    row_indices = flat_indices // W
-    col_indices = flat_indices % W
+
+    if method == 'grid':
+        # Uniform grid sampling
+        grid_size = int(np.sqrt(num_measurements))
+        y_coords = np.linspace(0, H-1, grid_size, dtype=int)
+        x_coords = np.linspace(0, W-1, grid_size, dtype=int)
+        X, Y = np.meshgrid(x_coords, y_coords)
+        row_indices = Y.ravel()
+        col_indices = X.ravel()
+
+    elif method == 'voronoi':
+        # Use scipy.spatial for Voronoi-based sampling
+        try:
+            from scipy.spatial import Voronoi, voronoi_plot_2d
+        except ImportError:
+            print("Warning: scipy not available, falling back to grid sampling")
+            method = 'grid'
+            grid_size = int(np.sqrt(num_measurements))
+            y_coords = np.linspace(0, H-1, grid_size, dtype=int)
+            x_coords = np.linspace(0, W-1, grid_size, dtype=int)
+            X, Y = np.meshgrid(x_coords, y_coords)
+            row_indices = Y.ravel()
+            col_indices = X.ravel()
+        else:
+            # Generate initial random points with jitter
+            num_pts = int(np.sqrt(num_measurements))
+            y_coords = np.linspace(0, H-1, num_pts)
+            x_coords = np.linspace(0, W-1, num_pts)
+            X, Y = np.meshgrid(x_coords, y_coords)
+            points = np.column_stack([Y.ravel(), X.ravel()])
+            # Add jitter for better coverage
+            jitter = np.random.normal(0, min(H,W) * 0.1, points.shape)
+            points = np.clip(points + jitter, 0, max(H-1, W-1))
+            # Find nearest integer pixel coordinates
+            row_indices = np.round(points[:, 0]).astype(int)
+            col_indices = np.round(points[:, 1]).astype(int)
+            row_indices = np.clip(row_indices, 0, H-1)
+            col_indices = np.clip(col_indices, 0, W-1)
+            # Remove duplicates and limit to num_measurements
+            unique_pairs = {}
+            for r, c in zip(row_indices, col_indices):
+                unique_pairs[(r, c)] = True
+                if len(unique_pairs) >= num_measurements:
+                    break
+            row_indices = np.array([r for r, c in unique_pairs.keys()])
+            col_indices = np.array([c for r, c in unique_pairs.keys()])
+
+    else:  # method == 'random'
+        # Random sampling
+        flat_indices = np.random.choice(H * W, size=num_measurements, replace=False)
+        row_indices = flat_indices // W
+        col_indices = flat_indices % W
     # Extract values
     measured_values = phi_true[row_indices, col_indices]
     return (row_indices, col_indices), torch.tensor(measured_values, dtype=torch.float32)
@@ -43,122 +88,169 @@ def regenerate_inference_plots(args):
     sparse_values = None
 
     if args.test_sim and args.test_timestep is not None:
-        from gen_cond_diffpy.data_utils import SequentialBoundaryDataset
-        dataset = SequentialBoundaryDataset(
+        dataset = PhaseFieldBoundaryDataset(
             phase_dir=args.phase_dir,
             boundary_dir=args.boundary_dir,
             sim_names=[args.test_sim],
-            seq_len=args.seq_len,
             image_size=args.image_size)
-        test_sample = None
-        for i, (sim_name, start_idx) in enumerate(dataset.samples):
-            if sim_name == args.test_sim and start_idx == args.test_timestep:
-                test_sample = dataset[i]
+        # Find the sample at the specified timestep
+        for i, (sim_name, timestep, _) in enumerate(dataset.samples):
+            if sim_name == args.test_sim and timestep == args.test_timestep:
+                sample = dataset[i]
+                true_phi = sample['phi'].numpy()[0]  # (H, W)
                 break
-        if test_sample is None:
-            test_sample = dataset[0]
-        true_phi = test_sample['phi']  # Tensor
-        true_np = true_phi.numpy()[0]  # Convert to numpy, remove first dim
-        # Generate sparse measurements
-        if args.sparse_weight > 0:
-            sparse_indices, sparse_values = generate_sparse_measurements(
-                true_np, num_measurements=args.num_sparse_measurements, seed=42)
-        # Generate all plots
-        _generate_all_plots(args, true_np, inferred_np, sparse_indices, sparse_values)
-        return True
-    else:
-        # No ground truth available
-        return False
+        if true_phi is None:
+            print(f"Warning: Could not find test sample, using first sample")
+            sample = dataset[0]
+            true_phi = sample['phi'].numpy()[0]
+        
+        # Regenerate sparse measurements
+        sparse_indices, sparse_values = generate_sparse_measurements(
+            true_phi, num_measurements=args.num_sparse_measurements, seed=42, method=args.sparse_method)
+        sparse_values = sparse_values.numpy()
 
-def _generate_all_plots(args, true_np, inferred_np, sparse_indices=None, sparse_values=None):
+    # Regenerate all plots
+    _generate_all_plots(args, inferred_np, true_phi, sparse_indices, sparse_values)
+    return True
+
+def _generate_all_plots(args, inferred_np, true_phi=None, sparse_indices=None, sparse_values=None):
     """Generate all inference plots."""
-    # Comparison plot
-    fig, axes = plt.subplots(1, 2, figsize=(10, 5))
-    axes[0].imshow(true_np, cmap='seismic', vmin=0, vmax=1)
-    axes[0].set_title('True Phase Field', fontsize=14)
-    axes[0].axis('off')
-    axes[1].imshow(inferred_np, cmap='seismic', vmin=0, vmax=1)
-    axes[1].set_title('Inferred Phase Field', fontsize=14)
-    axes[1].axis('off')
+    os.makedirs(args.output_dir, exist_ok=True)
+    
+    # Main comparison plot
+    if true_phi is not None:
+        fig, axes = plt.subplots(1, 2, figsize=(10, 5))
+        axes[0].imshow(true_phi, cmap='seismic', vmin=0, vmax=1)
+        axes[0].set_title('True Phase Field', fontsize=14)
+        axes[0].axis('off')
+        axes[1].imshow(inferred_np, cmap='seismic', vmin=0, vmax=1)
+        axes[1].set_title('Inferred Phase Field', fontsize=14)
+        axes[1].axis('off')
+        
+        # Compute metrics
+        mse = np.mean((true_phi - inferred_np) ** 2)
+        rmse = np.sqrt(mse)
+        r2 = r2_score(true_phi.flatten(), inferred_np.flatten())
+        mae = np.mean(np.abs(true_phi - inferred_np))
+        print(f"Reconstruction MSE: {mse:.6f}")
+        print(f"Reconstruction RMSE: {rmse:.6f}")
+        print(f"Reconstruction MAE: {mae:.6f}")
+        print(f"Reconstruction R²: {r2:.6f}")
+    else:
+        fig, ax = plt.subplots(figsize=(5, 5))
+        ax.imshow(inferred_np, cmap='seismic', vmin=0, vmax=1)
+        ax.set_title('Inferred Phase Field', fontsize=14)
+        ax.axis('off')
     plt.tight_layout()
     plt.savefig(os.path.join(args.output_dir, 'inferred_phase_field.png'), dpi=200, bbox_inches='tight')
     plt.close()
+    print(f"✓ Saved visualization: {args.output_dir}/inferred_phase_field.png")
 
-    # Metrics and parity plot
-    mse = np.mean((true_np - inferred_np) ** 2)
-    rmse = np.sqrt(mse)
-    r2 = r2_score(true_np.flatten(), inferred_np.flatten())
-    mae = np.mean(np.abs(true_np - inferred_np))
-    print(f"Reconstruction MSE: {mse:.6f}")
-    print(f"Reconstruction RMSE: {rmse:.6f}")
-    print(f"Reconstruction MAE: {mae:.6f}")
-    print(f"Reconstruction R²: {r2:.6f}")
-
-    fig, ax = plt.subplots(figsize=(5.5, 5.5))
-    ax.scatter(true_np.flatten(), inferred_np.flatten(), s=10, alpha=0.5, c='darkblue', label=fr"$R^2={r2:.4f}$")
-    ax.plot([true_np.min(), true_np.max()], [true_np.min(), true_np.max()], 'r--', lw=2, label='Baseline')
-    ax.set_xlabel('True Phase Field', fontsize=15)
-    ax.set_ylabel('Inferred Phase Field', fontsize=15)
-    ax.legend(); ax.grid(True, alpha=0.3)
-    plt.tight_layout(); plt.savefig(os.path.join(args.output_dir, 'parity_plot.png'), dpi=200, bbox_inches='tight'); plt.close()
-
-    # Sparse measurements plot
-    if args.sparse_weight > 0 and sparse_indices is not None:
-        fig, axes = plt.subplots(1, 2, figsize=(12, 5))
-        im1 = axes[0].imshow(true_np, cmap='seismic', vmin=0, vmax=1)
-        axes[0].set_title('True Phase Field', fontsize=15)
+    if true_phi is not None:
+        # Parity plot
+        r2 = r2_score(true_phi.flatten(), inferred_np.flatten())
+        fig, ax = plt.subplots(figsize=(5.5, 5.5))
+        ax.scatter(true_phi.flatten(), inferred_np.flatten(), s=10, alpha=0.5, c='darkblue', label=fr"$R^2={r2:.4f}$")
+        ax.plot([true_phi.min(), true_phi.max()], [true_phi.min(), true_phi.max()], 'r--', lw=2, label='Baseline')
+        ax.set_xlabel('True Phase Field', fontsize=15)
+        ax.set_ylabel('Inferred Phase Field', fontsize=15)
+        ax.legend(); ax.grid(True, alpha=0.3)
+        plt.tight_layout(); plt.savefig(os.path.join(args.output_dir, 'parity_plot.png'), dpi=200, bbox_inches='tight'); plt.close()
+        print(f"✓ Saved parity plot: {args.output_dir}/parity_plot.png")
+        
+        # Sparse measurements visualization
+        if sparse_indices is not None and sparse_values is not None:
+            fig, axes = plt.subplots(1, 2, figsize=(12, 5))
+            # Left: ground truth
+            im1 = axes[0].imshow(true_phi, cmap='seismic', vmin=0, vmax=1)
+            axes[0].set_title('True Phase Field', fontsize=15)
+            axes[0].axis('off')
+            plt.colorbar(im1, ax=axes[0], fraction=0.046, pad=0.04)
+            # Right: sparse points colored by phi values
+            H, W = true_phi.shape
+            row_idx, col_idx = sparse_indices
+            # Plot the ground truth as background
+            im2 = axes[1].imshow(true_phi, cmap='gray', alpha=0.3, vmin=0, vmax=1)
+            # Try to plot Voronoi grid if available
+            try:
+                from scipy.spatial import Voronoi, voronoi_plot_2d
+                points = np.column_stack([row_idx, col_idx])
+                vor = Voronoi(points)
+                voronoi_plot_2d(vor, ax=axes[1], show_vertices=False, line_colors='blue', line_width=0.5, alpha=0.3)
+            except ImportError:
+                pass
+            # Scatter sparse measurements
+            scatter = axes[1].scatter(col_idx, row_idx, c=sparse_values, 
+                                      cmap='seismic', s=30, vmin=0, vmax=1, edgecolors='black', linewidths=0.5, zorder=10)
+            axes[1].set_title(f'Sparse Measurements ({len(sparse_values)} points)', fontsize=15)
+            axes[1].axis('off')
+            plt.colorbar(scatter, ax=axes[1], fraction=0.046, pad=0.04)
+            plt.tight_layout(); plt.savefig(os.path.join(args.output_dir, 'sparse_measurements.png'), dpi=200, bbox_inches='tight'); plt.close()
+            print(f"✓ Saved sparse measurements visualization: {args.output_dir}/sparse_measurements.png")
+        
+        # FFT filtering comparison
+        def low_pass_filter(field, cutoff=0.3):
+            fft_vals = np.fft.fft2(field)
+            fft_shift = np.fft.fftshift(fft_vals)
+            rows, cols = field.shape
+            crow, ccol = rows // 2, cols // 2
+            mask = np.zeros((rows, cols))
+            y, x = np.ogrid[:rows, :cols]
+            mask_area = (y - crow)**2 + (x - ccol)**2 <= (cutoff * min(rows, cols))**2
+            mask[mask_area] = 1
+            fft_shift_filtered = fft_shift * mask
+            fft_vals_filtered = np.fft.ifftshift(fft_shift_filtered)
+            field_filtered = np.real(np.fft.ifft2(fft_vals_filtered))
+            return field_filtered, mask
+        inferred_filtered, mask = low_pass_filter(inferred_np)
+        mse_filtered = np.mean((true_phi - inferred_filtered) ** 2)
+        rmse_filtered = np.sqrt(mse_filtered)
+        r2_filtered = r2_score(true_phi.flatten(), inferred_filtered.flatten())
+        fig, axes = plt.subplots(1, 3, figsize=(15, 5))
+        im1 = axes[0].imshow(inferred_filtered, cmap='seismic', vmin=0, vmax=1)
+        axes[0].set_title(f'Inferred (FFT filtered)\n(R²={r2_filtered:.4f})', fontsize=12)
         axes[0].axis('off')
         plt.colorbar(im1, ax=axes[0], fraction=0.046, pad=0.04)
-        row_idx, col_idx = sparse_indices
-        im2 = axes[1].imshow(true_np, cmap='gray', alpha=0.3, vmin=0, vmax=1)
-        scatter = axes[1].scatter(col_idx, row_idx, c=sparse_values.numpy(), 
-                                 cmap='seismic', s=30, vmin=0, vmax=1, edgecolors='black', linewidths=0.5)
-        axes[1].set_title(f'Sparse Measurements ({len(sparse_values)} points)', fontsize=15)
+        im2 = axes[1].imshow(true_phi, cmap='seismic', vmin=0, vmax=1)
+        axes[1].set_title(f'True Phase Field\n(Reference)', fontsize=12)
         axes[1].axis('off')
-        plt.colorbar(scatter, ax=axes[1], fraction=0.046, pad=0.04)
-        plt.tight_layout(); plt.savefig(os.path.join(args.output_dir, 'sparse_measurements.png'), dpi=200, bbox_inches='tight'); plt.close()
-    print(f"✓ Regenerated all inference plots")
+        plt.colorbar(im2, ax=axes[1], fraction=0.046, pad=0.04)
+        im3 = axes[2].imshow(np.abs(true_phi - inferred_filtered), cmap='seismic', vmin=0, vmax=1)
+        axes[2].set_title('Absolute Error', fontsize=12)
+        axes[2].axis('off')
+        plt.colorbar(im3, ax=axes[2], fraction=0.046, pad=0.04)
+        plt.tight_layout(); plt.savefig(os.path.join(args.output_dir, 'fft_filtered_comparison.png'), dpi=200, bbox_inches='tight'); plt.close()
+        print(f"✓ Saved FFT filtered comparison: {args.output_dir}/fft_filtered_comparison.png")
+        print(f"  Filtered R²: {r2_filtered:.6f}, RMSE: {rmse_filtered:.6f}")
 
-def load_models(args, device):
-    """Load trained models."""
-    print("Loading models...")
-    # Load forward model
-    forward_model = ForwardSurrogate(
+def load_superres_model(args, device):
+    """Load trained super-resolution model."""
+    print("Loading super-resolution model...")
+    model = ConditionalSuperResDiffusion(
         image_size=args.image_size,
-        channels=args.forward_channels,
-        modes=args.forward_modes,
-        seq_len=args.seq_len).to(device)
-    forward_checkpoint = torch.load(args.forward_model_path, map_location=device)
-    if 'model_state_dict' in forward_checkpoint:
-        forward_model.load_state_dict(forward_checkpoint['model_state_dict'])
-    else:
-        forward_model.load_state_dict(forward_checkpoint)
-    forward_model.eval()
-    print(f"✓ Loaded forward model from {args.forward_model_path}")
-    # Load diffusion prior
-    diffusion_model = DiffusionPrior(
-        image_size=args.image_size,
-        base_channels=args.diffusion_channels,
+        base_channels=args.base_channels,
         num_timesteps=args.num_timesteps,
-        beta_schedule=args.beta_schedule).to(device)
-    diffusion_checkpoint = torch.load(args.diffusion_model_path, map_location=device)
-    if 'model_state_dict' in diffusion_checkpoint:
-        diffusion_model.load_state_dict(diffusion_checkpoint['model_state_dict'])
-        if 'betas' in diffusion_checkpoint:
-            diffusion_model.betas = diffusion_checkpoint['betas'].to(device)
+        beta_schedule=args.beta_schedule,
+        use_aux_conditioning=args.use_aux_conditioning).to(device)
+    
+    checkpoint = torch.load(args.superres_model_path, map_location=device)
+    if 'model_state_dict' in checkpoint:
+        model.load_state_dict(checkpoint['model_state_dict'])
+        if 'betas' in checkpoint:
+            model.betas = checkpoint['betas'].to(device)
     else:
-        diffusion_model.load_state_dict(diffusion_checkpoint)
-    # Move betas to device
-    diffusion_model.betas = diffusion_model.betas.to(device)
-    diffusion_model.alphas = diffusion_model.alphas.to(device)
-    diffusion_model.alphas_cumprod = diffusion_model.alphas_cumprod.to(device)
-    diffusion_model.alphas_cumprod_prev = diffusion_model.alphas_cumprod_prev.to(device)
-    diffusion_model.sqrt_alphas_cumprod = diffusion_model.sqrt_alphas_cumprod.to(device)
-    diffusion_model.sqrt_one_minus_alphas_cumprod = diffusion_model.sqrt_one_minus_alphas_cumprod.to(device)
-
-    diffusion_model.eval()
-    print(f"✓ Loaded diffusion prior from {args.diffusion_model_path}")
-    return forward_model, diffusion_model
+        model.load_state_dict(checkpoint)
+    
+    # Move schedule tensors to device
+    model.betas = model.betas.to(device)
+    model.alphas = model.alphas.to(device)
+    model.alphas_cumprod = model.alphas_cumprod.to(device)
+    model.sqrt_alphas_cumprod = model.sqrt_alphas_cumprod.to(device)
+    model.sqrt_one_minus_alphas_cumprod = model.sqrt_one_minus_alphas_cumprod.to(device)
+    
+    model.eval()
+    print(f"✓ Loaded super-resolution model from {args.superres_model_path}")
+    return model
 
 def infer(args):
     if args.skip_inference:
@@ -171,171 +263,97 @@ def infer(args):
         else:
             print(f"Warning: --skip-inference specified but inferred_phi.npy not found")
             print("Proceeding with inference...")
+    
     device = torch.device(args.device)
     print(f"Using device: {device}")
-    forward_model, diffusion_model = load_models(args, device)
+    model = load_superres_model(args, device)
 
-    # Estimate porosity and generate sparse measurements from true phase field if available
-    true_porosity = None
+    # Load test data if available
+    true_phi = None
     sparse_indices = None
     sparse_values = None
+    porosity = None
 
     if args.test_sim and args.test_timestep is not None:
         print(f"Loading test data: {args.test_sim} at timestep {args.test_timestep}")
-        from gen_cond_diffpy.data_utils import SequentialBoundaryDataset
-        dataset = SequentialBoundaryDataset(
+        dataset = PhaseFieldBoundaryDataset(
             phase_dir=args.phase_dir,
             boundary_dir=args.boundary_dir,
             sim_names=[args.test_sim],
-            seq_len=args.seq_len,
             image_size=args.image_size)
+        
+        # Find the sample at the specified timestep
         test_sample = None
-        for i, (sim_name, start_idx) in enumerate(dataset.samples):
-            if sim_name == args.test_sim and start_idx == args.test_timestep:
+        for i, (sim_name, timestep, _) in enumerate(dataset.samples):
+            if sim_name == args.test_sim and timestep == args.test_timestep:
                 test_sample = dataset[i]
                 break
+        
         if test_sample is None:
             print(f"Warning: Could not find test sample. Using first sample.")
             test_sample = dataset[0]
-        observed_boundary = test_sample['boundary_history'].unsqueeze(0).to(device)  # (1, seq_len, 4, 2)
-        true_phi = test_sample['phi'].unsqueeze(0).to(device)  # (1, 1, H, W)
-        true_porosity = float(true_phi.mean().item())
+        
+        true_phi_np = test_sample['phi'].numpy()[0]  # (H, W)
+        true_phi = true_phi_np
+        porosity = float(true_phi_np.mean())
+        
         # Generate sparse measurements from true phase field
-        if args.sparse_weight > 0:
-            true_phi_np = true_phi[0, 0].cpu().numpy()
-            sparse_indices, sparse_values = generate_sparse_measurements(
-                true_phi_np, num_measurements=args.num_sparse_measurements, seed=42)
-            sparse_values = sparse_values.to(device)
-            print(f"Generated {args.num_sparse_measurements} sparse measurements")
-        print(f"Observed boundary shape: {observed_boundary.shape}")
-        print(f"True porosity: {true_porosity:.6f}")
+        sparse_indices, sparse_values = generate_sparse_measurements(
+            true_phi_np, num_measurements=args.num_sparse_measurements, seed=42, method=args.sparse_method)
+        sparse_values_np = sparse_values.numpy()
+        print(f"Generated {args.num_sparse_measurements} sparse measurements")
+        print(f"True porosity: {porosity:.6f}")
     else:
-        # Generate synthetic boundary data for testing
-        print("Generating synthetic boundary data...")
-        observed_boundary = torch.randn(1, args.seq_len, 4, 2, device=device) * 0.01
-        true_phi = None
+        # Generate synthetic sparse measurements for testing
+        print("Generating synthetic sparse measurements...")
+        H, W = args.image_size, args.image_size
+        sparse_indices, sparse_values = generate_sparse_measurements(
+            np.random.rand(H, W), num_measurements=args.num_sparse_measurements, seed=42, method=args.sparse_method)
+        sparse_values_np = sparse_values.numpy()
+        porosity = None
 
-    sampler = PosteriorSampler(
-        diffusion_model=diffusion_model,
-        forward_model=forward_model,
-        guidance_scale=args.guidance_scale,
-        num_inference_steps=args.num_inference_steps,
-        porosity_weight=args.porosity_weight,
-        smoothness_weight=args.smoothness_weight,
-        true_porosity=true_porosity,
-        sparse_weight=args.sparse_weight,
-        sparse_indices=sparse_indices,
-        sparse_values=sparse_values)
-    print("Running posterior sampling...")
-    inferred_phi, guidance_losses = sampler.sample(
-        observed_boundary_history=observed_boundary,
-        batch_size=1, device=device)
-    print(f"✓ Sampling complete. Final guidance loss: {guidance_losses[-1]:.4e}")
-    os.makedirs(args.output_dir, exist_ok=True)
+    # Mean-field upsample sparse measurements to full resolution
+    print("Upsampling sparse measurements using mean field approach...")
+    row_indices, col_indices = sparse_indices
+    low_res_map = mean_field_upsample_sparse_measurements(
+        sparse_values_np, row_indices, col_indices, 
+        output_shape=(args.image_size, args.image_size), method='bilinear')
+    low_res_map_t = torch.FloatTensor(low_res_map).unsqueeze(0).unsqueeze(0).to(device)  # (1, 1, H, W)
 
+    # Prepare auxiliary conditioning if needed
+    aux_cond = None
+    if args.use_aux_conditioning and porosity is not None:
+        porosity_t = torch.FloatTensor([porosity]).to(device)  # (1,)
+        aux_cond = porosity_t[:, None, None, None].expand(-1, 1, args.image_size, args.image_size)  # (1, 1, H, W)
+
+    # Generate high-resolution phase field using super-resolution model
+    print("Generating high-resolution phase field...")
+    with torch.no_grad():
+        inferred_phi = model.sample(low_res_map_t, device=device, aux_cond=aux_cond)  # (1, 1, H, W)
+    
     inferred_np = inferred_phi[0, 0].cpu().numpy()
+    os.makedirs(args.output_dir, exist_ok=True)
     np.save(os.path.join(args.output_dir, 'inferred_phi.npy'), inferred_np)
     print(f"✓ Saved inferred phase field: {args.output_dir}/inferred_phi.npy")
 
-    # Plot comparison with ground truth if available
-    fig, axes = plt.subplots(1, 2 if true_phi is not None else 1, figsize=(10 if true_phi is not None else 5, 5))
-    if true_phi is not None:
-        true_np = true_phi[0, 0].cpu().numpy()
-        axes[0].imshow(true_np, cmap='seismic', vmin=0, vmax=1)
-        axes[0].set_title('True Phase Field', fontsize=14)
-        axes[0].axis('off')
-        axes[1].imshow(inferred_np, cmap='seismic', vmin=0, vmax=1)
-        axes[1].set_title('Inferred Phase Field', fontsize=14)
-        axes[1].axis('off')
-
-        # Compute metrics
-        mse = np.mean((true_np - inferred_np) ** 2)
-        rmse = np.sqrt(mse)
-        r2 = r2_score(true_np.flatten(), inferred_np.flatten())
-        mae = np.mean(np.abs(true_np - inferred_np))
-        print(f"Reconstruction MSE: {mse:.6f}")
-        print(f"Reconstruction RMSE: {rmse:.6f}")
-        print(f"Reconstruction MAE: {mae:.6f}")
-        print(f"Reconstruction R²: {r2:.6f}")
-    else:
-        axes.imshow(inferred_np, cmap='seismic', vmin=0, vmax=1)
-        axes.set_title('Inferred Phase Field', fontsize=14)
-        axes.axis('off')
-    plt.tight_layout()
-    plt.savefig(os.path.join(args.output_dir, 'inferred_phase_field.png'), dpi=200, bbox_inches='tight')
-    plt.close()
-    print(f"✓ Saved visualization: {args.output_dir}/inferred_phase_field.png")
-
-    # Plot parity plot with metrics if ground truth is available
-    if true_phi is not None:
-        true_np = true_phi[0, 0].cpu().numpy()
-        fig, ax = plt.subplots(figsize=(5.5, 5.5))
-        ax.scatter(true_np.flatten(), inferred_np.flatten(), s=10, alpha=0.5, c='darkblue', label=fr"$R^2={r2:.4f}$")
-        ax.plot([true_np.min(), true_np.max()], [true_np.min(), true_np.max()], 'r--', lw=2, label='Baseline')
-        ax.set_xlabel('True Phase Field', fontsize=15)
-        ax.set_ylabel('Inferred Phase Field', fontsize=15)
-        ax.legend(); ax.grid(True, alpha=0.3)
-        plt.tight_layout(); plt.savefig(os.path.join(args.output_dir, 'parity_plot.png'), dpi=200, bbox_inches='tight'); plt.close()
-        print(f"✓ Saved parity plot: {args.output_dir}/parity_plot.png")
-        # Plot sparse measurements visualization
-        if args.sparse_weight > 0 and sparse_indices is not None:
-            fig, axes = plt.subplots(1, 2, figsize=(12, 5))
-            # Left: ground truth
-            im1 = axes[0].imshow(true_np, cmap='seismic', vmin=0, vmax=1)
-            axes[0].set_title('True Phase Field', fontsize=15)
-            axes[0].axis('off')
-            plt.colorbar(im1, ax=axes[0], fraction=0.046, pad=0.04)
-            # Right: sparse points colored by phi values
-            H, W = true_np.shape
-            sparse_map = np.zeros((H, W))
-            row_idx, col_idx = sparse_indices
-            # Create grid for scatter plot
-            y_coords = np.linspace(0, H-1, H)
-            x_coords = np.linspace(0, W-1, W)
-            X, Y = np.meshgrid(x_coords, y_coords)
-            # Plot the ground truth as background
-            im2 = axes[1].imshow(true_np, cmap='gray', alpha=0.3, vmin=0, vmax=1)
-            # Scatter sparse measurements
-            scatter = axes[1].scatter(col_idx, row_idx, c=sparse_values.cpu().numpy(), 
-                                      cmap='seismic', s=30, vmin=0, vmax=1, edgecolors='black', linewidths=0.5)
-            axes[1].set_title(f'Sparse Measurements ({len(sparse_values)} points)', fontsize=15)
-            axes[1].axis('off')
-            plt.colorbar(scatter, ax=axes[1], fraction=0.046, pad=0.04)
-            plt.tight_layout(); plt.savefig(os.path.join(args.output_dir, 'sparse_measurements.png'), dpi=200, bbox_inches='tight'); plt.close()
-            print(f"✓ Saved sparse measurements visualization: {args.output_dir}/sparse_measurements.png")
-    plt.figure(figsize=(7,5))
-    plt.plot(guidance_losses, color='darkblue', lw=1.5)
-    plt.yscale("log"); plt.xlabel("Sampling Step"); plt.ylabel(r"Loss $\mathcal{L}$")
-    plt.tight_layout(); plt.savefig(os.path.join(args.output_dir, 'guidance_loss_curve.png'), dpi=250,); plt.close()
-    print(f"✓ Saved guidance loss curve: {args.output_dir}/guidance_loss_curve.png")
-    print("Verifying forward prediction...")
-    with torch.no_grad():
-        pred_boundary = forward_model(inferred_phi)
-        forward_error = torch.nn.functional.mse_loss(pred_boundary, observed_boundary)
-        print(f"Forward prediction error: {forward_error.item():.6e}")
+    # Generate all plots
+    _generate_all_plots(args, inferred_np, true_phi, sparse_indices, sparse_values_np)
     print("Inference complete!")
 
 
 if __name__ == '__main__':
-    parser = argparse.ArgumentParser(description='Posterior sampling: infer phase field from boundary history')
-    parser.add_argument('--forward-model-path', type=str, required=True, help='Path to trained forward model')
-    parser.add_argument('--diffusion-model-path', type=str, required=True, help='Path to trained diffusion prior')
+    parser = argparse.ArgumentParser(description='Super-resolution inference: infer phase field from sparse measurements')
+    parser.add_argument('--superres-model-path', type=str, required=True, help='Path to trained super-resolution model')
     parser.add_argument('--phase-dir', type=str, default='../dataset_phase_images', help='Phase field directory')
     parser.add_argument('--boundary-dir', type=str, default='../dataset_boundary_conditions', help='Boundary conditions directory')
     parser.add_argument('--output-dir', type=str, default='results_inference', help='Output directory')
     parser.add_argument('--image-size', type=int, default=128, help='Image size')
-    parser.add_argument('--seq-len', type=int, default=10, help='Sequence length')
-    parser.add_argument('--forward-channels', type=int, default=32, help='Forward model channels')
-    parser.add_argument('--forward-modes', type=int, default=16, help='Forward model FNO modes')
-    parser.add_argument('--diffusion-channels', type=int, default=64, help='Diffusion model channels')
+    parser.add_argument('--base-channels', type=int, default=64, help='Base channels for U-Net')
     parser.add_argument('--num-timesteps', type=int, default=1000, help='Number of diffusion timesteps')
     parser.add_argument('--beta-schedule', type=str, default='linear', choices=['linear', 'cosine'], help='Beta schedule')
-    parser.add_argument('--guidance-scale', type=float, default=1.0, help='Guidance scale for DPS')
-    parser.add_argument('--num-inference-steps', type=int, default=50, help='Number of inference steps')
-    parser.add_argument('--porosity-weight', type=float, default=1.0, help='Weight for porosity constraint')
-    parser.add_argument('--smoothness-weight', type=float, default=0.1, help='Weight for smoothness constraint (TV penalty)')
-    parser.add_argument('--sparse-weight', type=float, default=5.0, help='Weight for sparse measurement constraint')
+    parser.add_argument('--use-aux-conditioning', action='store_true', help='Use porosity as auxiliary conditioning')
     parser.add_argument('--num-sparse-measurements', type=int, default=100, help='Number of sparse measurements to use')
+    parser.add_argument('--sparse-method', type=str, default='grid', choices=['grid', 'voronoi', 'random'], help='Sampling method for sparse measurements (default: grid)')
     parser.add_argument('--test-sim', type=str, default=None, help='Test simulation name')
     parser.add_argument('--test-timestep', type=int, default=None, help='Test timestep')
     parser.add_argument('--device', type=str, default='cuda' if torch.cuda.is_available() else 'cpu')
