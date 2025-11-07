@@ -1,0 +1,25 @@
+\section{Phase-Field Formulation for Digital Rocks}
+Let $\Omega \subset \mathbb{R}^{2}$ denote the digital rock sample extracted from segmented micro-CT voxels. The binary mask $m(\boldsymbol{x})$ distinguishing solid and pore voxels is interpolated onto the finite-element mesh and enforced as an initial/Dirichlet condition $p(\boldsymbol{x},0)=1-m(\boldsymbol{x})$ for the phase field, so pores are fully damaged from the outset. The displacement field $\boldsymbol{u}\in H^{1}(\Omega;\mathbb{R}^{2})$ is prescribed on the loading boundary $\partial\Omega_{D}$ according to the macroscopic deformation protocol implemented in \texttt{generate\_geomat\_dataset.py}, while traction-free conditions act elsewhere.
+
+The small-strain tensor and Cauchy stress follow directly from $\boldsymbol{u}$,
+\begin{equation}
+\boldsymbol{\varepsilon}(\boldsymbol{u}) = \tfrac{1}{2}\big(\nabla \boldsymbol{u} + (\nabla \boldsymbol{u})^{\mathsf{T}}\big), \qquad
+\boldsymbol{\sigma}(\boldsymbol{u},p) = (1-p)^{2} \frac{\partial \psi^{+}}{\partial \boldsymbol{\varepsilon}}(\boldsymbol{u}) + \frac{\partial \psi^{-}}{\partial \boldsymbol{\varepsilon}}(\boldsymbol{u}),
+\end{equation}
+with spectral splitting $\psi^{\pm}$ of the elastic energy density to suppress crack growth in compression \citep{miehe2010phase}. The heterogeneous stiffness of the geomaterial enters through the constitutive tensor $\mathbb{C}(\boldsymbol{x})=m(\boldsymbol{x})\,\mathbb{C}_{\text{solid}}$, so damaged pore voxels ($m=0$) carry no load, whereas intact grains inherit the chosen Lam\'e parameters.
+
+The coupled evolution of $\boldsymbol{u}$ and $p$ minimises the regularised Griffith functional
+\begin{equation}
+\mathcal{E}(\boldsymbol{u},p) = \int_{\Omega} \big[(1-p)^{2}\psi^{+}(\boldsymbol{u}) + \psi^{-}(\boldsymbol{u})\big] \, \mathrm{d}x + \int_{\Omega} G_{c}\Big(\tfrac{p^{2}}{2\ell} + \tfrac{\ell}{2}\lvert\nabla p\rvert^{2}\Big)\,\mathrm{d}x,
+\end{equation}
+where $G_{c}$ and $\ell$ are the fracture toughness and length-scale parameters defined in \texttt{frac\_mech\_utils.py}. Stationarity of $\mathcal{E}$ under the irreversibility constraint $\dot{p} \ge 0$ leads to the staggered weak forms solved in \texttt{crack\_geometry\_utils.py}:
+\begin{align}
+\int_{\Omega} \big[(1-p^{n-1})^{2}\,\boldsymbol{\varepsilon}(\boldsymbol{v}):\mathbb{C}\boldsymbol{\varepsilon}(\boldsymbol{u}^{n})\big] \, \mathrm{d}x &= 0, \
+\int_{\Omega} \Big[ G_{c}\ell\,\nabla p^{n}\!\cdot\!\nabla q + \Big(\frac{G_{c}}{\ell} + 2\mathcal{H}^{n}\Big) p^{n}q - 2\mathcal{H}^{n} q \Big] \, \mathrm{d}x &= 0,
+\end{align}
+for all admissible test functions $\boldsymbol{v}$ and $q$. The history variable $\mathcal{H}^{n}(\boldsymbol{x}) = \max\big(\mathcal{H}^{n-1}(\boldsymbol{x}),\psi^{+}(\boldsymbol{u}^{n})(\boldsymbol{x})\big)$ stores the peak tensile energy density, enforcing damage irreversibility and concentrating new cracks within tensile regions of the heterogeneous rock. Material degradation thus proceeds through $(1-p)^{2}$, directly linking the displacement-induced stresses to the phase field while respecting the pore geometry.
+
+Digital-rock-specific features include (i) pore Dirichlet conditions $p=1$ that replicate pre-existing voids, (ii) adaptive load-stepping governed by staggered residual norms to cope with stiffness contrasts, and (iii) optional rescaling of $G_{c}$ by local solid fraction when simulating functionally graded facies \citep{arora2019,zhai2023geomat}.
+\section*{References}
+\bibliographystyle{plainnat}
+\bibliography{PhaseField}
