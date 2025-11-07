@@ -1,3 +1,4 @@
+import matplotlib as mpl
 import matplotlib.pyplot as plt
 import torch, os, glob, re, numpy as np
 import torch.nn.functional as F
@@ -13,7 +14,9 @@ plotting_params = {"font.family": "serif", "font.serif": ["Libertinus Serif"],
                    "mathtext.fontset": "cm",
                    "xtick.labelsize": 15, "ytick.labelsize": 15,
                    "axes.labelsize": 15, "legend.fontsize": 12}
+mpl.rcParams.update(plotting_params)
 plt.rcParams.update(plotting_params)
+plt.style.use(plotting_params)
 
 def natural_key(s):
     return [int(t) if t.isdigit() else t.lower() for t in re.split(r"(\d+)", s)]
