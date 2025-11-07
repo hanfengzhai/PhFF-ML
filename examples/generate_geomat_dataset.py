@@ -28,7 +28,6 @@ except Exception as e:
     print(f"Error importing dolfin: {e}")
     print("If MPI error, try running: export OMPI_COMM_WORLD_SIZE=1; python3 ...")
     raise
-
 from tqdm import tqdm
 
 CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -51,11 +50,26 @@ class VTUCapper:
 
 
 class GeomaterialDatasetGenerator:
-    """Generate phase field fracture simulations."""
+    """Generate phase field fracture simulations with sandstone-inspired material properties."""
     def __init__(self, args):
         self.args = args
         with open(args.phase_dict_path, "rb") as f:
             self.phase_positions = pickle.load(f)[1]
+
+        # Compute Lamé parameters if not explicitly provided (digital rock sandstone [doi])
+        if args.lam is None or args.mu is None:
+            E = args.youngs_modulus
+            nu = args.poisson_ratio
+            lam = E * nu / ((1 + nu) * (1 - 2 * nu))
+            mu = E / (2 * (1 + nu))
+        else:
+            lam = args.lam
+            mu = args.mu
+        # Persist material parameters on args for downstream usage
+        self.args.lambda_param = lam
+        self.args.mu_param = mu
+        self.args.lam = lam
+        self.args.mu = mu
 
     @staticmethod
     def crop_phase(phase_rc, i0, j0, h, w):
@@ -73,13 +87,15 @@ class GeomaterialDatasetGenerator:
                 return crop, (i0, j0)
         return (np.array([]), np.array([])), (0, 0)
 
-    def create_sim_args(self, disp_ratio):
+    def create_sim_args(self, disp_ratio, load_params):
         a = self.args
         dt = min(a.final_disp / (a.num_steps * disp_ratio), a.max_dt)
         return SimpleNamespace(
-            fracture_energy=a.gc, length_scale=a.ell, lambda_param=a.lam, mu_param=a.mu,
+            fracture_energy=a.gc, length_scale=a.ell, lambda_param=self.args.lambda_param, mu_param=self.args.mu_param,
             tolerance=a.tol, time_step=dt, crack_width=a.crack_w, displacement_ratio=disp_ratio,
-            mesh_cells=a.mesh_cells, precrack_length=a.precrack_len, precrack_center=[0,0])
+            mesh_cells=a.mesh_cells, precrack_length=a.precrack_len, precrack_center=[0,0],
+            load_amp=load_params["amp"], load_freq=load_params["freq"], load_phase=load_params["phase"],
+            sinusoidal_loading=True)
 
     def setup_mechanics_fields(self, W, WW):
         """Create function objects for mechanics data."""
@@ -109,16 +125,13 @@ class GeomaterialDatasetGenerator:
             import meshio
             xdmf_path = os.path.join(out_dir, "solution.xdmf")
             h5_path = os.path.join(out_dir, "solution.h5")
-
             if not os.path.exists(xdmf_path):
                 print(f"Warning: {xdmf_path} not found, skipping conversion")
                 return
-
             with meshio.xdmf.TimeSeriesReader(xdmf_path) as reader:
                 points, cells = reader.read_points_cells()
                 for k in range(reader.num_steps):
                     t, point_data, cell_data = reader.read_data(k)
-
                     # Create mesh object for this timestep
                     mesh = meshio.Mesh(
                         points=points,
@@ -196,6 +209,23 @@ class GeomaterialDatasetGenerator:
         except Exception as e:
             print(f"Warning: Displacement plotting failed for sim_{sim_id:03d}: {e}")
 
+    def plot_loading_profile(self, out_dir, load_params, peak_scale):
+        """Plot the sinusoidal loading profile applied on the top surface."""
+        x_vals = np.linspace(-0.5, 0.5, 400)
+        normalized_profile = load_params["amp"] * np.sin(load_params["freq"] * x_vals + load_params["phase"])
+        displacement_profile = normalized_profile * peak_scale
+
+        plt.figure(figsize=(6, 4))
+        plt.plot(x_vals, displacement_profile, label=r"$u_y(x)$")
+        plt.xlabel("x-coordinate along top surface")
+        plt.ylabel("Applied displacement (m)")
+        plt.title("Top Surface Sinusoidal Loading")
+        plt.grid(True, alpha=0.3)
+        plt.legend()
+        plt.tight_layout()
+        plt.savefig(os.path.join(out_dir, "top_loading_profile.png"), dpi=150, bbox_inches='tight')
+        plt.close()
+
     def run_sim(self, sim_id):
         out = os.path.join(self.args.output_dir, f"sim_{sim_id:03d}")
         # Skip if directory exists and simulation is already completed
@@ -212,14 +242,22 @@ class GeomaterialDatasetGenerator:
         porosity = float(mask.mean())
 
         dr = random.uniform(self.args.min_dr, self.args.max_dr)
-        sargs = self.create_sim_args(dr)
 
+        load_params = { "amp": float(np.random.uniform(self.args.load_amp_min, self.args.load_amp_max)),
+                        "freq": float(np.random.uniform(self.args.load_freq_min, self.args.load_freq_max)),
+                        "phase": float(np.random.uniform(self.args.load_phase_min, self.args.load_phase_max)),}
+        sargs = self.create_sim_args(dr, load_params)
         mesh = generate_mesh(Rectangle(Point(-.5,-.5), Point(.5,.5)), self.args.mesh_cells)
         V, W, WW = FunctionSpace(mesh, "CG", 1), VectorFunctionSpace(mesh, "CG", 1), FunctionSpace(mesh, "DG", 0)
 
         precrack = [create_phase_subdomain2D(crop, -.5, .5, -.5, .5, self.args.crop_size, self.args.crop_size)]
         os.makedirs(out, exist_ok=True)
         sim = PhaseFieldFracture2D(V, W, WW, mesh, precrack, sargs, out)
+
+        total_time = sargs.time_step * self.args.num_steps
+        peak_scale = total_time * sargs.displacement_ratio
+        load_params["peak_scale"] = float(peak_scale)
+        self.plot_loading_profile(out, load_params, peak_scale)
 
         # Setup XDMF writer for all fields (phase, displacement, stress, strain)
         xdmf_file = XDMFFile(os.path.join(out, "solution.xdmf"))
@@ -252,26 +290,25 @@ class GeomaterialDatasetGenerator:
                 self.t += self.sargs.time_step
                 return self
         sim.conc_f = XDMFWriter(self, sim, xdmf_file, u_save, S, E, sargs)
-
         try:
             sim.solve(total_time=sargs.time_step * self.args.num_steps)
         except RuntimeError as e:
             print(f"[abort] sim_{sim_id:03d}: {e}")
             xdmf_file.close()
             return
-
         xdmf_file.close()
         # Convert XDMF to VTU files for ML preprocessing
         self.convert_xdmf_to_vtu(out)
         # Plot displacement for random subset of simulations
         total_sims = self.args.num_sims
-        if self.args.plot_samples > 0 and sim_id % max(1, total_sims // self.args.plot_samples) == 0:
+        sim_index = sim_id - self.args.start_sim_id
+        if self.args.plot_samples > 0 and sim_index >= 0 and sim_index % max(1, total_sims // self.args.plot_samples) == 0:
             self.plot_displacement_from_xdmf(out, sim_id)
-
         sim.extract_phase_field_val(sim.pnew)
         torch.save({"phase": torch.from_numpy(sim.phase_values.copy()), "displacement_ratio": dr,
                    "porosity": porosity, "crop_origin_rc": (int(i0), int(j0)),
-                   "crop_size": self.args.crop_size}, os.path.join(out, f"result_{sim_id:03d}.pth"))
+                   "crop_size": self.args.crop_size,
+                   "loading": load_params}, os.path.join(out, f"result_{sim_id:03d}.pth"))
 
     def run_with_timeout(self, sim_id):
         p = mp.Process(target=self.run_sim, args=(sim_id,))
@@ -294,30 +331,38 @@ class GeomaterialDatasetGenerator:
 def parse_args():
     p = argparse.ArgumentParser(description="Generate geomaterial phase field dataset")
     p.add_argument("--num-sims", type=int, default=500, help="Number of simulations to generate (default: 500, starting from --start-sim-id)")
-    p.add_argument("--start-sim-id", type=int, default=100, help="Starting simulation ID (default: 100 to avoid existing sim_000-sim_099)")
-    p.add_argument("--output-dir", type=str, default=os.path.join(CURRENT_DIR, "dataset_geomaterial_crops"))
+    p.add_argument("--start-sim-id", type=int, default=0, help="Starting simulation ID (default: 100 to avoid existing sim_000-sim_099)")
+    p.add_argument("--output-dir", type=str, default=os.path.join(CURRENT_DIR, "data_geomat_random_load"))
     p.add_argument("--phase-dict-path", type=str, 
                    default=os.path.join(CURRENT_DIR, "../data_geomat/data_sources/phase_dict_2D.pkl"))
     p.add_argument("--grid-size", type=int, default=800)
     p.add_argument("--crop-size", type=int, default=100)
     p.add_argument("--max-crop-attempts", type=int, default=20)
     p.add_argument("--mesh-cells", type=int, default=40)
-    p.add_argument("--gc", type=float, default=0.5, help="Fracture energy")
-    p.add_argument("--ell", type=float, default=0.01, help="Length scale")
-    p.add_argument("--lam", type=float, default=1e6, help="Lamé λ")
-    p.add_argument("--mu", type=float, default=1e6, help="Lamé μ")
+    p.add_argument("--gc", type=float, default=80.0, help="Fracture energy (J/m^2) inspired by digital sandstone")
+    p.add_argument("--ell", type=float, default=0.005, help="Regularization length scale (m)")
+    p.add_argument("--youngs-modulus", type=float, default=1.2e10, help="Young's modulus for sandstone [Pa]")
+    p.add_argument("--poisson-ratio", type=float, default=0.21, help="Poisson's ratio for sandstone")
+    p.add_argument("--lam", type=float, default=None, help="Optional override for Lamé λ (Pa)")
+    p.add_argument("--mu", type=float, default=None, help="Optional override for Lamé μ (Pa)")
     p.add_argument("--tol", type=float, default=1e-3)
     p.add_argument("--crack-w", type=float, default=1e-2)
     p.add_argument("--precrack-len", type=float, default=0.3)
-    p.add_argument("--min-dr", type=float, default=0.012, help="Min displacement ratio")
+    p.add_argument("--min-dr", type=float, default=0.01, help="Min displacement ratio")
     p.add_argument("--max-dr", type=float, default=0.02, help="Max displacement ratio")
     p.add_argument("--final-disp", type=float, default=0.02)
     p.add_argument("--num-steps", type=int, default=100)
-    p.add_argument("--max-dt", type=float, default=5e-2)
+    p.add_argument("--max-dt", type=float, default=2e-2)
     p.add_argument("--vtu-cap", type=int, default=100)
     p.add_argument("--max-hours", type=float, default=3.0)
     p.add_argument("--plot-samples", type=int, default=5, 
                    help="Number of simulations to plot displacement fields (0=none)")
+    p.add_argument("--load-amp-min", type=float, default=0.8, help="Minimum amplitude scaling for sinusoidal load")
+    p.add_argument("--load-amp-max", type=float, default=1.2, help="Maximum amplitude scaling for sinusoidal load")
+    p.add_argument("--load-freq-min", type=float, default=2*np.pi, help="Minimum spatial frequency (rad/m)")
+    p.add_argument("--load-freq-max", type=float, default=6*np.pi, help="Maximum spatial frequency (rad/m)")
+    p.add_argument("--load-phase-min", type=float, default=0.0, help="Minimum phase shift (rad)")
+    p.add_argument("--load-phase-max", type=float, default=2*np.pi, help="Maximum phase shift (rad)")
     return p.parse_args()
 
 

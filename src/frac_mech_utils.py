@@ -25,7 +25,16 @@ class PhaseFieldFracture2D:
         # Define displacement BCs (top and bottom boundaries)
         self.top = CompiledSubDomain("near(x[1], 0.5) && on_boundary")
         self.bot = CompiledSubDomain("near(x[1], -0.5) && on_boundary")
-        self.load = Expression("t", t=0.0, degree=1)
+        self.sine_loading = getattr(args, "sinusoidal_loading", False)
+        if self.sine_loading:
+            amp = float(getattr(args, "load_amp", 1.0))
+            freq = float(getattr(args, "load_freq", 0.0))
+            phase = float(getattr(args, "load_phase", 0.0))
+            self.load = Expression("A*sin(B*x[0] + C)*t", A=amp, B=freq, C=phase, t=0.0, degree=3)
+            self.load_params = {"amp": amp, "freq": freq, "phase": phase}
+        else:
+            self.load = Expression("t", t=0.0, degree=1)
+            self.load_params = {"amp": 1.0, "freq": 0.0, "phase": 0.0}
         self.bcbot = DirichletBC(self.W, Constant((0.0, 0.0)), self.bot)
         self.bctop = DirichletBC(self.W.sub(1), self.load, self.top)
         self.bc_u = [self.bcbot, self.bctop]
