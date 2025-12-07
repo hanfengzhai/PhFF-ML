@@ -1,36 +1,72 @@
 \section{Data-driven inverse modeling\label{sec:machine_learning}}
 
+High-fidelity phase-field simulations of fracture in digital rocks are computationally expensive, particularly when resolving fine-scale features and long time horizons. To enable efficient inverse inference, we develop two complementary machine learning approaches: (i) a diffusion model-based super-resolution framework that infers high-resolution phase fields from sparse measurements, and (ii) a time-series learning model that predicts phase-field evolution from boundary displacement history. Together, these methods enable rapid inference of fracture patterns while maintaining the accuracy of physics-based simulations.
+
 \subsection{Superresolution via diffusion models}
 
+Direct high-resolution phase-field simulations require fine spatial discretization, leading to prohibitive computational costs for inverse problems requiring many forward evaluations. We address this challenge by developing a conditional diffusion model that infers high-resolution phase-field solutions $\phi_{\text{HR}}$ from low-resolution simulations $\phi_{\text{LR}}$ and boundary conditions.
 
-% \begin{center}
-%     [\hl{figure for schematic of superresolution}]
-% \end{center}
+The super-resolution problem is formulated as learning the conditional distribution $p(\phi_{\text{HR}} | \phi_{\text{LR}}, \boldsymbol{u}_{\text{boundary}})$, where $\phi_{\text{LR}}$ represents a low-resolution phase field obtained from coarse-mesh simulations or sparse measurements, and $\boldsymbol{u}_{\text{boundary}}$ denotes the boundary displacement history. We employ a denoising diffusion probabilistic model (DDPM) \cite{ho2020denoising} with a conditional U-Net architecture that incorporates both the low-resolution input and optional auxiliary conditioning (e.g., porosity, boundary displacement).
 
 \begin{figure}
     \centering
     \includegraphics[width=0.95\linewidth]{img/schematic_diff_gen_superres.pdf}
-    \caption{Caption}
+    \caption{Schematic of the super-resolution diffusion model. The model takes a low-resolution phase field (obtained from sparse measurements or coarse simulations) and boundary conditions as input, and generates a high-resolution phase field through a reverse diffusion process.}
     \label{fig:superres_diffusion_gen}
 \end{figure}
-
 
 \begin{center}
     [\hl{figure for different measurement methods applied to the phase field: uniform grid, voronoi, latin hypercube}]
 \end{center}
 
+The diffusion process gradually adds Gaussian noise to the high-resolution phase field over $T$ timesteps, transforming the data distribution into a tractable noise distribution. During training, the model learns to reverse this process by predicting the noise at each timestep. The conditional U-Net architecture consists of an encoder-decoder structure with residual blocks that process both the noisy high-resolution field and the low-resolution conditioning input at multiple spatial scales. The network architecture includes:
+\begin{itemize}
+    \item \textbf{Encoder}: Multi-scale convolutional layers that extract features from the noisy input and low-resolution conditioning
+    \item \textbf{Time embedding}: Sinusoidal positional encodings that inform the network about the current diffusion timestep
+    \item \textbf{Conditional residual blocks}: Incorporate both spatial conditioning (low-res phase field) and auxiliary information (boundary conditions, porosity) at each resolution level
+    \item \textbf{Decoder}: Transposed convolutions that upsample the encoded features to generate the denoised high-resolution output
+\end{itemize}
+
+During inference, we start from pure Gaussian noise and iteratively denoise it over $T$ steps, guided by the low-resolution input and boundary conditions. At each step $t$, the model predicts the noise $\boldsymbol{\epsilon}_\theta(\phi_t, \phi_{\text{LR}}, t, \boldsymbol{u}_{\text{boundary}})$, which is then used to compute the denoised field $\phi_{t-1}$ via the reverse diffusion step. The final output $\phi_0$ represents the inferred high-resolution phase field.
+
+The training objective minimizes the mean squared error between predicted and actual noise:
+\[
+\mathcal{L}_{\text{superres}} = \mathbb{E}_{\phi_{\text{HR}}, \phi_{\text{LR}}, t, \boldsymbol{\epsilon}} \left[ \|\boldsymbol{\epsilon} - \boldsymbol{\epsilon}_\theta(\phi_t, \phi_{\text{LR}}, t, \boldsymbol{u}_{\text{boundary}})\|^2 \right],
+\]
+where $\phi_t = \sqrt{\bar{\alpha}_t} \phi_{\text{HR}} + \sqrt{1-\bar{\alpha}_t} \boldsymbol{\epsilon}$ is the noisy field at timestep $t$, and $\boldsymbol{\epsilon} \sim \mathcal{N}(0, \mathbf{I})$ is the ground-truth noise.
+
+This approach enables efficient generation of high-resolution fracture patterns from computationally inexpensive low-resolution simulations, significantly reducing the cost of inverse inference while preserving fine-scale features such as crack branching and pore interactions.
+
 \subsection{Time-dependent dynamics learning}
 
-% \begin{center}
-%     [\hl{figure for schematic of time-dependent dynamics}]
-% \end{center}
-
-
+While the super-resolution model addresses spatial resolution, predicting the temporal evolution of phase fields from boundary conditions remains computationally expensive when using full physics-based simulations. We develop a CNN-GRU architecture that learns to predict phase-field evolution $\phi(\boldsymbol{x}, t+\Delta t)$ from the current state $\phi(\boldsymbol{x}, t)$ and boundary displacement history $\boldsymbol{u}_{\text{boundary}}(t)$.
 
 \begin{figure}
     \centering
     \includegraphics[width=0.95\linewidth]{img/phase_pred_schematic.pdf}
-    \caption{Caption}
-    \label{fig:superres_diffusion_gen}
+    \caption{Architecture of the CNN-GRU model for time-dependent phase-field prediction. The model takes a sequence of phase fields and boundary displacement histories as input, processes them through convolutional encoders and a GRU for temporal modeling, and predicts the next phase-field state.}
+    \label{fig:phase_evolution_cnn_gru}
 \end{figure}
+
+The model architecture consists of four main components:
+
+\textbf{Boundary encoder}: The boundary displacement history $\boldsymbol{u}_{\text{boundary}}(t) \in \mathbb{R}^{4 \times 2}$ (representing displacements at four boundaries: top, bottom, left, right) is encoded into a spatial feature map using a fully connected network followed by spatial broadcasting. This creates a $64$-channel feature map that spatially conditions the phase-field prediction.
+
+\textbf{Spatial encoder}: A convolutional neural network with multiple downsampling stages extracts multi-scale spatial features from the concatenated input $[\phi(\boldsymbol{x}, t), \text{boundary\_features}]$. The encoder progressively reduces spatial resolution from $H \times W$ to $8 \times 8$ while increasing feature dimensionality, capturing both local crack patterns and global stress distributions.
+
+\textbf{Temporal processor}: A two-layer gated recurrent unit (GRU) processes the flattened spatial features as a temporal sequence. The GRU maintains a hidden state that encodes the history of phase-field evolution, enabling the model to capture temporal dependencies and memory effects in fracture propagation. The hidden state dimension is set to $512$ to balance expressiveness and computational efficiency.
+
+\textbf{Spatial decoder}: The GRU output is projected back to spatial dimensions and passed through a decoder network with transposed convolutions that upsample the features back to the original resolution $H \times W$, generating the predicted phase field $\phi(\boldsymbol{x}, t+\Delta t)$.
+
+The model operates autoregressively: given an initial phase field $\phi_0$ and a sequence of boundary displacements $\{\boldsymbol{u}_{\text{boundary}}(t_i)\}_{i=1}^T$, it predicts the evolution $\{\phi(\boldsymbol{x}, t_i)\}_{i=1}^T$ by iteratively applying the network, using each prediction as input for the next timestep.
+
+The training objective minimizes the $L^2$ error between predicted and ground-truth phase fields:
+\[
+\mathcal{L}_{\text{evolution}} = \frac{1}{T} \sum_{i=1}^T \|\phi_{\text{pred}}(\boldsymbol{x}, t_i) - \phi_{\text{true}}(\boldsymbol{x}, t_i)\|^2_{L^2(\Omega)},
+\]
+where the predictions are computed autoregressively from the initial condition and boundary history.
+
+To improve training stability and capture frequency-domain features, we optionally apply a fast Fourier transform (FFT) preprocessing step that decomposes the phase field into frequency components before encoding. This helps the model learn both local crack features and global stress wave patterns.
+
+The trained model enables rapid prediction of fracture evolution from boundary displacement measurements, making it suitable for real-time inverse inference and uncertainty quantification where many forward evaluations are required.
 

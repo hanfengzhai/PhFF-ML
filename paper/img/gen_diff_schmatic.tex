@@ -1,0 +1,47 @@
+\documentclass[tikz]{standalone}
+\usetikzlibrary{arrows.meta,positioning,shapes.misc,decorations.pathmorphing,backgrounds}
+
+\begin{document}
+\begin{tikzpicture}[
+  font=\sffamily,
+  node distance=1.5cm and 2.7cm,
+  process/.style={rectangle,rounded corners=4pt,draw=black,very thick,
+                  fill=blue!8,fill opacity=1,minimum width=3cm,minimum height=1cm,align=center},
+  data/.style={rectangle,rounded corners=4pt,draw=black,thick,
+               fill=orange!10,fill opacity=1,minimum width=3.1cm,minimum height=1cm,align=center},
+  result/.style={rectangle,rounded corners=4pt,draw=black,very thick,
+                 fill=green!12,fill opacity=1,minimum width=3.3cm,minimum height=1cm,align=center},
+  arrow/.style={-{Latex[length=3mm,width=2mm]},very thick}
+]
+
+% Layers: draw edges behind nodes
+\pgfdeclarelayer{bg}
+\pgfsetlayers{bg,main}
+
+\node[data] (dataset) {High-res phase-field\\ snapshots $\phi(t)$\\ \& boundary data $u_b(t)$};
+
+% ---- blue process boxes with symbols ----
+\node[process, right=of dataset] (forward) {Forward surrogate\\predictions $\tilde{\varphi}(t)$\\ (CNN/FNO)};
+\node[process, below=of forward] (prior) {Diffusion prior\\ noise $\varepsilon_\theta$\\(unconditional)};
+\node[process, right=of forward] (superres) {Super-resolution\\ diffusion training\\decoder $\mathcal{D}_\theta$ \\(conditional U-Net)};
+
+\node[result, right=of superres, xshift=0.5cm] (inference) {Inferred high-res\\ phase field $\hat{\phi}(t)$};
+
+\node[draw=none, align=center, below=of dataset, yshift=-0.1cm] (sparse) {Sparse measurements\\${\varphi}$ (100 points)};
+\node[draw=none, align=center, below=of superres, yshift=-0.1cm] (aux) {Auxiliary inputs:\\ porosity, boundary history};
+\node[draw=none, align=center, above=of superres, yshift=0.01cm] (guide) {Guidance during sampling\\{\em\color{gray} Inject physical information}};
+
+% All connectors behind nodes
+\begin{pgfonlayer}{bg}
+  \draw[arrow] (dataset) -- node[above]{training samples} (forward);
+  \draw[arrow] (dataset.south east) |- node[pos=0.95,left,yshift=-7pt]{noise learning} (prior);
+  \draw[arrow] (forward) -- node[above]{coarse predictions} (superres.west |- forward.east);
+  \draw[arrow] (prior) |- node[pos=0.2,left]{denoising schedule} (superres);
+  \draw[arrow] (superres) -- node[above]{reverse diffusion} (inference);
+  \draw[arrow,dashed] (sparse) |- (superres);
+  \draw[arrow,dashed] (aux) -- (superres);
+  \draw[dashed,gray,thick] (guide) -- (superres);
+\end{pgfonlayer}
+
+\end{tikzpicture}
+\end{document}

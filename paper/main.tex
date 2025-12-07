@@ -73,8 +73,6 @@
                                 % normalem makes italics be italics, not underlines
     \usepackage{mathrsfs}
     
-
-    
     % Colors for the hyperref package
     \definecolor{urlcolor}{rgb}{0,.145,.698}
     \definecolor{linkcolor}{rgb}{.71,0.21,0.01}
@@ -157,10 +155,6 @@
     \renewcommand{\LaTeX}{\textrm{\Oldlatex}}
     % Document parameters
     % Document title
-    
-    
-    
-    
 % Pygments definitions
 \makeatletter
 \def\PY@reset{\let\PY@it=\relax \let\PY@bf=\relax%
@@ -368,9 +362,21 @@
     
 \maketitle
 \begin{abstract}
-inverse modeling of geomfractures is difficult. we use phase field modeling.
-    
- \vspace{10pt}
+
+Inverse inference of fracture dynamics in porous geomaterials presents significant challenges due to the complex, multi-scale nature of fracture propagation and the computational expense of high-fidelity simulations.
+%
+This work presents a novel computational framework that couples phase-field fracture modeling with machine learning techniques to enable efficient inverse inference of fracture processes.
+%
+We propose a phase-field method for fracture coupled with the finite element method to simulate the fracture process of geomaterials, demonstrated through case studies on digital rocks.
+%
+To address the computational bottleneck, we introduce a time-series learning approach using CNN-GRU networks to predict phase-field evolution from boundary displacement history.
+%
+Furthermore, we develop a diffusion model-based super-resolution framework that infers high-resolution phase-field solutions from low-resolution simulations and boundary conditions.
+%
+The coupling of this super-resolution diffusion model with the phase-field method enables efficient inference of high-resolution fracture patterns, significantly reducing computational costs while maintaining accuracy.
+%
+Our approach demonstrates the potential of combining physics-based modeling with data-driven techniques for inverse problems in computational geomechanics.
+\vspace{10pt}
  
 {\noindent{\em \textbf{Keywords:}} Phase-field methods, finite element methods, digital rocks physics, diffusion model}
 \end{abstract}
@@ -396,6 +402,5 @@ All the code and data will be made publicly available on \url{https://github.com
 
 \bibliographystyle{siam}
 \bibliography{ref}
-    
-    
+
 \end{document}
