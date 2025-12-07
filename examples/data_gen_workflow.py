@@ -1,8 +1,7 @@
-import argparse, os, pickle, sys
+import argparse, os, pickle, sys, numpy as np
 from pathlib import Path
 import matplotlib.pyplot as plt
 from matplotlib import patches, colors, tri as mtri
-import numpy as np
 from tqdm import tqdm
 try: import meshio
 except ImportError as exc: raise SystemExit("meshio is required to run data_gen_workflow.py") from exc
@@ -41,8 +40,7 @@ class DataGenWorkflow:
         max_j = max(0, w - self.args.crop_size)
         boxes = []
         for _ in range(5000):
-            if len(boxes) >= self.args.num_boxes:
-                break
+            if len(boxes) >= self.args.num_boxes: break
             i0 = int(self.rng.integers(0, max_i + 1))
             j0 = int(self.rng.integers(0, max_j + 1))
             if np.any(mask[i0 : i0 + self.args.crop_size, j0 : j0 + self.args.crop_size]):
@@ -50,7 +48,7 @@ class DataGenWorkflow:
         return boxes
 
     def plot_full(self, mask, boxes):
-        fig, ax = plt.subplots(figsize=(6, 6))
+        fig, ax = plt.subplots(figsize=(5,5))
         ax.imshow(mask, cmap="seismic", origin="lower", vmin=-0.1, vmax=1.1)
         for i0, j0 in boxes:
             rect = patches.Rectangle((j0, i0), self.args.crop_size, self.args.crop_size, linewidth=1.8, edgecolor="white", linestyle="--", facecolor="none")
@@ -131,7 +129,7 @@ class DataGenWorkflow:
                 if col % 2 == 1:
                     ax = fig.add_subplot(grid[row, col])
                     ax.axis("off")
-                    ax.text(0.5, 0.5, "...", ha="center", va="center", fontsize=18, fontweight="bold")
+                    ax.text(0.5, 0.5, "...", ha="center", va="center", fontsize=30, fontweight="bold")
                     continue
                 ax = fig.add_subplot(grid[row, col])
                 ax.tricontourf(tri, frames[frame_idx], levels=levels, cmap="seismic", norm=norm)
@@ -140,10 +138,10 @@ class DataGenWorkflow:
                 ax.set_aspect("equal")
                 if frame_idx == 0:
                     label_token = "n" if row == len(sim_dirs) - 1 else str(row + 1)
-                    ax.text(-0.08, 0.5, f"subrock #{label_token}", rotation=90, va="center", ha="center", transform=ax.transAxes, fontsize=18, fontfamily="monospace")
+                    ax.text(-0.08, 0.5, f"subrock #{label_token}", rotation=90, va="center", ha="center", transform=ax.transAxes, fontsize=20, fontfamily="monospace")
                     first_col_axes.append(ax)
                 if row == 0:
-                    ax.set_title(titles[frame_idx], fontsize=18)
+                    ax.set_title(titles[frame_idx], fontsize=25)
                 frame_idx += 1
         if num_rows >= 3 and len(first_col_axes) >= 3:
             ax_mid = first_col_axes[1]
@@ -154,12 +152,55 @@ class DataGenWorkflow:
         fig.savefig(self.output_dir / "subrock_phase_evolution.png", dpi=250, bbox_inches="tight")
         plt.close(fig)
 
+    def compute_correlation(self, mask):
+        data = mask.astype(np.float32)
+        n = data.shape[1]
+        corr_sum = np.zeros(n, dtype=np.float64)
+        count = 0
+        idx = np.arange(n, dtype=np.float64)
+        denom_pairs = n - idx
+        for row in data:
+            centered = row - row.mean()
+            var = centered.var()
+            if var <= 1e-12:
+                continue
+            corr_full = np.correlate(centered, centered, mode="full")[n-1:]
+            corr_row = corr_full[:n] / (var * denom_pairs)
+            corr_sum += corr_row
+            count += 1
+        if count == 0: raise RuntimeError("Unable to compute correlation: all rows have zero variance.")
+        corr = corr_sum / count
+        corr /= corr[0]
+        return idx, corr
+
+    def plot_correlation(self, mask):
+        lags, corr = self.compute_correlation(mask)
+        max_lag = min(self.args.corr_max_lag, len(lags) - 1)
+        fig, ax = plt.subplots(figsize=(5,5))
+        ax.plot(lags[:max_lag], corr[:max_lag],
+            linestyle="", marker="o",
+            markersize=6, markerfacecolor="blue",
+            markeredgecolor="black", label="Correlation")
+        subrock_sep = min(self.args.crop_size, max_lag)
+        ax.axvline(subrock_sep, color="crimson", linestyle="--", linewidth=1.5)
+        ax.text(subrock_sep + 2, 0.5, "Subrock size", color="crimson", rotation=90, va="center", fontsize=15)
+        ax.set_xlim(0, max_lag)
+        ax.set_ylim(-0.1, 1.1)
+        ax.set_xlabel(r"Voxel separation ($\ell$)", fontsize=15)
+        ax.set_ylabel(r"$x$-direction correlation", fontsize=15)
+        ax.tick_params(axis="both", labelsize=15)
+        ax.legend(fontsize=15)
+        fig.tight_layout()
+        fig.savefig(self.output_dir / "correlation.png", dpi=250, bbox_inches="tight")
+        plt.close(fig)
+
     def run(self):
         mask = self.load_full_mask()
         boxes = self.sample_boxes(mask)
         if not boxes:
             raise RuntimeError("Failed to sample any subrock crops from the full mask.")
         self.plot_full(mask, boxes)
+        self.plot_correlation(mask)
         sims = self.list_sim_dirs()
         if len(sims) < self.args.num_subrocks:
             raise ValueError(f"Requested {self.args.num_subrocks} subrocks but only found {len(sims)}")
@@ -167,19 +208,18 @@ class DataGenWorkflow:
         self.plot_evolution(chosen)
         print(f"Saved figures to {self.output_dir}")
 
-
 def parse_args():
     parser = argparse.ArgumentParser(description="Visualize geomaterial data generation workflow.")
     parser.add_argument("--phase-dict", type=str, default=str(PROJECT_ROOT / "data_geomat" / "data_sources" / "phase_dict_2D.pkl"))
     parser.add_argument("--dataset-root", type=str, default=str(Path(__file__).resolve().parent / "dataset_geomaterial_crops"))
-    parser.add_argument("--output-dir", type=str, default=str(Path("examples") / "data_gen_figures"))
+    parser.add_argument("--output-dir", type=str, default=str("data_gen_figures"))
     parser.add_argument("--crop-size", type=int, default=100)
     parser.add_argument("--num-boxes", type=int, default=6)
     parser.add_argument("--num-subrocks", type=int, default=3)
     parser.add_argument("--seed", type=int, default=2025)
+    parser.add_argument("--corr-max-lag", type=int, default=200)
     return parser.parse_args()
 
 
 if __name__ == "__main__":
     DataGenWorkflow(parse_args()).run()
-
