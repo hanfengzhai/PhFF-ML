@@ -1,3 +1,43 @@
 \section*{Appendix}
 
+\subsection{NetCDF data format and extraction procedure}
 
+The digital rock scan data is stored in NetCDF (Network Common Data Form) format, a self-describing scientific data format commonly used for storing multi-dimensional arrays with associated metadata.
+%
+NetCDF files are platform-independent and support efficient storage and access of large scientific datasets, making them ideal for storing three-dimensional micro–CT scan data.
+
+The NetCDF file contains a three-dimensional phase field array with dimensions $[Z, Y, X]$ that distinguishes pore space (phase value 1) from solid matrix (phase value 0), where each voxel represents a discretized volume element of the scanned rock sample.
+%
+The data structure follows the convention where $Z$ represents the depth dimension (slice index), while $Y$ and $X$ represent the in-plane dimensions.
+
+Using the \texttt{xarray} library, we open the NetCDF dataset and access the phase field variable:
+\begin{verbatim}
+ds = xr.open_dataset('BHG1eff_tst_phase.nc')
+phase = ds['phase']  # 3D array with shape [Z, Y, X]
+\end{verbatim}
+
+A two-dimensional slice is extracted at a specified depth index $z_{\text{slice}}$:
+\[
+\phi_{\text{2D}}(i,j) = \phi_{\text{3D}}(z_{\text{slice}}, i, j),
+\]
+where $(i,j)$ are pixel indices in the $Y$ and $X$ directions, respectively.
+%
+This is accomplished using the \texttt{isel} method:
+\begin{verbatim}
+phase_slice = phase.isel(phase_zdim=z_slice)
+\end{verbatim}
+
+The pore phase positions are then identified as the set of pixel coordinates:
+\[
+\{(i,j): \phi_{\text{2D}}(i,j) = 1\}.
+\]
+
+This binary pore mask is converted into a FEniCS \texttt{SubDomain} object through the following steps:
+%
+(i) Create a boolean mask array of shape $(N_y, N_x)$ where $N_y$ and $N_x$ are the number of pixels in the $Y$ and $X$ directions;
+%
+(ii) Map physical coordinates $\boldsymbol{x}=(x,y)\in\Omega$ to pixel indices $(i,j)$ via coordinate transformation;
+%
+(iii) Use bilinear interpolation to determine whether a given physical coordinate falls within a pore region.
+%
+The resulting \texttt{SubDomain} enables the enforcement of phase-field Dirichlet boundary conditions ($\phi=1$) on the pore geometry during finite element assembly.
