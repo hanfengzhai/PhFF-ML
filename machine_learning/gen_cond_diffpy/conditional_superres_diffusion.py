@@ -25,11 +25,10 @@ class ConditionalResidualBlock(nn.Module):
         super().__init__()
         self.time_mlp = nn.Linear(time_emb_dim, out_channels)
         self.cond_channels = cond_channels
-        
+
         # Calculate total input channels (in_channels + cond_channels)
         # Note: cond_channels already includes sparse_map (1) + aux_cond (1 if used)
         total_in_channels = in_channels + cond_channels
-        
         if total_in_channels == 1:
             norm1 = nn.Identity()
         else:
@@ -44,7 +43,7 @@ class ConditionalResidualBlock(nn.Module):
         while out_channels % groups2 != 0 and groups2 > 1:
             groups2 -= 1
         norm2 = nn.GroupNorm(groups2, out_channels)
-        
+
         self.block1 = nn.Sequential(
             norm1,
             nn.SiLU(),
@@ -71,7 +70,6 @@ class ConditionalResidualBlock(nn.Module):
             x_concat = torch.cat([x, sparse_map, aux_cond], dim=1)
         else:
             x_concat = torch.cat([x, sparse_map], dim=1)
-        
         h = self.block1(x_concat)
         time_emb = self.time_mlp(time_emb)
         h = h + time_emb[:, :, None, None]
@@ -95,17 +93,15 @@ class ConditionalUNet(nn.Module):
             nn.Linear(time_emb_dim, time_emb_dim * 4),
             nn.SiLU(),
             nn.Linear(time_emb_dim * 4, time_emb_dim))
-        
         # Encoder: processes noisy dense + sparse measurements
         self.enc1 = ConditionalResidualBlock(1, base_channels, time_emb_dim, cond_channels=1+aux_cond_channels)
         self.enc2 = ConditionalResidualBlock(base_channels, base_channels * 2, time_emb_dim, cond_channels=1+aux_cond_channels)
         self.enc3 = ConditionalResidualBlock(base_channels * 2, base_channels * 4, time_emb_dim, cond_channels=1+aux_cond_channels)
         self.enc4 = ConditionalResidualBlock(base_channels * 4, base_channels * 8, time_emb_dim, cond_channels=1+aux_cond_channels)
         self.down = nn.MaxPool2d(2)
-
         # Bottleneck
         self.bottleneck = ConditionalResidualBlock(base_channels * 8, base_channels * 8, time_emb_dim, cond_channels=1+aux_cond_channels)
-        
+
         # Decoder
         self.up1 = nn.ConvTranspose2d(base_channels * 8, base_channels * 4, 2, stride=2)
         self.dec1 = ConditionalResidualBlock(base_channels * 4 + base_channels * 8, base_channels * 4, time_emb_dim, cond_channels=1+aux_cond_channels)
@@ -137,7 +133,7 @@ class ConditionalUNet(nn.Module):
             noise_pred: (B, 1, H, W) predicted noise
         """
         t_emb = self.time_embed(t)
-        
+
         # Handle auxiliary conditioning
         if aux_cond is not None and self.use_aux:
             if aux_cond.ndim == 2:  # (B,): global scalar (e.g., porosity)
@@ -146,7 +142,6 @@ class ConditionalUNet(nn.Module):
                 aux_cond = aux_cond.view(B, 1, 1, 1).expand(B, 1, x.shape[2], x.shape[3])
             elif aux_cond.ndim == 3:  # (B, H, W): spatially-varying
                 aux_cond = aux_cond.unsqueeze(1)
-        
         # Encoder
         e1 = self.enc1(x, sparse_map, t_emb, aux_cond)
         e2 = self.enc2(self.down(e1), F.avg_pool2d(sparse_map, 2), t_emb, 
@@ -155,11 +150,9 @@ class ConditionalUNet(nn.Module):
                        F.avg_pool2d(aux_cond, 4) if aux_cond is not None and self.use_aux else None)
         e4 = self.enc4(self.down(e3), F.avg_pool2d(sparse_map, 8), t_emb, 
                        F.avg_pool2d(aux_cond, 8) if aux_cond is not None and self.use_aux else None)
-        
         # Bottleneck
         b = self.bottleneck(self.down(e4), F.avg_pool2d(sparse_map, 16), t_emb, 
-                           F.avg_pool2d(aux_cond, 16) if aux_cond is not None and self.use_aux else None)
-        
+                            F.avg_pool2d(aux_cond, 16) if aux_cond is not None and self.use_aux else None)
         # Decoder
         d1 = self.dec1(torch.cat([self.up1(b), e4], dim=1), F.avg_pool2d(sparse_map, 8), t_emb, 
                        F.avg_pool2d(aux_cond, 8) if aux_cond is not None and self.use_aux else None)
@@ -168,7 +161,6 @@ class ConditionalUNet(nn.Module):
         d3 = self.dec3(torch.cat([self.up3(d2), e2], dim=1), F.avg_pool2d(sparse_map, 2), t_emb, 
                        F.avg_pool2d(aux_cond, 2) if aux_cond is not None and self.use_aux else None)
         d4 = self.dec4(torch.cat([self.up4(d3), e1], dim=1), sparse_map, t_emb, aux_cond)
-        
         return self.out(d4)
 
 
@@ -180,7 +172,6 @@ class ConditionalSuperResDiffusion(nn.Module):
         self.image_size = image_size
         self.num_timesteps = num_timesteps
         self.net = ConditionalUNet(image_size, base_channels, use_aux_conditioning=use_aux_conditioning)
-
         # Noise schedule
         if beta_schedule == 'linear':
             self.betas = torch.linspace(0.0001, 0.02, num_timesteps)
@@ -189,7 +180,6 @@ class ConditionalSuperResDiffusion(nn.Module):
             self.betas = torch.tensor([min(1 - (np.cos((i + 1) / num_timesteps + s) / (1 + s) * np.pi / 2) ** 2,
                                            (i + 1) * (0.02 / num_timesteps))
                                        for i in range(num_timesteps)], dtype=torch.float32)
-
         self.alphas = 1 - self.betas
         self.alphas_cumprod = torch.cumprod(self.alphas, dim=0)
         self.sqrt_one_minus_alphas_cumprod = torch.sqrt(1.0 - self.alphas_cumprod)
@@ -247,15 +237,12 @@ class ConditionalSuperResDiffusion(nn.Module):
                 aux_cond = aux_cond[:, :, None, None].expand(B, 1, H, W)
             elif aux_cond.shape[2:] != (H, W):  # (B, 1, H', W') with different spatial size
                 aux_cond = F.interpolate(aux_cond, size=(H, W), mode='bilinear', align_corners=False)
-        
         # Start from pure noise
         x = torch.randn(B, 1, H, W, device=device)
-        
         # Reverse diffusion: sample from T down to 0
         for t in range(self.num_timesteps - 1, -1, -1):
             t_tensor = torch.full((B,), t, device=device, dtype=torch.long)
             x = self.p_sample(x, sparse_map, t_tensor, aux_cond)
-        
         return x
 
     def compute_loss(self, x_start, sparse_map, aux_cond=None):
@@ -266,4 +253,3 @@ class ConditionalSuperResDiffusion(nn.Module):
         x_noisy = self.q_sample(x_start, t, noise)
         noise_pred = self.net(x_noisy, sparse_map, t, aux_cond)
         return torch.nn.functional.mse_loss(noise_pred, noise)
-

@@ -10,17 +10,23 @@ except ImportError:
 FIX_H, FIX_W = 128, 128
 
 global plotting_params
-plotting_params = {"font.family": "serif", "font.serif": ["Libertinus Serif"],
-                   "mathtext.fontset": "cm",
-                   "xtick.labelsize": 15, "ytick.labelsize": 15,
-                   "axes.labelsize": 15, "legend.fontsize": 12}
-mpl.rcParams.update(plotting_params)
-plt.rcParams.update(plotting_params)
-plt.style.use(plotting_params)
+plotting_params = {
+    "font.family": "serif",
+    "font.serif": ["Libertinus Serif"],
+    "mathtext.fontset": "cm",
+    "xtick.labelsize": 15,
+    "ytick.labelsize": 15,
+    "axes.labelsize": 15,
+    "legend.fontsize": 12}
+
+def ensure_plot_style():
+    mpl.rcParams.update(plotting_params)
+    plt.rcParams.update(plotting_params)
+
+ensure_plot_style()
 
 def natural_key(s):
     return [int(t) if t.isdigit() else t.lower() for t in re.split(r"(\d+)", s)]
-
 
 def read_vtu_to_grid(vtu_path):
     if meshio is None:
@@ -68,6 +74,7 @@ def pick_one_sim(root, name=None):
 
 
 def save_loss_curve(losses, out_path="loss_curve.png"):
+    ensure_plot_style()
     plt.figure(figsize=(5,4))
     plt.plot(range(1,len(losses)+1), losses, color='darkblue', lw=1.5)
     plt.yscale("log"); #plt.xticks(range(1,len(losses)+1))

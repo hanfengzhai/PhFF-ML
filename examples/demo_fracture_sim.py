@@ -71,16 +71,12 @@ class FractureDemo:
         img_ax.imshow(mask, cmap="seismic", origin="lower", vmin=0, vmax=1)
         img_ax.axis("off")
         arrow_y_start = 1.0
-        arrow_y_end = 1.1
+        arrow_y_end = 1.07
         arrow_positions = np.linspace(0.1, 0.9, 7)
         for x in arrow_positions:
-            img_ax.annotate(
-                "", xy=(x, arrow_y_end),
-                xytext=(x, arrow_y_start),
-                arrowprops=dict(arrowstyle="->", color="black", lw=1.5, shrinkA=0, shrinkB=0),
-                xycoords=img_ax.transAxes,
-                textcoords=img_ax.transAxes,
-                clip_on=False)
+            img_ax.annotate("", xy=(x, arrow_y_end), xytext=(x, arrow_y_start),
+                            arrowprops=dict(arrowstyle="->", color="black", lw=1.5, shrinkA=0, shrinkB=0),
+                            xycoords=img_ax.transAxes, textcoords=img_ax.transAxes, clip_on=False)
         triangle_width = 0.065
         triangle_height = 0.06
         triangle_centers = np.linspace(0.09, 0.91, 7)
