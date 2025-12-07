@@ -1,0 +1,167 @@
+\section{Phase‐field methods for fracture in digital rocks\label{sec:phase_field}}
+
+
+
+
+\subsection{Phase-field conversion}
+
+We start with a phase field obtained from digital rock scan and convert into a phase field $\phi$.
+
+
+% \begin{center}
+%     [\hl{figure for phase field generation from digital rocks}]
+% \end{center}
+\begin{figure}
+    \centering
+    (a)\includegraphics[width=0.45\linewidth]{img/digital_rock_grayscale.png}
+    (b)\includegraphics[width=0.43\linewidth]{img/correlation.png}
+    \caption{Data acquired from \cite{Prodanovic2025DPMP}.}
+    \label{fig:grayscale_rock}
+\end{figure}
+
+% \begin{center}
+%     [\hl{figure for converting the }]
+% \end{center}
+
+\subsection{Theoretical formulation}
+
+The digital rocks are binarized in the ... we use the digital rock from \cite{Prodanovic2025DPMP}.
+
+
+
+We model a cropped micro–CT slice of a porous geomaterial as a two-dimensional domain $\Omega=[-1/2,1/2]^2$ discretized by linear triangles. We follow the formulation using \cite{Hirshikesh2019}. We used their implementation in the FEniCS project \cite{alns2015fenics}.
+%
+The binary pore mask $m:\Omega\!\to\!\{0,1\}$ is mapped to the mesh and used to impose a Dirichlet pre–damage set.
+%
+One of the key innovation here is that we did not explicitly define the premage preack slit, but instead we assume the pore phase is the damage field.
+\begin{equation*}
+    \Gamma_{\text{pore}}:=\{\boldsymbol{x}\in\Omega:\,m(\boldsymbol{x})=0\},\qquad
+\phi(\boldsymbol{x},t)=1\ \ \text{on}\ \ \Gamma_{\text{pore}},
+\end{equation*}
+so pre–existing pores are fully cracked from $t=0$ and remain traction–free throughout the simulation. No–flux (natural) conditions are applied for $\phi$ on the rest of $\partial\Omega$.
+
+The formulation of kinematics, constitutive law, and crack driving energy, ...
+Let $\boldsymbol{u}\in H^1(\Omega;\mathbb{R}^2)$ denote the displacement. The small–strain tensor and the (undegraded) Cauchy stress are
+\[
+\boldsymbol{\varepsilon}(\boldsymbol{u})=\tfrac12\!\left(\nabla\boldsymbol{u}+(\nabla\boldsymbol{u})^{\mathsf T}\right),\qquad
+\boldsymbol{\sigma}(\boldsymbol{u})=2\mu\,\boldsymbol{\varepsilon}(\boldsymbol{u})+\lambda\,\mathrm{tr}\!\big(\boldsymbol{\varepsilon}(\boldsymbol{u})\big)\mathbf{I},
+\]
+with Lamé parameters $(\lambda,\mu)$ chosen constant in the solid phase. Following a hybrid (tension–driven) split, the elastic energy density driving fracture is
+\[
+\psi^{+}(\boldsymbol{u})=\tfrac12(\lambda+\mu)\big\langle\mathrm{tr}\,\boldsymbol{\varepsilon}(\boldsymbol{u})\big\rangle_+^{2}
++\mu\,\big\|\mathrm{dev}\,\boldsymbol{\varepsilon}(\boldsymbol{u})\big\|_F^{2},
+\quad 
+\langle a\rangle_+=\tfrac12(a+|a|),
+\]
+so compressive volumetric states do not promote damage. Material degradation is introduced through the standard quadratic law
+\[
+g(\phi)=(1-\phi)^2,\qquad \phi\in[0,1],
+\]
+which multiplies the tensile contribution to stiffness.
+
+We formulate Energy functional and irreversibility, 
+The regularized Griffith functional reads
+\[
+\mathcal{E}(\boldsymbol{u},\phi)=
+\underbrace{\int_\Omega\Big(g(\phi)\,\psi^{+}(\boldsymbol{u})+\psi^{-}(\boldsymbol{u})\Big)\,\mathrm{d}x}_{\text{degraded linear elasticity}}
+\;+\;
+\underbrace{\int_\Omega G_c\!\left(\frac{\phi^2}{2\ell}+\frac{\ell}{2}\,|\nabla\phi|^2\right)\mathrm{d}x}_{\text{crack surface density}},
+\]
+with fracture toughness $G_c$ and length scale $\ell$. Damage irreversibility is enforced via the history variable
+\[
+\mathcal{H}(\boldsymbol{x},t)=\max_{\tau\in[0,t]}\psi^{+}\big(\boldsymbol{u}(\boldsymbol{x},\tau)\big),
+\]
+which is updated at each staggered iteration and stored in a discontinuous space to improve numerical robustness.
+
+Here, Boundary conditions and loading
+We adopt displacement control in the vertical direction while leaving the horizontal motion of the top edge free:
+\[
+\boldsymbol{u}=\boldsymbol{0}\ \ \text{on}\ \ \Gamma_{\mathrm{bot}}=\{y=-\tfrac12\},\qquad
+u_y=\bar u(t)\ \ \text{on}\ \ \Gamma_{\mathrm{top}}=\{y=\tfrac12\},\quad
+u_x\ \text{free on }\Gamma_{\mathrm{top}},
+\]
+with traction–free conditions elsewhere. The load $\bar u(t)$ is ramped linearly in a pseudo–time $t\in[0,t_{\mathrm{final}}]$. The macroscopic reaction force is computed by integrating the vertical traction on $\Gamma_{\mathrm{top}}$:
+\[
+F(t)=\int_{\Gamma_{\mathrm{top}}}\big(\boldsymbol{\sigma}(\boldsymbol{u})\,\boldsymbol{n}\big)\cdot\boldsymbol{e}_y\,\mathrm{d}s.
+\]
+
+\subsection{Weak forms and staggered solution}
+At a given pseudo–time step, we solve the following linear subproblems for $(\boldsymbol{u}^{n},\phi^{n})$ using the previous iterate $\phi^{n-1}$ and the updated history field $\mathcal{H}^{n}$.
+
+... for the {Displacement subproblem.} Find $\boldsymbol{u}^n\in H^1(\Omega;\mathbb{R}^2)$ such that for all $\boldsymbol{v}\in H^1(\Omega;\mathbb{R}^2)$
+\[
+\int_{\Omega} g(\phi^{n-1})\,\boldsymbol{\varepsilon}(\boldsymbol{v}):\mathbb{C}:\boldsymbol{\varepsilon}(\boldsymbol{u}^{n})\,\mathrm{d}x=0,
+\]
+subject to the displacement boundary conditions above. (In 3D runs we optionally add a residual stiffness $g_\eta(\phi)=(1-\phi)^2+\eta$, $\eta\ll1$, for conditioning.)
+
+... for the {Phase–field subproblem.} Find $\phi^n\in H^1(\Omega)$ with $\phi^n\!=\!1$ on $\Gamma_{\text{pore}}$ such that for all $q\in H^1(\Omega)$
+\[
+\int_{\Omega}\Big(G_c\,\ell\,\nabla \phi^{n}\!\cdot\!\nabla q+\big(\tfrac{G_c}{\ell}+2\,\mathcal{H}^{n}\big)\phi^{n}q-2\,\mathcal{H}^{n}q\Big)\mathrm{d}x=0.
+\]
+After solving the displacement problem, we set $\mathcal{H}^{n}(\boldsymbol{x})=\max\!\big(\mathcal{H}^{n-1}(\boldsymbol{x}),\psi^{+}(\boldsymbol{u}^{n})(\boldsymbol{x})\big)$ and then solve for $\phi^{n}$. The loop is iterated until the $L^2$ norms of the updates in $(\boldsymbol{u},\phi)$ fall below a prescribed tolerance; if convergence slows, the pseudo–time step is reduced adaptively.
+
+how the {Connection $\boldsymbol{u}\!\to\!\boldsymbol{\varepsilon}\!\to\!\boldsymbol{\sigma}\!\to\!\phi$ works: ...
+The implemented pipeline reflects the following causality: (i) given $\phi^{n-1}$, the degraded stiffness $g(\phi^{n-1})\,\mathbb{C}$ yields $\boldsymbol{u}^n$; (ii) we compute $\boldsymbol{\varepsilon}(\boldsymbol{u}^n)$ and $\boldsymbol{\sigma}(\boldsymbol{u}^n)$ from the linear law; (iii) the crack–driving energy $\psi^{+}(\boldsymbol{u}^n)$ updates $\mathcal{H}^n$; (iv) $\mathcal{H}^n$ enters the linear phase–field equation to produce $\phi^n$. Thus, stresses induced by the external loading modulate the history field, which in turn advances the crack through $\phi$.
+
+In the digital–rock specifics and outputs, 
+Pores are represented strictly by $\phi\!=\!1$ Dirichlet conditions on a mesh \texttt{SubDomain} extracted from the cropped mask, so they carry no load even before fracture initiates in the surrounding solid. For data generation, we save at selected time steps: the phase field $\phi$, the displacement $\boldsymbol{u}$, and projected stress/strain components on a discontinuous space (DG0) to facilitate robust I/O and downstream learning tasks. Force–displacement curves are recorded from the boundary traction on $\Gamma_{\mathrm{top}}$.
+
+The parameters ...Unless otherwise stated, the simulations use Griffith $G_c=0.5$, ... $\ell=10^{-2}$,  Lame constant $\lambda=10^{6}$, shear modulus $\mu=10^{6}$, 
+in consistent non-dimensional units on $\Omega$. The displacement ramp is parameterized by a draw $u_r\in[\text{min\_dr},\text{max\_dr}]$ per simulation; the pseudo–time step is
+\[
+\Delta t=\min\!\left(\frac{\bar u_{\mathrm{final}}}{N_{\mathrm{steps}}\,u_r},\,\Delta t_{\max}\right),
+\]
+with adaptive reductions triggered by staggered residuals. These settings match the dataset protocol and ensure reproducible fracture paths in heterogeneous (pore–cut) geometries.
+
+
+\subsection{Mode-I fracture of digital rocks}
+
+In this section, we demonstrate the case of mode-I fracture using actual digital rock scan.
+
+we also show here the convergence ...
+
+
+
+% \begin{center}
+%     [\hl{figure for fracture simulation results from phase field}]
+% \end{center}
+
+\begin{figure}
+    \centering
+    (a)\includegraphics[width=0.35\linewidth]{img/initial_phase_seismic.png}\vspace{20pt}
+    (b)
+    \caption{Caption}
+    \label{fig:loading_schematic}
+\end{figure}
+
+
+% \begin{center}
+%     [\hl{figure for convergence results on fracture simulation}]
+% \end{center}
+\begin{figure}
+    \centering
+    \includegraphics[width=.9\linewidth]{img/fracture_profile.png}
+    \caption{Caption}
+    \label{fig:phase_fracture_compare}
+\end{figure}
+\begin{figure}
+    \centering
+    \includegraphics[width=0.5\linewidth]{img/fracture_profile_compare.png}
+    \caption{Caption}
+    \label{fig:phase_fracture}
+\end{figure}
+
+\subsection{Data generation for surrogate modeling}
+
+% \begin{center}
+%     [\hl{figure for explaining the data generation process with different loading}]
+% \end{center}
+
+\begin{figure}
+    \centering
+    (a)\includegraphics[width=0.41\linewidth]{img/full_rock_with_crops.png}\vspace{10pt}
+    (b)\includegraphics[width=0.45\linewidth]{img/subrock_phase_evolution.png}
+    \caption{Schematic for cropping the subrocks and fracture simulation. (a) andumly selected subrocks makred in white dashed lines on the full rock. (b) }
+    \label{fig:full_rock_crop}
+\end{figure}
+
