@@ -14,3 +14,18 @@ data_geomat/data_sources/phase_dict_3D_*.pkl
 __pycache__/
 *.npz
 *.npy
+
+# LaTeX auxiliary files
+*.fls
+*.fdb_latexmk
+*.aux
+*.synctex.gz
+*.bbl
+*.blg
+*.toc
+*.out
+*.lof
+*.lot
+*.nav
+*.snm
+*.vrb
