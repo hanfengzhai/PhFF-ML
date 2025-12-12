@@ -23,12 +23,12 @@ def get_global_displacement_range(npy_dir):
 def visualize_displacement(npy_path, output_path=None):
     """Load and visualize displacement field from NPY file."""
     if not os.path.exists(npy_path):
-        print(f"❌ Error: File not found: {npy_path}")
+        print(f"---> Error: File not found: {npy_path}")
         return
     # Load displacement data (2, H, W)
     disp = np.load(npy_path)
     if disp.ndim != 3 or disp.shape[0] != 2:
-        print(f"❌ Error: Expected shape (2, H, W), got {disp.shape}")
+        print(f"---> Error: Expected shape (2, H, W), got {disp.shape}")
         return
     ux, uy = disp[0], disp[1]
 
@@ -44,14 +44,16 @@ def visualize_displacement(npy_path, output_path=None):
     fig, axes = plt.subplots(1, 2, figsize=(11, 5))
     # u_x with global colorbar [min_ux, max_ux]
     im0 = axes[0].imshow(ux, cmap='seismic', aspect='auto', origin='lower', vmin=min_ux, vmax=max_ux)
-    axes[0].set_title(r'$u_x$', fontsize=20)
+    axes[0].set_title(r'$u_x$', fontsize=15)
     axes[0].axis('off')
     cbar0 = plt.colorbar(im0, ax=axes[0], fraction=0.03, pad=0.01)
+    cbar0.ax.tick_params(labelsize=15)
     # u_y with global colorbar [min_uy, max_uy]
     im1 = axes[1].imshow(uy, cmap='seismic', aspect='auto', origin='lower', vmin=min_uy, vmax=max_uy)
-    axes[1].set_title(r'$u_y$', fontsize=20)
+    axes[1].set_title(r'$u_y$', fontsize=15)
     axes[1].axis('off')
     cbar1 = plt.colorbar(im1, ax=axes[1], fraction=0.03, pad=0.01)
+    cbar1.ax.tick_params(labelsize=15)
     # Overall title
     filename = os.path.basename(npy_path)
     sim_name = os.path.basename(os.path.dirname(npy_path))
@@ -61,7 +63,7 @@ def visualize_displacement(npy_path, output_path=None):
     if output_path is None:
         output_path = npy_path.replace('.npy', '_viz.png')
     plt.savefig(output_path, dpi=150, bbox_inches='tight')
-    print(f"✓ Saved visualization: {output_path}")
+    print(f"---> Saved: {output_path}")
     plt.close()
 
 

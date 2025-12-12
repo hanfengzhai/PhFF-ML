@@ -123,7 +123,7 @@ class InverseInferenceWorkflow:
         seq = np.stack(out, axis=0)
         np.save(self.superres_dir / "superres_sequence.npy", seq)
         np.save(self.superres_dir / "porosity.npy", np.array(porosity, dtype=np.float32))
-        plt.figure(figsize=(5, 5)); plt.imshow(seq[0], cmap="seismic", vmin=0, vmax=1); plt.axis("off"); plt.title("Super-res reconstruction t=0"); plt.tight_layout(); plt.savefig(self.superres_dir / "preview_t0.png", dpi=200, bbox_inches="tight"); plt.close()
+        plt.figure(figsize=(5, 5)); plt.imshow(seq[0], cmap="seismic", vmin=0, vmax=1); plt.axis("off"); plt.title("Super-res reconstruction t=0", fontsize=15); plt.tight_layout(); plt.savefig(self.superres_dir / "preview_t0.png", dpi=200, bbox_inches="tight"); plt.close()
         return seq
 
     def load_phase_model(self) -> PhaseFieldGRUModel:
@@ -171,17 +171,17 @@ class InverseInferenceWorkflow:
             axes = np.array(axes).reshape(-1)
             idx = 0
             if gt is not None:
-                im = axes[idx].imshow(gt[step], cmap="seismic", vmin=0, vmax=1); axes[idx].set_title(f"Ground truth t={step}"); axes[idx].axis("off"); plt.colorbar(im, ax=axes[idx], fraction=0.046, pad=0.04); idx += 1
-            im = axes[idx].imshow(pred[step], cmap="seismic", vmin=0, vmax=1); axes[idx].set_title(f"Prediction t={step}"); axes[idx].axis("off"); plt.colorbar(im, ax=axes[idx], fraction=0.046, pad=0.04); idx += 1
+                im = axes[idx].imshow(gt[step], cmap="seismic", vmin=0, vmax=1); axes[idx].set_title(f"Ground truth t={step}", fontsize=15); axes[idx].axis("off"); cbar = plt.colorbar(im, ax=axes[idx], fraction=0.046, pad=0.04); cbar.ax.tick_params(labelsize=15); idx += 1
+            im = axes[idx].imshow(pred[step], cmap="seismic", vmin=0, vmax=1); axes[idx].set_title(f"Prediction t={step}", fontsize=15); axes[idx].axis("off"); cbar = plt.colorbar(im, ax=axes[idx], fraction=0.046, pad=0.04); cbar.ax.tick_params(labelsize=15); idx += 1
             if gt is not None:
                 err = np.abs(gt[step] - pred[step])
-                im = axes[idx].imshow(err, cmap="seismic", vmin=0, vmax=1); axes[idx].set_title(f"|Error| t={step}"); axes[idx].axis("off"); plt.colorbar(im, ax=axes[idx], fraction=0.046, pad=0.04)
+                im = axes[idx].imshow(err, cmap="seismic", vmin=0, vmax=1); axes[idx].set_title(f"|Error| t={step}", fontsize=15); axes[idx].axis("off"); cbar = plt.colorbar(im, ax=axes[idx], fraction=0.046, pad=0.04); cbar.ax.tick_params(labelsize=15)
             plt.tight_layout()
             plt.savefig(self.eval_dir / f"comparison_t{step:04d}.png", dpi=200, bbox_inches="tight")
             plt.close()
         if gt is not None:
             rmse, mae, r2 = self.metrics(pred, gt)
-            plt.figure(figsize=(5.5, 5.5)); plt.scatter(gt.flatten(), pred.flatten(), s=5, alpha=0.4, c="darkblue"); plt.plot([0, 1], [0, 1], "r--", lw=2); plt.xlabel("Ground truth"); plt.ylabel("Prediction"); plt.title(f"Parity plot (R²={r2:.4f})"); plt.grid(True, alpha=0.3); plt.tight_layout(); plt.savefig(self.eval_dir / "parity_plot.png", dpi=200, bbox_inches="tight"); plt.close()
+            plt.figure(figsize=(5.5, 5.5)); plt.scatter(gt.flatten(), pred.flatten(), s=5, alpha=0.4, c="darkblue"); plt.plot([0, 1], [0, 1], "r--", lw=2); plt.xlabel("Ground truth", fontsize=15); plt.ylabel("Prediction", fontsize=15); plt.title(f"Parity plot (R²={r2:.4f})", fontsize=15); plt.tick_params(labelsize=15); plt.grid(True, alpha=0.3); plt.tight_layout(); plt.savefig(self.eval_dir / "parity_plot.png", dpi=200, bbox_inches="tight"); plt.close()
             with open(self.eval_dir / "metrics.txt", "w", encoding="utf-8") as f:
                 f.write("Phase-field evolution metrics\n")
                 f.write(f"Timesteps: {pred.shape[0]}\n")
@@ -202,10 +202,10 @@ class InverseInferenceWorkflow:
             axes = np.array(axes).reshape(-1)
             idx = 0
             if gt is not None:
-                axes[idx].imshow(gt[t], cmap="seismic", vmin=0, vmax=1); axes[idx].set_title(f"GT t={t}"); axes[idx].axis("off"); idx += 1
-            axes[idx].imshow(pred[t], cmap="seismic", vmin=0, vmax=1); axes[idx].set_title(f"Pred t={t}"); axes[idx].axis("off"); idx += 1
+                axes[idx].imshow(gt[t], cmap="seismic", vmin=0, vmax=1); axes[idx].set_title(f"GT t={t}", fontsize=15); axes[idx].axis("off"); idx += 1
+            axes[idx].imshow(pred[t], cmap="seismic", vmin=0, vmax=1); axes[idx].set_title(f"Pred t={t}", fontsize=15); axes[idx].axis("off"); idx += 1
             if gt is not None:
-                axes[idx].imshow(np.abs(gt[t] - pred[t]), cmap="seismic", vmin=0, vmax=1); axes[idx].set_title("|Error|"); axes[idx].axis("off")
+                axes[idx].imshow(np.abs(gt[t] - pred[t]), cmap="seismic", vmin=0, vmax=1); axes[idx].set_title("|Error|", fontsize=15); axes[idx].axis("off")
             plt.tight_layout()
             frame_path = frame_dir / f"frame_{t:04d}.png"
             plt.savefig(frame_path, dpi=180, bbox_inches="tight")

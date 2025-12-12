@@ -94,21 +94,23 @@ class FullSimulationGenerator:
             ax_fem = axes[0]
             im_fem = ax_fem.imshow(target_seq[t, 0], cmap='seismic', vmin=0, vmax=1)
             ax_fem.axis('off')
-            ax_fem.set_title('Phase-field FEM', fontsize=16, pad=20,
+            ax_fem.set_title('Phase-field FEM', fontsize=15, pad=20,
                              bbox=dict(boxstyle='round,pad=0.5', facecolor='white', 
                                      edgecolor='gray', linewidth=2))
-            plt.colorbar(im_fem, ax=ax_fem, shrink=0.8, pad=0.05)
+            cbar_fem = plt.colorbar(im_fem, ax=ax_fem, shrink=0.8, pad=0.05)
+            cbar_fem.ax.tick_params(labelsize=15)
             # CNN prediction
             ax_cnn = axes[1]
             im_cnn = ax_cnn.imshow(pred_seq[t, 0], cmap='seismic', vmin=0, vmax=1)
             ax_cnn.axis('off')
-            ax_cnn.set_title('CNN-GRU', fontsize=16, pad=20,
+            ax_cnn.set_title('CNN-GRU', fontsize=15, pad=20,
                              bbox=dict(boxstyle='round,pad=0.5', facecolor='white', 
                                      edgecolor='gray', linewidth=2))
-            plt.colorbar(im_cnn, ax=ax_cnn, shrink=0.8, pad=0.05)
+            cbar_cnn = plt.colorbar(im_cnn, ax=ax_cnn, shrink=0.8, pad=0.05)
+            cbar_cnn.ax.tick_params(labelsize=15)
             # Add timestep and R² info
             fig.suptitle(fr'$t={t}$ | {sim_name} | $R^2={r2_phase:.4f}$', 
-                         fontsize=18, y=0.96)
+                         fontsize=15, y=0.96)
             plt.tight_layout()
             # Save frame with zero-padded index for proper sorting
             output_path = os.path.join(output_dir, f'frame_{t:05d}.png')
@@ -138,7 +140,7 @@ class FullSimulationGenerator:
         boundary_labels = ['Top', 'Bottom', 'Left', 'Right']
         for t in tqdm(range(len(boundary_seq)), desc='Generating boundary frames'):
             fig, axes = plt.subplots(2, 2, figsize=(7.5, 7.5), sharey=True, sharex=True)
-            fig.suptitle(f'Boundary Displacements at $t={t}$: {sim_name}', fontsize=16, y=0.995)
+            fig.suptitle(f'Boundary Displacements at $t={t}$: {sim_name}', fontsize=15, y=0.995)
             # Plot each boundary (top, bottom, left, right)
             for i, (boundary_name, ax) in enumerate(zip(boundary_labels, axes.flat)):
                 boundary_data = boundary_seq[t, i]  # (u_x, u_y)
@@ -158,6 +160,7 @@ class FullSimulationGenerator:
                     ax.set_ylabel('Displacement', fontsize=15)
                 if i == 3: ax.set_xlabel('Position along boundary', fontsize=15)
                 ax.set_title(f'{boundary_name} Boundary', fontsize=15, pad=10)
+                ax.tick_params(labelsize=15)
                 ax.grid(True, alpha=0.3, linestyle='--')
                 ax.set_axisbelow(True)
                 ax.legend(loc='best', fontsize=15)
@@ -195,6 +198,8 @@ class FullSimulationGenerator:
             ax1.set_title(r'$u_x$ Evolution', fontsize=15, pad=10)
             ax1.set_box_aspect((1.5, 1, 1))
             cbar_x = fig.colorbar(surf_x, ax=ax1, shrink=0.6, aspect=25, label=r'$u_x$', pad=0.1, format='%.1e')
+            cbar_x.ax.tick_params(labelsize=15)
+            cbar_x.set_label(r'$u_x$', fontsize=15)
             # Subplot 2: u_y
             ax2 = fig.add_subplot(1, 2, 2, projection='3d')
             surf_y = ax2.plot_surface(T_mesh, X, U_y_mesh, cmap='seismic', alpha=0.75, linewidth=0.5, antialiased=True)
@@ -204,8 +209,10 @@ class FullSimulationGenerator:
             ax2.set_title(r'$u_y$ Evolution', fontsize=15, pad=10)
             ax2.set_box_aspect((1.5, 1, 1))
             cbar_y = fig.colorbar(surf_y, ax=ax2, shrink=0.6, aspect=25, label=r'$u_y$', pad=0.1, format='%.1e')
+            cbar_y.ax.tick_params(labelsize=15)
+            cbar_y.set_label(r'$u_y$', fontsize=15)
             # Overall title
-            fig.suptitle(f'{boundary_name} Boundary Displacement Evolution: {sim_name}', fontsize=16, y=0.99)
+            fig.suptitle(f'{boundary_name} Boundary Displacement Evolution: {sim_name}', fontsize=15, y=0.99)
             plt.tight_layout()
             output_path = os.path.join(output_dir, f'{sim_name}_boundary_{boundary_name.lower()}_3d.png')
             plt.savefig(output_path, dpi=200, bbox_inches='tight')

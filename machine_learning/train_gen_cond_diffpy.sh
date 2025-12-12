@@ -11,7 +11,8 @@
 #SBATCH --mem=32G
 
 set -e  # Exit on error
-rm -rf gen_cond_diffpy/results_*
+# Clean up old results directories (both numbered and unnumbered)
+rm -rf gen_cond_diffpy/[0-9]_results_* gen_cond_diffpy/results_* 2>/dev/null || true
 
 echo "=========================================="
 echo "Generative Conditional Diffusion Training"
@@ -69,7 +70,7 @@ SEQ_LEN="${SEQ_LEN:-10}"
 DEVICE="${DEVICE:-cuda}"
 
 # Forward model parameters
-FORWARD_OUTPUT_DIR="${FORWARD_OUTPUT_DIR:-results_forward}"
+FORWARD_OUTPUT_DIR="${FORWARD_OUTPUT_DIR:-1_results_forward}"
 FORWARD_CHANNELS="${FORWARD_CHANNELS:-32}"
 FORWARD_MODES="${FORWARD_MODES:-16}"
 FORWARD_BATCH_SIZE="${FORWARD_BATCH_SIZE:-8}"
@@ -77,7 +78,7 @@ FORWARD_EPOCHS="${FORWARD_EPOCHS:-100}"
 FORWARD_LR="${FORWARD_LR:-1e-3}"
 
 # Diffusion prior parameters (old approach)
-DIFFUSION_OUTPUT_DIR="${DIFFUSION_OUTPUT_DIR:-results_diffusion_prior}"
+DIFFUSION_OUTPUT_DIR="${DIFFUSION_OUTPUT_DIR:-2_results_diffusion_prior}"
 DIFFUSION_CHANNELS="${DIFFUSION_CHANNELS:-64}"
 DIFFUSION_TIMESTEPS="${DIFFUSION_TIMESTEPS:-1000}"
 DIFFUSION_BETA_SCHEDULE="${DIFFUSION_BETA_SCHEDULE:-linear}"
@@ -86,7 +87,7 @@ DIFFUSION_EPOCHS="${DIFFUSION_EPOCHS:-100}"
 DIFFUSION_LR="${DIFFUSION_LR:-1e-4}"
 
 # Super-resolution diffusion parameters (new approach)
-SUPERRES_OUTPUT_DIR="${SUPERRES_OUTPUT_DIR:-results_superres}"
+SUPERRES_OUTPUT_DIR="${SUPERRES_OUTPUT_DIR:-3_results_superres}"
 SUPERRES_CHANNELS="${SUPERRES_CHANNELS:-64}"
 SUPERRES_TIMESTEPS="${SUPERRES_TIMESTEPS:-1000}"
 SUPERRES_BETA_SCHEDULE="${SUPERRES_BETA_SCHEDULE:-linear}"
@@ -100,7 +101,7 @@ RUN_SUPERRES="${RUN_SUPERRES:-true}"
 SKIP_SUPERRES="${SKIP_SUPERRES:-$SKIP_ALL}"
 
 # Inference parameters (super-resolution)
-INFERENCE_OUTPUT_DIR="${INFERENCE_OUTPUT_DIR:-results_inference}"
+INFERENCE_OUTPUT_DIR="${INFERENCE_OUTPUT_DIR:-4_results_inference}"
 INFERENCE_TEST_SIM="${INFERENCE_TEST_SIM:-sim_001}"
 INFERENCE_TEST_TIMESTEP="${INFERENCE_TEST_TIMESTEP:-0}"
 INFERENCE_NUM_SPARSE="${INFERENCE_NUM_SPARSE:-100}"

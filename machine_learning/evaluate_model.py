@@ -106,7 +106,7 @@ class ModelEvaluator:
             plt.colorbar(im_cnn, ax=ax_cnn, shrink=0.9, pad=0.03)
             # Add timestep info
             fig.suptitle(fr'Phase Field Evolution at $t={t}$: {sim_name}; $R^2={r2_phase:.4f}$', 
-                         fontsize=17.5, y=0.996)
+                         fontsize=15, y=0.996)
             plt.tight_layout()
             # Save with timestep suffix
             output_path = os.path.join(output_dir, f'{sim_name}_step{t}.png')
@@ -125,7 +125,7 @@ class ModelEvaluator:
                 continue
             fig, axes = plt.subplots(2, 2, figsize=(7, 7), sharey=True, sharex=True)
             fig.suptitle(f'Boundary Displacements at $t={t}$: {sim_name}', 
-                        fontsize=16, y=0.995)
+                        fontsize=15, y=0.995)
             # Plot each boundary (top, bottom, left, right)
             for i, (boundary_name, ax) in enumerate(zip(boundary_labels, axes.flat)):
                 boundary_data = boundary_seq[t, i]  # (u_x, u_y)
@@ -146,6 +146,7 @@ class ModelEvaluator:
                 if i == 3:
                     ax.set_xlabel('Position along boundary', fontsize=15)
                 ax.set_title(f'{boundary_name} Boundary', fontsize=15, pad=10)
+                ax.tick_params(labelsize=15)
                 ax.grid(True, alpha=0.3, linestyle='--')
                 ax.set_axisbelow(True)
                 ax.legend(loc='best', fontsize=15)
