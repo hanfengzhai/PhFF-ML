@@ -444,7 +444,8 @@ class PhaseFieldTrainer:
                                     edgecolor='black', linewidth=2, alpha=0.9))
                 if j == 0: ax_gt.set_ylabel(f'Sample {i+1}', fontsize=15)
                 if i == 0: ax_gt.set_title(fr'$t={t}$', fontsize=15, pad=25)
-                plt.colorbar(im_gt, ax=ax_gt, fraction=0.046)
+                cbar_gt = plt.colorbar(im_gt, ax=ax_gt, fraction=0.046)
+                cbar_gt.ax.tick_params(labelsize=15)
                 ax_pred = axes[i*2+1, j] if num_samples > 1 else axes[1, j]
                 im_pred = ax_pred.imshow(pred_seq[i, t, 0], cmap='seismic', vmin=0, vmax=1)
                 ax_pred.axis('off')
@@ -454,8 +455,9 @@ class PhaseFieldTrainer:
                 # Large clear text overlay
                 ax_pred.text(0.5, 1.25, 'CNN-GRU', transform=ax_pred.transAxes, ha='center', va='top',
                             bbox=dict(boxstyle='round,pad=0.25', facecolor='white',
-                                     edgecolor='black', linewidth=2, alpha=0.9))
-                plt.colorbar(im_pred, ax=ax_pred, fraction=0.046)
+                                     edgecolor='black', linewidth=2, alpha=0.9), fontsize=15)
+                cbar_pred = plt.colorbar(im_pred, ax=ax_pred, fraction=0.046)
+                cbar_pred.ax.tick_params(labelsize=15)
         plt.suptitle(r'Phase Field Evolution: $\phi(t)$ Comparison', fontsize=15, y=0.99)
         plt.subplots_adjust(top=0.98, hspace=0.3)
         plt.tight_layout()#rect=[0, 0, 1, 0.99])
@@ -474,11 +476,14 @@ class PhaseFieldTrainer:
         plt.hexbin(target_flat, pred_flat, gridsize=50, cmap='seismic', 
                    mincnt=1, norm=LogNorm())
         plt.plot([0, 1], [0, 1], 'k--', linewidth=2, label='Baseline')
-        plt.xlabel(r"Ground Truth $\phi$")
-        plt.ylabel(r'Predicted $\phi$')
+        plt.xlabel(r"Ground Truth $\phi$", fontsize=15)
+        plt.ylabel(r'Predicted $\phi$', fontsize=15)
         plt.title(fr'Phase Field Parity Plot ($R^2={r2:.3f}$)', fontsize=15)
-        plt.colorbar(label='Count', shrink=0.5)
+        cbar = plt.colorbar(label='Count', shrink=0.5)
+        cbar.set_label('Count', fontsize=15)
+        cbar.ax.tick_params(labelsize=15)
         plt.legend(fontsize=15)
+        plt.tick_params(labelsize=15)
         plt.grid(True, alpha=0.3)
         plt.xlim(0, 1)
         plt.ylim(0, 1)

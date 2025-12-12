@@ -160,14 +160,7 @@ sigma_xx = next_stress[0, 0].numpy()  # (H, W)
 
 **"No simulations found"**: Run preprocessing first: `./train_pipeline.sh --preprocess-only`
 
-See `../TROUBLESHOOTING.md` for complete guide.
-
 ## References
 
 - Dataset generation: `../examples/generate_geomat_dataset.py`
 - Model architecture: `../src/machine_learning_lite.py`
-- Troubleshooting: `../TROUBLESHOOTING.md`
-
----
-
-**Status**: Production Ready | **Last Updated**: 2025-10-27

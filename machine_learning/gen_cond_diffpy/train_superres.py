@@ -145,15 +145,19 @@ def train(args):
                 generated_sample = model.sample(dummy_sparse, device=device, aux_cond=dummy_porosity)
                 
                 fig, axes = plt.subplots(1, 3, figsize=(12, 4))
-                axes[0].imshow(dummy_sparse[0, 0].cpu().numpy(), cmap='seismic', vmin=0, vmax=1)
-                axes[0].set_title('Low-Res Input (Mean Field)', fontsize=12)
+                im0 = axes[0].imshow(dummy_sparse[0, 0].cpu().numpy(), cmap='seismic', vmin=0, vmax=1)
+                axes[0].set_title('Low-Res Input (Mean Field)', fontsize=15)
                 axes[0].axis('off')
+                cbar0 = plt.colorbar(im0, ax=axes[0], fraction=0.046, pad=0.04)
+                cbar0.ax.tick_params(labelsize=15)
                 
-                axes[1].imshow(generated_sample[0, 0].cpu().numpy(), cmap='seismic', vmin=0, vmax=1)
-                axes[1].set_title('Generated Output', fontsize=12)
+                im1 = axes[1].imshow(generated_sample[0, 0].cpu().numpy(), cmap='seismic', vmin=0, vmax=1)
+                axes[1].set_title('Generated Output', fontsize=15)
                 axes[1].axis('off')
+                cbar1 = plt.colorbar(im1, ax=axes[1], fraction=0.046, pad=0.04)
+                cbar1.ax.tick_params(labelsize=15)
                 
-                axes[2].axis('off')  # Keep layout consistent
+                axes[2].axis('off')
                 plt.tight_layout()
                 plt.savefig(os.path.join(args.output_dir, f'samples_epoch_{epoch+1}.png'), dpi=150, bbox_inches='tight')
                 plt.close()

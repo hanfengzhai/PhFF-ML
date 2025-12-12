@@ -28,7 +28,7 @@ def train(args):
                 train_losses = np.load(loss_file)
                 plt.figure(figsize=(7,5))
                 plt.plot(train_losses, color='darkblue', lw=1.5)
-                plt.yscale("log"); plt.xlabel("Epoch"); plt.ylabel(r"Loss $\mathcal{L}$")
+                plt.yscale("log"); plt.xlabel("Epoch", fontsize=15); plt.ylabel(r"Loss $\mathcal{L}$", fontsize=15); plt.tick_params(labelsize=15)
                 plt.tight_layout(); plt.savefig(os.path.join(args.output_dir, 'loss_curve.png'), dpi=250,); plt.close()
                 print(f"✓ Regenerated loss curve")
             return
