@@ -1,0 +1,84 @@
+% TikZ pic definitions for neural network diagrams
+\usetikzlibrary{shapes.geometric, calc, positioning}
+
+% Define 3D-looking Box pic
+\tikzset{
+  pics/Box/.style={
+    code={
+      \tikzset{Box/.cd,#1}
+      \pgfmathsetlengthmacro{\boxwidth}{\BoxWidth*1pt}
+      \pgfmathsetlengthmacro{\boxheight}{\BoxHeight*1pt}
+      \pgfmathsetlengthmacro{\boxdepth}{\BoxDepth*1pt}
+      \node[rectangle, draw=black, thick, fill=\BoxFill, 
+            minimum width=\boxwidth,
+            minimum height=\boxheight,
+            align=center, inner sep=4pt,
+            name=\BoxName] {
+        \BoxCaption
+      };
+      \coordinate (\BoxName-east) at ([xshift=\boxwidth*0.5]\BoxName.east);
+      \coordinate (\BoxName-west) at ([xshift=-\boxwidth*0.5]\BoxName.west);
+      \coordinate (\BoxName-north) at ([yshift=\boxheight*0.5]\BoxName.north);
+      \coordinate (\BoxName-south) at ([yshift=-\boxheight*0.5]\BoxName.south);
+    }
+  },
+  Box/.cd,
+  name/.store in=\BoxName,
+  caption/.store in=\BoxCaption,
+  fill/.store in=\BoxFill,
+  width/.store in=\BoxWidth,
+  height/.store in=\BoxHeight,
+  depth/.store in=\BoxDepth,
+  name=box,
+  caption={},
+  fill=white,
+  width=16,
+  height=16,
+  depth=14,
+}
+
+% Define RightBandedBox pic (for layers with activations)
+\tikzset{
+  pics/RightBandedBox/.style={
+    code={
+      \tikzset{RightBandedBox/.cd,#1}
+      \pgfmathsetlengthmacro{\boxwidth}{\RightBandedBoxWidth*1pt}
+      \pgfmathsetlengthmacro{\boxheight}{\RightBandedBoxHeight*1pt}
+      \pgfmathsetlengthmacro{\boxdepth}{\RightBandedBoxDepth*1pt}
+      \node[rectangle, draw=black, thick, fill=\RightBandedBoxFill, 
+            minimum width=\boxwidth,
+            minimum height=\boxheight,
+            align=center, inner sep=4pt,
+            name=\RightBandedBoxName,
+            path picture={
+              \fill[\RightBandedBoxBandFill] 
+                ([xshift=-0.15cm]path picture bounding box.north east) 
+                rectangle ([xshift=-0.15cm]path picture bounding box.south east);
+            }] {
+        \RightBandedBoxCaption
+      };
+      \coordinate (\RightBandedBoxName-east) at ([xshift=\boxwidth*0.5]\RightBandedBoxName.east);
+      \coordinate (\RightBandedBoxName-west) at ([xshift=-\boxwidth*0.5]\RightBandedBoxName.west);
+      \coordinate (\RightBandedBoxName-north) at ([yshift=\boxheight*0.5]\RightBandedBoxName.north);
+      \coordinate (\RightBandedBoxName-south) at ([yshift=-\boxheight*0.5]\RightBandedBoxName.south);
+    }
+  },
+  RightBandedBox/.cd,
+  name/.store in=\RightBandedBoxName,
+  caption/.store in=\RightBandedBoxCaption,
+  fill/.store in=\RightBandedBoxFill,
+  bandfill/.store in=\RightBandedBoxBandFill,
+  width/.store in=\RightBandedBoxWidth,
+  height/.store in=\RightBandedBoxHeight,
+  depth/.store in=\RightBandedBoxDepth,
+  name=box,
+  caption={},
+  fill=white,
+  bandfill=white,
+  width=16,
+  height=16,
+  depth=14,
+}
+
+% Define arrow symbol
+\newcommand{\midarrow}{\tikz \draw[-{Latex[length=2mm,width=1.5mm]}] (0,0) -- (0.3,0);}
