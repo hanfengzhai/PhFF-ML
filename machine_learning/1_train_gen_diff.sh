@@ -12,7 +12,7 @@
 
 set -e  # Exit on error
 # Clean up old results directories (both numbered and unnumbered)
-rm -rf gen_cond_diffpy/[0-9]_results_* gen_cond_diffpy/results_* 2>/dev/null || true
+rm -rf 1_gen_cond_diff/[0-9]_results_* 1_gen_cond_diff/results_* 2>/dev/null || true
 
 echo "=========================================="
 echo "Generative Conditional Diffusion Training"
@@ -122,14 +122,14 @@ fi
 echo "✓ Data directories found"
 echo ""
 
-# Change to gen_cond_diffpy directory for Python scripts
-GEN_COND_DIFFPY_DIR="$ML_DIR/gen_cond_diffpy"
-if [ ! -d "$GEN_COND_DIFFPY_DIR" ]; then
-    echo "ERROR: gen_cond_diffpy directory not found: $GEN_COND_DIFFPY_DIR"
+# Change to 1_gen_cond_diff directory for Python scripts
+GEN_COND_DIFF_DIR="$ML_DIR/1_gen_cond_diff"
+if [ ! -d "$GEN_COND_DIFF_DIR" ]; then
+    echo "ERROR: 1_gen_cond_diff directory not found: $GEN_COND_DIFF_DIR"
     exit 1
 fi
-cd "$GEN_COND_DIFFPY_DIR"
-echo "Changed to: $GEN_COND_DIFFPY_DIR"
+cd "$GEN_COND_DIFF_DIR"
+echo "Changed to: $GEN_COND_DIFF_DIR"
 echo ""
 
 # Step 1: Train Forward Surrogate

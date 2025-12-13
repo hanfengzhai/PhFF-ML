@@ -8,9 +8,24 @@ import matplotlib.pyplot as plt
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 sys.path.append('../')
 sys.path.append('../../')
-from gen_cond_diffpy.data_utils import PhaseFieldBoundaryDataset, mean_field_upsample_sparse_measurements
-from gen_cond_diffpy.conditional_superres_diffusion import ConditionalSuperResDiffusion
-from gen_cond_diffpy.infer_posterior import generate_sparse_measurements
+# Import from current directory (1_gen_cond_diff) - can't use standard import due to numeric prefix
+import importlib.util
+_current_dir = os.path.dirname(__file__)
+_data_utils_spec = importlib.util.spec_from_file_location("data_utils", os.path.join(_current_dir, "data_utils.py"))
+data_utils = importlib.util.module_from_spec(_data_utils_spec)
+_data_utils_spec.loader.exec_module(data_utils)
+PhaseFieldBoundaryDataset = data_utils.PhaseFieldBoundaryDataset
+mean_field_upsample_sparse_measurements = data_utils.mean_field_upsample_sparse_measurements
+
+_conditional_superres_spec = importlib.util.spec_from_file_location("conditional_superres_diffusion", os.path.join(_current_dir, "conditional_superres_diffusion.py"))
+conditional_superres_diffusion = importlib.util.module_from_spec(_conditional_superres_spec)
+_conditional_superres_spec.loader.exec_module(conditional_superres_diffusion)
+ConditionalSuperResDiffusion = conditional_superres_diffusion.ConditionalSuperResDiffusion
+
+_infer_posterior_spec = importlib.util.spec_from_file_location("infer_posterior", os.path.join(_current_dir, "infer_posterior.py"))
+infer_posterior = importlib.util.module_from_spec(_infer_posterior_spec)
+_infer_posterior_spec.loader.exec_module(infer_posterior)
+generate_sparse_measurements = infer_posterior.generate_sparse_measurements
 from src.data_processing import plotting_params
 plt.rcParams.update(plotting_params)
 
