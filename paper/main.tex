@@ -23,7 +23,6 @@
     \usepackage{caption}
     % \DeclareCaptionFormat{nocaption}{}
     % \captionsetup{format=nocaption,aboveskip=0pt,belowskip=0pt}
-
     \usepackage{float}
     \floatplacement{figure}{H} % forces figures to be placed at the correct location
     \usepackage{xcolor} % Allow colors to be defined
@@ -349,9 +348,13 @@
       citecolor=citecolor,}
     % Slightly bigger margins than the latex defaults
     \geometry{verbose,tmargin=1in,bmargin=1in,lmargin=1in,rmargin=1in}
-    \title{Inverse inference of fracture dynamics of porous materials}%\thanks{For the published version, please visit \url{doi.org/}}
-    \vspace{15pt}
-    \author{\Large {\sf Hanfeng Zhai} \thanks{E-mail: \href{mailto:hzhai@stanford.edu}{\tt hzhai@stanford.edu}}
+    \title{Inverse inference of fracture dynamics of porous materials}
+    %\thanks{For the published version, please visit \url{doi.org/}}
+
+    \vspace{50pt}
+
+    \author{\Large {\sf Hanfeng Zhai}
+    \thanks{E-mail: \href{mailto:hzhai@stanford.edu}{\tt hzhai@stanford.edu}}
 \\\\\emph{{Department of Mechanical Engineering}},\\
 {\it Stanford University, Stanford, CA}
 \\}
@@ -362,7 +365,6 @@
     
 \maketitle
 \begin{abstract}
-
 Inverse inference of fracture dynamics in porous geomaterials presents significant challenges due to the complex, multi-scale nature of fracture propagation and the computational expense of high-fidelity simulations.
 %
 This work presents a novel computational framework that couples phase-field fracture modeling with machine learning techniques to enable efficient inverse inference of fracture processes.
@@ -376,7 +378,8 @@ Furthermore, we develop a diffusion model-based super-resolution framework that 
 The coupling of this super-resolution diffusion model with the phase-field method enables efficient inference of high-resolution fracture patterns, significantly reducing computational costs while maintaining accuracy.
 %
 Our approach demonstrates the potential of combining physics-based modeling with data-driven techniques for inverse problems in computational geomechanics.
-\vspace{10pt}
+
+\vspace{25pt}
  
 {\noindent{\em \textbf{Keywords:}} Phase-field methods, finite element methods, digital rocks physics, diffusion model}
 \end{abstract}
@@ -384,24 +387,20 @@ Our approach demonstrates the potential of combining physics-based modeling with
 
 \clearpage
 
-\include{0_highlights}
-\include{1_introduction}
-\include{2_phasefield}
-\include{3_machinelearning}
-\include{4_results}
-\include{5_conclusions}
-\include{appendix}
+\include{sections/0_highlights}
+\include{sections/1_introduction}
+\include{sections/2_phasefield}
+\include{sections/3_machinelearning}
+\include{sections/4_results}
+\include{sections/5_conclusions}
+\include{sections/appendix}
 
 \section*{Data Availability}
 
 All the code and data will be made publicly available on \url{https://github.com/hanfengzhai/PhFF-GeoMat} upon acceptance of the manuscript.
-% 
-
-\cite{zhai2022predicting, Zhai2025}
-
 
 
 \bibliographystyle{siam}
-\bibliography{ref}
+\bibliography{sections/ref}
 
 \end{document}
