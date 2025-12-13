@@ -5,7 +5,14 @@ from tqdm import tqdm
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 sys.path.extend(['../', '../../'])
-from gen_cond_diffpy.data_utils import mean_field_upsample_sparse_measurements
+# Import from 1_gen_cond_diff - can't use standard import due to numeric prefix
+import importlib.util
+_ml_dir = os.path.dirname(os.path.dirname(__file__))
+_data_utils_path = os.path.join(_ml_dir, "1_gen_cond_diff", "data_utils.py")
+_data_utils_spec = importlib.util.spec_from_file_location("data_utils", _data_utils_path)
+data_utils = importlib.util.module_from_spec(_data_utils_spec)
+_data_utils_spec.loader.exec_module(data_utils)
+mean_field_upsample_sparse_measurements = data_utils.mean_field_upsample_sparse_measurements
 from src.data_processing import plotting_params
 plt.rcParams.update(plotting_params)
 

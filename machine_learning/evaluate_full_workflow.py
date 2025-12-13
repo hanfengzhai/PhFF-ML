@@ -8,10 +8,29 @@ import matplotlib.pyplot as plt
 from sklearn.metrics import r2_score, mean_squared_error, mean_absolute_error
 
 sys.path.insert(0, os.path.dirname(__file__))
-from gen_cond_diffpy.data_utils import PhaseFieldBoundaryDataset, mean_field_upsample_sparse_measurements
-from gen_cond_diffpy.conditional_superres_diffusion import ConditionalSuperResDiffusion
-from gen_cond_diffpy.infer_posterior import generate_sparse_measurements
-from train_phase_field_evolution import PhaseFieldGRUModel, PhaseFieldDataset
+# Import from 1_gen_cond_diff - can't use standard import due to numeric prefix
+import importlib.util
+_ml_dir = os.path.dirname(__file__)
+_data_utils_path = os.path.join(_ml_dir, "1_gen_cond_diff", "data_utils.py")
+_data_utils_spec = importlib.util.spec_from_file_location("data_utils", _data_utils_path)
+data_utils = importlib.util.module_from_spec(_data_utils_spec)
+_data_utils_spec.loader.exec_module(data_utils)
+PhaseFieldBoundaryDataset = data_utils.PhaseFieldBoundaryDataset
+mean_field_upsample_sparse_measurements = data_utils.mean_field_upsample_sparse_measurements
+
+_conditional_superres_path = os.path.join(_ml_dir, "1_gen_cond_diff", "conditional_superres_diffusion.py")
+_conditional_superres_spec = importlib.util.spec_from_file_location("conditional_superres_diffusion", _conditional_superres_path)
+conditional_superres_diffusion = importlib.util.module_from_spec(_conditional_superres_spec)
+_conditional_superres_spec.loader.exec_module(conditional_superres_diffusion)
+ConditionalSuperResDiffusion = conditional_superres_diffusion.ConditionalSuperResDiffusion
+
+_infer_posterior_path = os.path.join(_ml_dir, "1_gen_cond_diff", "infer_posterior.py")
+_infer_posterior_spec = importlib.util.spec_from_file_location("infer_posterior", _infer_posterior_path)
+infer_posterior = importlib.util.module_from_spec(_infer_posterior_spec)
+_infer_posterior_spec.loader.exec_module(infer_posterior)
+generate_sparse_measurements = infer_posterior.generate_sparse_measurements
+
+from 2_phase_time_evo.train_phase_field_evolution import PhaseFieldGRUModel, PhaseFieldDataset
 from src.data_processing import plotting_params
 plt.rcParams.update(plotting_params)
 

@@ -22,7 +22,7 @@ from src.data_processing import plotting_params
 plt.rcParams.update(plotting_params)
 # Import model classes from training script
 sys.path.insert(0, os.path.dirname(__file__))
-from train_phase_field_evolution import PhaseFieldGRUModel, FFTPreprocessor, BoundaryEncoder
+from 2_phase_time_evo.train_phase_field_evolution import PhaseFieldGRUModel, FFTPreprocessor, BoundaryEncoder
 
 class FullSimulationGenerator:
     """Generate predictions for all timesteps and create video."""

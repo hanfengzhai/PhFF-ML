@@ -123,7 +123,7 @@ This performs posterior sampling to infer phase field from observed boundary dis
 ## Code Structure
 
 ```
-gen_cond_diffpy/
+1_gen_cond_diff/
 ├── __init__.py
 ├── README.md
 ├── data_utils.py              # Dataset classes

@@ -12,9 +12,22 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path: sys.path.insert(0, str(PROJECT_ROOT))
 
 from src.data_processing import plotting_params  # noqa: E402
-from machine_learning.gen_cond_diffpy.conditional_superres_diffusion import ConditionalSuperResDiffusion  # noqa: E402,E501
-from machine_learning.gen_cond_diffpy.data_utils import mean_field_upsample_sparse_measurements  # noqa: E402,E501
-from machine_learning.train_phase_field_evolution import PhaseFieldGRUModel  # noqa: E402
+# Import from 1_gen_cond_diff - can't use standard import due to numeric prefix
+import importlib.util
+_ml_dir = PROJECT_ROOT / "machine_learning"
+_conditional_superres_path = _ml_dir / "1_gen_cond_diff" / "conditional_superres_diffusion.py"
+_conditional_superres_spec = importlib.util.spec_from_file_location("conditional_superres_diffusion", str(_conditional_superres_path))
+conditional_superres_diffusion = importlib.util.module_from_spec(_conditional_superres_spec)
+_conditional_superres_spec.loader.exec_module(conditional_superres_diffusion)
+ConditionalSuperResDiffusion = conditional_superres_diffusion.ConditionalSuperResDiffusion
+
+_data_utils_path = _ml_dir / "1_gen_cond_diff" / "data_utils.py"
+_data_utils_spec = importlib.util.spec_from_file_location("data_utils", str(_data_utils_path))
+data_utils = importlib.util.module_from_spec(_data_utils_spec)
+_data_utils_spec.loader.exec_module(data_utils)
+mean_field_upsample_sparse_measurements = data_utils.mean_field_upsample_sparse_measurements
+
+from machine_learning.2_phase_time_evo.train_phase_field_evolution import PhaseFieldGRUModel  # noqa: E402
 plt.rcParams.update(plotting_params)
 
 class InverseInferenceWorkflow:
