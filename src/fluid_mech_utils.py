@@ -2,6 +2,8 @@ from dolfin import *
 import numpy as np
 import argparse, sys, os
 import matplotlib.pyplot as plt
+from data_processing import plotting_params
+plt.rcParams.update(plotting_params)
 
 class DarcyFlow2D:
     def __init__(self, mesh, markers, output_dir, mu=1.0, permeability=None):
