@@ -6,5 +6,5 @@ python3 plot_mean_field.py \
     --timestep 10 \
     --num-measurements 100 \
     --sparse-method grid \
-    --output figures/gaussian_phase_field.png
+    --output figures/mean_field_phase_field.png
 
