@@ -17,7 +17,7 @@ plotting_params = {
     "xtick.labelsize": 15,
     "ytick.labelsize": 15,
     "axes.labelsize": 15,
-    "legend.fontsize": 12}
+    "legend.fontsize": 15}
 
 def ensure_plot_style():
     mpl.rcParams.update(plotting_params)

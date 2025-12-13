@@ -4,6 +4,8 @@ from matplotlib.tri import Triangulation
 import matplotlib.colors as colors
 from fenics import *
 from tqdm import tqdm
+from data_processing import plotting_params
+plt.rcParams.update(plotting_params)
 
 def init_color_object():
     color = type('', (), {})() # initialize an empty object to contain colors in a terminal

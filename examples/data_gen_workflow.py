@@ -9,7 +9,8 @@ except ImportError as exc: raise SystemExit("meshio is required to run data_gen_
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.append(str(PROJECT_ROOT))
-from src.data_processing import ensure_plot_style
+from src.data_processing import plotting_params
+plt.rcParams.update(plotting_params)
 
 class DataGenWorkflow:
     def __init__(self, args):
@@ -19,7 +20,6 @@ class DataGenWorkflow:
         self.dataset_root = Path(args.dataset_root).resolve()
         self.output_dir = Path(args.output_dir)
         self.output_dir.mkdir(parents=True, exist_ok=True)
-        ensure_plot_style()
 
     def load_full_mask(self):
         with open(self.phase_dict_path, "rb") as handle:

@@ -5,19 +5,10 @@ from matplotlib import tri as mtri, colors, patches
 import meshio
 from tqdm import tqdm
 from scipy.ndimage import gaussian_filter
-
-PLOT_PARAMS = {
-    "font.family": "serif",
-    "font.serif": ["Libertinus Serif"],
-    "mathtext.fontset": "cm",
-    "xtick.labelsize": 15,
-    "ytick.labelsize": 15,
-    "axes.labelsize": 15,
-    "legend.fontsize": 12}
-
-def apply_plot_style():
-    matplotlib.rcParams.update(PLOT_PARAMS)
-    plt.rcParams.update(PLOT_PARAMS)
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
+from src.data_processing import plotting_params
+plt.rcParams.update(plotting_params)
 
 PHASE_LEVELS = np.linspace(-0.1, 1.1, 60)
 PHASE_NORM_FRAC = colors.Normalize(vmin=-0.1, vmax=1.1)
@@ -34,7 +25,6 @@ class FractureDemo:
         self.displacement_ratio = args.displacement_ratio
         self.tolerance = args.tolerance
         os.makedirs(self.output_dir, exist_ok=True)
-        apply_plot_style()
 
     def load_mask(self):
         path = os.path.join(self.data_src_dir, "phase_dict_2D.pkl")
@@ -52,7 +42,6 @@ class FractureDemo:
         return mask, rows, cols
 
     def save_initial_plots(self, mask):
-        apply_plot_style()
         h, w = mask.shape
         extent = [0, w, 0, h]
         fig, ax = plt.subplots(figsize=(5,5))
@@ -161,7 +150,6 @@ class FractureDemo:
         init_cells = init_mesh.cells_dict.get("triangle")
         if init_cells is None:
             raise ValueError(f"No triangular cells found in {first_path}")
-        apply_plot_style()
         tri0 = mtri.Triangulation(init_points[:, 0], init_points[:, 1], init_cells)
 
         mesh = meshio.read(last_path)
@@ -175,7 +163,6 @@ class FractureDemo:
             raise ValueError(f"No triangular cells found in {last_path}")
         mask = phi >= self.phase_threshold
         if np.any(mask):
-            apply_plot_style()
             plt.figure(figsize=(5, 5))
             plt.scatter(points[mask, 0], points[mask, 1], s=2, c="darkred", alpha=0.5)
             plt.xlabel("X (mm)")
@@ -184,9 +171,7 @@ class FractureDemo:
             plt.tight_layout()
             plt.savefig(os.path.join(self.output_dir, "phase_pos_after_full.png"), dpi=300, transparent=True)
             plt.close()
-        apply_plot_style()
         tri = mtri.Triangulation(points[:, 0], points[:, 1], cells)
-        apply_plot_style()
         fig, axes = plt.subplots(1, 2, figsize=(10, 5), constrained_layout=True)
         fields = [np.clip(init_phi, -0.1, 1.1), np.clip(phi, -0.1, 1.1)]
         titles = ["Before Fracture", "After Fracture"]
@@ -204,7 +189,6 @@ class FractureDemo:
         cbar.set_label(r"$\phi$")
         fig.savefig(os.path.join(self.output_dir, "fracture_profile.png"), dpi=200, bbox_inches="tight")
         plt.close(fig)
-        apply_plot_style()
         diff = np.clip(phi - init_phi, -0.1, 1.1)
         fig, ax = plt.subplots(figsize=(5.5, 5))
         diff_levels = np.linspace(-0.1, 1.1, 60)
@@ -228,7 +212,6 @@ class FractureDemo:
             if data.ndim == 1:
                 data = data[None, :]
             if data.size:
-                apply_plot_style()
                 plt.figure(figsize=(5, 5))
                 plt.plot(data[:, 0], data[:, 1], "k-", lw=2)
                 plt.xlabel("Displacement (mm)")

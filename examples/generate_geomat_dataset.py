@@ -14,6 +14,10 @@ os.environ["OMPI_COMM_WORLD_RANK"] = "0"
 import numpy as np, torch
 import matplotlib.pyplot as plt
 import matplotlib.tri as mtri
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
+from src.data_processing import plotting_params
+plt.rcParams.update(plotting_params)
 
 # Import dolfin with MPI disabled
 try:
