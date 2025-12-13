@@ -29,3 +29,6 @@ __pycache__/
 *.nav
 *.snm
 *.vrb
+*.mp4
+*.gif
+*.mov

@@ -38,55 +38,129 @@ class FullSimulationGenerator:
         self.model.load_state_dict(torch.load(model_path, map_location=device))
         self.model = self.model.to(device)
         self.model.eval()
-        print("✓ Model loaded successfully!")
+        print("Model loaded successfully!")
 
-    def run_full_simulation(self, sim_name, output_dir):
-        """Run simulation for all available timesteps."""
+    def run_full_simulation(self, sim_name, output_dir, start_step=0, end_step=None, use_cache=True):
+        """Run simulation for specified timestep range with caching."""
         sim_phase_dir = os.path.join(self.phase_dir, sim_name)
         sim_boundary_dir = os.path.join(self.boundary_dir, sim_name)
         if not os.path.exists(sim_phase_dir) or not os.path.exists(sim_boundary_dir):
             raise FileNotFoundError(f"Simulation data not found for {sim_name}")
-        # Get all timestep files
+        
+        # Get all timestep files to determine total available
         phase_files = sorted([f for f in os.listdir(sim_phase_dir) if f.endswith('.npy')])
         total_timesteps = len(phase_files)
-        print(f"Running full simulation for {sim_name} over {total_timesteps} timesteps...")
-        # Load all data
+        
+        # Determine actual range needed (need to load from 0 to end_step + seq_len for predictions)
+        if end_step is None:
+            end_step = total_timesteps
+        # We need to predict up to end_step, but predictions start at seq_len
+        # So we need data from 0 to end_step + seq_len - 1
+        max_needed = min(end_step + self.seq_len, total_timesteps)
+        actual_end_step = min(end_step, total_timesteps - self.seq_len)
+        
+        # Cache file path
+        cache_dir = os.path.join(output_dir, 'cache')
+        os.makedirs(cache_dir, exist_ok=True)
+        cache_file = os.path.join(cache_dir, f'{sim_name}_predictions.npz')
+        
+        # Try to load from cache
+        # Note: predictions array index 0 corresponds to timestep seq_len
+        # So if start_step = 50, we need index (50 - seq_len) in predictions array
+        if use_cache and os.path.exists(cache_file):
+            try:
+                cache_data = np.load(cache_file)
+                cached_pred_seq = cache_data['pred_seq']
+                cached_target_seq = cache_data['target_seq']
+                cached_boundary_seq = cache_data['boundary_seq']
+                cached_total = len(cached_pred_seq)
+                
+                # Check if cache covers our needs (predictions start at timestep seq_len)
+                needed_end_idx = actual_end_step - self.seq_len
+                needed_start_idx = max(0, start_step - self.seq_len)
+                
+                if cached_total >= needed_end_idx:
+                    print(f"Loading predictions from cache: {cache_file}")
+                    print(f"Cache contains {cached_total} timesteps, need indices {needed_start_idx} to {needed_end_idx-1}")
+                    # Extract only the needed range
+                    target_seq = cached_target_seq[needed_start_idx:needed_end_idx]
+                    pred_seq = cached_pred_seq[needed_start_idx:needed_end_idx]
+                    boundary_seq = cached_boundary_seq[needed_start_idx:needed_end_idx]
+                    actual_start = self.seq_len + needed_start_idx
+                    actual_end = self.seq_len + needed_end_idx
+                    print(f"Loaded {len(pred_seq)} timesteps from cache (range {actual_start} to {actual_end-1})")
+                    return target_seq, pred_seq, boundary_seq
+                else:
+                    print(f"Cache incomplete: has {cached_total}, need {needed_end_idx}. Regenerating...")
+            except Exception as e:
+                print(f"Error loading cache: {e}. Regenerating...")
+        
+        # Load only needed data
+        print(f"Loading data for timesteps 0 to {max_needed-1} (need up to {actual_end_step} predictions)...")
         long_phase = []
         long_boundary = []
-        for i in tqdm(range(total_timesteps), desc='Loading data'):
+        for i in tqdm(range(max_needed), desc='Loading data'):
             phase = np.load(os.path.join(sim_phase_dir, phase_files[i]))
             boundary = np.load(os.path.join(sim_boundary_dir, phase_files[i]))
             long_phase.append(phase)
             long_boundary.append(boundary)
         long_phase = np.array(long_phase)  # (T, 1, H, W)
         long_boundary = np.array(long_boundary)  # (T, 4, 2)
-        # Run autoregressive prediction
-        print("Running autoregressive prediction...")
+        
+        # Run autoregressive prediction only for needed range
+        print(f"Running autoregressive prediction for timesteps {self.seq_len} to {actual_end_step-1}...")
         pred_sequence = []
         with torch.no_grad():
-            for t in tqdm(range(len(long_phase) - self.seq_len), desc='Predicting'):
+            for t in tqdm(range(self.seq_len, actual_end_step), desc='Predicting'):
                 # Use last seq_len steps to predict next
-                phase_input = torch.FloatTensor(long_phase[t:t+self.seq_len]).unsqueeze(0).to(self.device)
-                boundary_input = torch.FloatTensor(long_boundary[t:t+self.seq_len]).unsqueeze(0).to(self.device)
+                phase_input = torch.FloatTensor(long_phase[t-self.seq_len:t]).unsqueeze(0).to(self.device)
+                boundary_input = torch.FloatTensor(long_boundary[t-self.seq_len:t]).unsqueeze(0).to(self.device)
                 pred, _ = self.model(phase_input, boundary_input)
                 # Take the last prediction
                 pred_sequence.append(pred[0, -1].cpu().numpy())
-        # Skip first seq_len timesteps (used as input)
-        target_seq = long_phase[self.seq_len:]  # (T, 1, H, W)
+        
+        # Prepare sequences (skip first seq_len timesteps used as input)
+        target_seq = long_phase[self.seq_len:actual_end_step]  # (T, 1, H, W)
         pred_seq = np.array(pred_sequence)  # (T, 1, H, W)
-        boundary_seq = long_boundary[self.seq_len:]  # (T, 4, 2)
-        print(f"✓ Simulation complete: {len(pred_seq)} timesteps predicted")
+        boundary_seq = long_boundary[self.seq_len:actual_end_step]  # (T, 4, 2)
+        
+        # Save to cache (save full predictions from seq_len onwards)
+        if use_cache:
+            print(f"Saving predictions to cache: {cache_file}")
+            np.savez_compressed(cache_file, 
+                             pred_seq=pred_seq,
+                             target_seq=target_seq,
+                             boundary_seq=boundary_seq)
+        
+        # Extract only the requested range
+        # Note: predictions array index 0 corresponds to timestep seq_len
+        # So if start_step = 50 and seq_len = 10, we need index (50-10) = 40
+        start_idx = max(0, start_step - self.seq_len)
+        target_seq = target_seq[start_idx:]
+        pred_seq = pred_seq[start_idx:]
+        boundary_seq = boundary_seq[start_idx:]
+        
+        actual_start = self.seq_len + start_idx
+        print(f"Simulation complete: {len(pred_seq)} timesteps predicted (range {actual_start} to {actual_start+len(pred_seq)-1})")
         return target_seq, pred_seq, boundary_seq
 
-    def generate_all_frames(self, target_seq, pred_seq, output_dir, sim_name, video_path=None, regenerate=False):
+    def generate_all_frames(self, target_seq, pred_seq, output_dir, sim_name, video_path=None, regenerate=False, start_step=0, end_step=None):
         """Generate all frames for phase field video."""
         os.makedirs(output_dir, exist_ok=True)
         if video_path and os.path.exists(video_path) and not regenerate:
-            print(f"⏭️  Phase field video already exists: {video_path}")
+            print(f"Phase field video already exists: {video_path}")
             print("   Skipping frame generation. Use --regenerate to force recreation")
             return
-        print(f"Generating phase field frames for all {len(pred_seq)} timesteps...")
-        for t in tqdm(range(len(pred_seq)), desc='Generating frames'):
+        if end_step is None:
+            end_step = len(pred_seq)
+        end_step = min(end_step, len(pred_seq))
+        start_step = max(0, start_step)
+        if start_step >= end_step:
+            raise ValueError(f"Invalid timestep range: start_step ({start_step}) >= end_step ({end_step})")
+        print(f"Generating phase field frames for timesteps {start_step} to {end_step-1} (total: {end_step-start_step} frames)...")
+        frames_generated = 0
+        for t in tqdm(range(start_step, end_step), desc='Generating frames'):
+            
             # Create side-by-side comparison
             fig, axes = plt.subplots(1, 2, figsize=(12, 6))
             r2_phase = r2_score(target_seq[t, 0].flatten(), pred_seq[t, 0].flatten())
@@ -112,23 +186,32 @@ class FullSimulationGenerator:
             fig.suptitle(fr'$t={t}$ | {sim_name} | $R^2={r2_phase:.4f}$', 
                          fontsize=15, y=0.96)
             plt.tight_layout()
-            # Save frame with zero-padded index for proper sorting
-            output_path = os.path.join(output_dir, f'frame_{t:05d}.png')
+            # Save frame with zero-padded index for proper sorting (use relative index for video)
+            frame_idx = t - start_step
+            output_path = os.path.join(output_dir, f'frame_{frame_idx:05d}.png')
             plt.savefig(output_path, dpi=150, bbox_inches='tight')
             plt.close()
-        print(f"✓ Generated {len(pred_seq)} phase field frames in {output_dir}")
+            frames_generated += 1
+        print(f"Generated {frames_generated} phase field frames in {output_dir}")
 
-    def generate_boundary_frames(self, boundary_seq, output_dir, sim_name, video_path=None, regenerate=False):
+    def generate_boundary_frames(self, boundary_seq, output_dir, sim_name, video_path=None, regenerate=False, start_step=0, end_step=None):
         """Generate all frames for boundary displacement video."""
         os.makedirs(output_dir, exist_ok=True)
         if video_path and os.path.exists(video_path) and not regenerate:
-            print(f"⏭️  Boundary video already exists: {video_path}")
+            print(f"Boundary video already exists: {video_path}")
             print("   Skipping frame generation. Use --regenerate to force recreation")
             return
-        print(f"Generating boundary displacement frames for all {len(boundary_seq)} timesteps...")
-        # Calculate global min/max for y-range (all boundaries, all timesteps)
-        all_u_x = boundary_seq[:, :, 0].flatten()  # All u_x values
-        all_u_y = boundary_seq[:, :, 1].flatten()  # All u_y values
+        if end_step is None:
+            end_step = len(boundary_seq)
+        end_step = min(end_step, len(boundary_seq))
+        start_step = max(0, start_step)
+        if start_step >= end_step:
+            raise ValueError(f"Invalid timestep range: start_step ({start_step}) >= end_step ({end_step})")
+        num_frames = end_step - start_step
+        print(f"Generating boundary displacement frames for timesteps {start_step} to {end_step-1} (total: {num_frames} frames)...")
+        # Calculate global min/max for y-range (all boundaries, all timesteps in range)
+        all_u_x = boundary_seq[start_step:end_step, :, 0].flatten()  # All u_x values
+        all_u_y = boundary_seq[start_step:end_step, :, 1].flatten()  # All u_y values
         global_min = min(all_u_x.min(), all_u_y.min())
         global_max = max(all_u_x.max(), all_u_y.max())
         # Add small padding to y-range
@@ -138,7 +221,7 @@ class FullSimulationGenerator:
         y_max = global_max + y_padding
         print(f"Global displacement range: [{global_min:.6f}, {global_max:.6f}] (y-axis: [{y_min:.6f}, {y_max:.6f}])")
         boundary_labels = ['Top', 'Bottom', 'Left', 'Right']
-        for t in tqdm(range(len(boundary_seq)), desc='Generating boundary frames'):
+        for t in tqdm(range(start_step, end_step), desc='Generating boundary frames'):
             fig, axes = plt.subplots(2, 2, figsize=(7.5, 7.5), sharey=True, sharex=True)
             fig.suptitle(f'Boundary Displacements at $t={t}$: {sim_name}', fontsize=15, y=0.995)
             # Plot each boundary (top, bottom, left, right)
@@ -166,10 +249,11 @@ class FullSimulationGenerator:
                 ax.legend(loc='best', fontsize=15)
                 ax.axhline(y=0, color='black', linestyle='-', linewidth=0.8, alpha=0.3)
             plt.tight_layout()
-            output_path = os.path.join(output_dir, f'boundary_frame_{t:05d}.png')
+            frame_idx = t - start_step
+            output_path = os.path.join(output_dir, f'boundary_frame_{frame_idx:05d}.png')
             plt.savefig(output_path, dpi=150, bbox_inches='tight')
             plt.close()
-        print(f"✓ Generated {len(boundary_seq)} boundary frames in {output_dir}")
+        print(f"Generated {num_frames} boundary frames in {output_dir}")
 
     def generate_3d_boundary_surfaces(self, boundary_seq, output_dir, sim_name):
         """Generate 3D surface plots for boundary displacement evolution."""
@@ -217,13 +301,13 @@ class FullSimulationGenerator:
             output_path = os.path.join(output_dir, f'{sim_name}_boundary_{boundary_name.lower()}_3d.png')
             plt.savefig(output_path, dpi=200, bbox_inches='tight')
             plt.close()
-        print(f"✓ Generated 4 boundary 3D surface plots in {output_dir}")
+        print(f"Generated 4 boundary 3D surface plots in {output_dir}")
 
     def create_video(self, frames_dir, output_video, fps=10, regenerate=False, frame_pattern='frame_*.png'):
         """Create video from frames using ffmpeg."""
         # Check if video already exists
         if os.path.exists(output_video) and not regenerate:
-            print(f"⏭️  Video already exists: {output_video}")
+            print(f"Video already exists: {output_video}")
             print("   Use --regenerate to force recreation")
             return True
         # Check if ffmpeg is available
@@ -231,7 +315,7 @@ class FullSimulationGenerator:
             subprocess.run(['ffmpeg', '-version'], 
                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True)
         except (subprocess.CalledProcessError, FileNotFoundError):
-            print("❌ Error: ffmpeg not found. Please install ffmpeg to create videos.")
+            print("Error: ffmpeg not found. Please install ffmpeg to create videos.")
             print("   Install: sudo apt-get install ffmpeg (Linux) or brew install ffmpeg (Mac)")
             return False
         print(f"Creating video: {output_video} at {fps} FPS...")
@@ -247,10 +331,10 @@ class FullSimulationGenerator:
             output_video]
         try:
             subprocess.run(cmd, check=True, capture_output=True)
-            print(f"✓ Video created successfully: {output_video}")
+            print(f"Video created successfully: {output_video}")
             return True
         except subprocess.CalledProcessError as e:
-            print(f"❌ Error creating video: {e}")
+            print(f"Error creating video: {e}")
             return False
 
     def cleanup_frames(self, frames_dir):
@@ -261,7 +345,7 @@ class FullSimulationGenerator:
         for frame_file in tqdm(phase_frames + boundary_frames, desc='Deleting frames'):
             frame_file.unlink()
         total_deleted = len(phase_frames) + len(boundary_frames)
-        print(f"✓ Deleted {total_deleted} frame files")
+        print(f"Deleted {total_deleted} frame files")
 
 
 if __name__ == '__main__':
@@ -276,27 +360,37 @@ if __name__ == '__main__':
     parser.add_argument('--fps', type=int, default=10, help='Video frames per second (default: 10)')
     parser.add_argument('--keep-frames', action='store_true', help='Keep frame PNG files after creating video')
     parser.add_argument('--regenerate', action='store_true', help='Force regeneration even if video exists')
+    parser.add_argument('--start-step', type=int, default=0, help='Starting timestep for video generation (default: 0)')
+    parser.add_argument('--end-step', type=int, default=None, help='Ending timestep for video generation (exclusive, default: all timesteps)')
+    parser.add_argument('--no-cache', action='store_true', help='Disable caching of predictions')
     parser.add_argument('--device', type=str, default='cuda' if torch.cuda.is_available() else 'cpu')
     args = parser.parse_args()
+    timestep_range = f"{args.start_step} to {args.end_step if args.end_step else 'end'}"
     print("="*70, "Full Simulation Video Generation", "="*70, f"Model: {args.model_path}", f"Simulation: {args.sim}",
           f"Output directory: {args.output_dir}", f"Video FPS: {args.fps}", f"FFT preprocessing: {not args.no_fft}",
-          f"Device: {args.device}", f"Keep frames: {args.keep_frames}", f"Regenerate: {args.regenerate}", "="*70, sep='\n')
+          f"Device: {args.device}", f"Keep frames: {args.keep_frames}", f"Regenerate: {args.regenerate}",
+          f"Timestep range: {timestep_range}", "="*70, sep='\n')
     print("")
     frames_dir, video_dir, plots_dir = os.path.join(args.output_dir, 'frames', args.sim), os.path.join(args.output_dir, 'videos'), os.path.join(args.output_dir, 'plots', args.sim)
     os.makedirs(frames_dir, exist_ok=True), os.makedirs(video_dir, exist_ok=True), os.makedirs(plots_dir, exist_ok=True)
     generator = FullSimulationGenerator(args.model_path, args.phase_dir, args.boundary_dir, args.seq_len, not args.no_fft, args.device)
-    target_seq, pred_seq, boundary_seq = generator.run_full_simulation(args.sim, frames_dir)
+    target_seq, pred_seq, boundary_seq = generator.run_full_simulation(args.sim, frames_dir, args.start_step, args.end_step, not args.no_cache)
     output_video = os.path.join(video_dir, f'{args.sim}_comparison.mp4')
-    generator.generate_all_frames(target_seq, pred_seq, frames_dir, args.sim, output_video, args.regenerate)
+    generator.generate_all_frames(target_seq, pred_seq, frames_dir, args.sim, output_video, args.regenerate, 
+                                  args.start_step, args.end_step)
+    # Count actual frames generated to limit boundary frames
+    frame_files = sorted(Path(frames_dir).glob('frame_*.png'))
+    num_phase_frames = len(frame_files)
     success = generator.create_video(frames_dir, output_video, args.fps, args.regenerate, 'frame_*.png')
     boundary_video = os.path.join(video_dir, f'{args.sim}_boundary.mp4')
-    generator.generate_boundary_frames(boundary_seq, frames_dir, args.sim, boundary_video, args.regenerate)
+    generator.generate_boundary_frames(boundary_seq, frames_dir, args.sim, boundary_video, args.regenerate, 
+                                       args.start_step, args.end_step)
     success_boundary = generator.create_video(frames_dir, boundary_video, args.fps, args.regenerate, 'boundary_frame_*.png')
     generator.generate_3d_boundary_surfaces(boundary_seq, plots_dir, args.sim)
     if (success and success_boundary) and not args.keep_frames: generator.cleanup_frames(frames_dir)
     print("\n", "="*70, "Video Generation Complete!", "="*70, sep='')
-    if success: print(f"✓ Phase field video: {output_video}")
-    if success_boundary: print(f"✓ Boundary displacement video: {boundary_video}")
-    print(f"✓ 3D surface plots: {plots_dir}", f"✓ Total timesteps processed: {len(pred_seq)}", end='')
-    if args.keep_frames and success: print(f"\n✓ Frames preserved in: {frames_dir}")
+    if success: print(f"Phase field video: {output_video}")
+    if success_boundary: print(f"Boundary displacement video: {boundary_video}")
+    print(f"3D surface plots: {plots_dir}", f"Total timesteps processed: {len(pred_seq)}", end='')
+    if args.keep_frames and success: print(f"\nFrames preserved in: {frames_dir}")
     print("\n", "="*70)
