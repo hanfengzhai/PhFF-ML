@@ -22,7 +22,7 @@ def extract_phase_and_boundaries(vtu_path, image_size=128):
         phi = mesh.point_data['f_32'].ravel()  # Flatten to 1D
     else:
         raise ValueError(f"No phase field data found in {vtu_path}")
-    
+
     # Extract displacement field (if available)
     if 'displacement' in mesh.point_data:
         displacement = mesh.point_data['displacement'][:, :2]  # (N, 2) - [u_x, u_y]
