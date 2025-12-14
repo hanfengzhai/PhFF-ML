@@ -500,8 +500,12 @@ if __name__ == '__main__':
                         help='Directory with phase field images')
     parser.add_argument('--boundary-dir', type=str, default='dataset_boundary_conditions',
                         help='Directory with boundary conditions')
-    parser.add_argument('--sims', nargs='+', required=True,
-                        help='Simulation names to use')
+    parser.add_argument('--sims', nargs='+', default=None,
+                        help='All simulation names to use (if --train-sims and --test-sims not provided, will random split)')
+    parser.add_argument('--train-sims', nargs='+', default=None,
+                        help='Training simulation names (if provided with --test-sims, uses specific split)')
+    parser.add_argument('--test-sims', nargs='+', default=None,
+                        help='Test simulation names (if provided with --train-sims, uses specific split)')
     parser.add_argument('--seq-len', type=int, default=10,
                         help='Sequence length for GRU (5-15 recommended)')
     parser.add_argument('--epochs', type=int, default=100)
@@ -513,23 +517,50 @@ if __name__ == '__main__':
                         help='Skip training and only evaluate pretrained model')
     parser.add_argument('--device', type=str, default='cuda' if torch.cuda.is_available() else 'cpu')
     args = parser.parse_args()
+    
+    # Determine train/test split method
+    if args.train_sims is not None and args.test_sims is not None:
+        # Use specific train/test split
+        train_sims = args.train_sims
+        test_sims = args.test_sims
+        use_specific_split = True
+    elif args.sims is not None:
+        # Use all sims and random split
+        all_sims = args.sims
+        use_specific_split = False
+    else:
+        print("ERROR: Must provide either --sims or both --train-sims and --test-sims")
+        sys.exit(1)
+    
     print("="*60)
     print("Phase Field Evolution Training")
     print("="*60)
     print(f"Phase images: {args.phase_dir}")
     print(f"Boundary conditions: {args.boundary_dir}")
-    print(f"Simulations: {args.sims}")
+    if use_specific_split:
+        print(f"Train simulations: {train_sims}")
+        print(f"Test simulations: {test_sims}")
+    else:
+        print(f"All simulations: {all_sims}")
+        print("(Will use random 80/20 split)")
     print(f"Sequence length: {args.seq_len}")
     print(f"FFT preprocessing: {not args.no_fft}")
     print(f"Device: {args.device}")
     print("="*60)
-    # Create dataset
-    dataset = PhaseFieldDataset(args.phase_dir, args.boundary_dir, args.sims, seq_len=args.seq_len)
-    # Split train/test
-    train_size = int(0.8 * len(dataset))
-    test_size = len(dataset) - train_size
-    train_dataset, test_dataset = random_split(dataset, [train_size, test_size])
-    print(f"Train sequences: {train_size}, Test sequences: {test_size}")
+    
+    # Create datasets
+    if use_specific_split:
+        # Create separate train and test datasets
+        train_dataset = PhaseFieldDataset(args.phase_dir, args.boundary_dir, train_sims, seq_len=args.seq_len)
+        test_dataset = PhaseFieldDataset(args.phase_dir, args.boundary_dir, test_sims, seq_len=args.seq_len)
+        print(f"Train sequences: {len(train_dataset)}, Test sequences: {len(test_dataset)}")
+    else:
+        # Create single dataset and random split
+        dataset = PhaseFieldDataset(args.phase_dir, args.boundary_dir, all_sims, seq_len=args.seq_len)
+        train_size = int(0.8 * len(dataset))
+        test_size = len(dataset) - train_size
+        train_dataset, test_dataset = random_split(dataset, [train_size, test_size])
+        print(f"Train sequences: {train_size}, Test sequences: {test_size}")
     # Create data loaders
     train_loader = DataLoader(train_dataset, batch_size=args.batch_size, shuffle=True, num_workers=4)
     test_loader = DataLoader(test_dataset, batch_size=args.batch_size, shuffle=False, num_workers=4)
