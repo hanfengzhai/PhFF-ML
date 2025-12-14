@@ -1,4 +1,4 @@
-# Phase-Field Fracture Modeling of Geo-Materials
+# Phase-Field Fracture Modeling using Machine Learning
 
 ---
 
