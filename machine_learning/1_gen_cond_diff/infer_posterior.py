@@ -92,7 +92,7 @@ def regenerate_inference_plots(args):
         print(f"Warning: Cannot regenerate plots, inferred_phi.npy not found")
         return False
     # Load inferred phi
-    inferred_np = np.load(phi_file)
+    inferred_np = np.load(phi_file, allow_pickle=True)
     # Load true phi if available
     true_phi = None
     sparse_indices = None
