@@ -1,5 +1,6 @@
 """Data utilities for phase field and boundary displacement datasets."""
 import os, torch, numpy as np
+import time
 from torch.utils.data import Dataset
 from pathlib import Path
 try:
@@ -163,7 +164,16 @@ class PhaseFieldBoundaryDataset(Dataset):
 
         # Load phase field φ: (1, H, W)
         phase_path = os.path.join(self.phase_dir, sim_name, phase_file)
-        phi = np.load(phase_path)  # (1, H, W) or (H, W)
+        # Retry logic for potential race conditions with multiple DataLoader workers
+        max_retries = 3
+        for retry in range(max_retries):
+            try:
+                phi = np.load(phase_path, allow_pickle=True)  # (1, H, W) or (H, W)
+                break
+            except (EOFError, ValueError, OSError) as e:
+                if retry == max_retries - 1:
+                    raise RuntimeError(f"Failed to load phase file after {max_retries} retries: {phase_path}. Error: {e}")
+                time.sleep(0.01 * (2 ** retry))  # Exponential backoff
         if phi.ndim == 2:
             phi = phi[np.newaxis, :, :]
         # Resize if needed
@@ -174,7 +184,17 @@ class PhaseFieldBoundaryDataset(Dataset):
 
         # Load boundary conditions: (4, 2) = [top, bottom, left, right] x [u_x, u_y]
         boundary_path = os.path.join(self.boundary_dir, sim_name, phase_file)
-        boundary = np.load(boundary_path)  # (4, 2)
+        # Retry logic for potential race conditions with multiple DataLoader workers
+        max_retries = 3
+        for retry in range(max_retries):
+            try:
+                boundary = np.load(boundary_path, allow_pickle=True)  # (4, 2)
+                break
+            except (EOFError, ValueError, OSError) as e:
+                if retry == max_retries - 1:
+                    file_size = os.path.getsize(boundary_path) if os.path.exists(boundary_path) else 'N/A'
+                    raise RuntimeError(f"Failed to load boundary file after {max_retries} retries: {boundary_path}. Error: {e}. File size: {file_size} bytes")
+                time.sleep(0.01 * (2 ** retry))  # Exponential backoff
         boundary = torch.FloatTensor(boundary)  # (4, 2)
 
         return {'phi': phi,
@@ -215,7 +235,16 @@ class SequentialBoundaryDataset(Dataset):
         sim_phase_dir = os.path.join(self.phase_dir, sim_name)
         phase_files = sorted([f for f in os.listdir(sim_phase_dir) if f.endswith('.npy')])
         phase_path = os.path.join(self.phase_dir, sim_name, phase_files[start_idx])
-        phi = np.load(phase_path)
+        # Retry logic for potential race conditions with multiple DataLoader workers
+        max_retries = 3
+        for retry in range(max_retries):
+            try:
+                phi = np.load(phase_path, allow_pickle=True)
+                break
+            except (EOFError, ValueError, OSError) as e:
+                if retry == max_retries - 1:
+                    raise RuntimeError(f"Failed to load phase file after {max_retries} retries: {phase_path}. Error: {e}")
+                time.sleep(0.01 * (2 ** retry))  # Exponential backoff
         if phi.ndim == 2:
             phi = phi[np.newaxis, :, :]
         if phi.shape[1] != self.image_size:
@@ -228,7 +257,17 @@ class SequentialBoundaryDataset(Dataset):
         boundary_history = []
         for i in range(self.seq_len):
             boundary_path = os.path.join(self.boundary_dir, sim_name, boundary_files[start_idx + i])
-            boundary = np.load(boundary_path)  # (4, 2)
+            # Retry logic for potential race conditions with multiple DataLoader workers
+            max_retries = 3
+            for retry in range(max_retries):
+                try:
+                    boundary = np.load(boundary_path, allow_pickle=True)  # (4, 2)
+                    break
+                except (EOFError, ValueError, OSError) as e:
+                    if retry == max_retries - 1:
+                        file_size = os.path.getsize(boundary_path) if os.path.exists(boundary_path) else 'N/A'
+                        raise RuntimeError(f"Failed to load boundary file after {max_retries} retries: {boundary_path}. Error: {e}. File size: {file_size} bytes")
+                    time.sleep(0.01 * (2 ** retry))  # Exponential backoff
             boundary_history.append(boundary)
         boundary_history = np.array(boundary_history)  # (seq_len, 4, 2)
         boundary_history = torch.FloatTensor(boundary_history)  # (seq_len, 4, 2)

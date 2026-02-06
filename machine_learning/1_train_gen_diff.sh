@@ -64,7 +64,10 @@ echo ""
 # Default parameters (use absolute paths)
 PHASE_DIR="${PHASE_DIR:-$ML_DIR/dataset_phase_images}"
 BOUNDARY_DIR="${BOUNDARY_DIR:-$ML_DIR/dataset_boundary_conditions}"
-SIM_NAMES="${SIM_NAMES:-sim_001 sim_002 sim_003 sim_004 sim_005}"
+TRAIN_SIMS_FILE_REL="${TRAIN_SIMS_FILE:-2_phase_time_evo/train_sims.txt}"
+TEST_SIMS_FILE_REL="${TEST_SIMS_FILE:-2_phase_time_evo/test_sims.txt}"
+TRAIN_SIMS_FILE_ABS="$ML_DIR/$TRAIN_SIMS_FILE_REL"
+TEST_SIMS_FILE_ABS="$ML_DIR/$TEST_SIMS_FILE_REL"
 IMAGE_SIZE="${IMAGE_SIZE:-128}"
 SEQ_LEN="${SEQ_LEN:-10}"
 DEVICE="${DEVICE:-cuda}"
@@ -108,6 +111,23 @@ INFERENCE_NUM_SPARSE="${INFERENCE_NUM_SPARSE:-100}"
 INFERENCE_SPARSE_METHOD="${INFERENCE_SPARSE_METHOD:-grid}"
 RUN_INFERENCE="${RUN_INFERENCE:-true}"
 SKIP_INFERENCE="${SKIP_INFERENCE:-$SKIP_ALL}"
+
+# Load simulation lists from files (if SIM_NAMES not explicitly set)
+if [ -z "$SIM_NAMES" ]; then
+    if [ -f "$TRAIN_SIMS_FILE_ABS" ] && [ -f "$TEST_SIMS_FILE_ABS" ]; then
+        TRAIN_SIMS=($(cat "$TRAIN_SIMS_FILE_ABS" | grep -v '^#' | grep -v '^$' | tr '\n' ' '))
+        TEST_SIMS=($(cat "$TEST_SIMS_FILE_ABS" | grep -v '^#' | grep -v '^$' | tr '\n' ' '))
+        ALL_SIMS=("${TRAIN_SIMS[@]}" "${TEST_SIMS[@]}")
+        SIM_NAMES="${ALL_SIMS[*]}"
+        echo "Loaded ${#TRAIN_SIMS[@]} train + ${#TEST_SIMS[@]} test = ${#ALL_SIMS[@]} total simulations"
+    else
+        echo "WARNING: Simulation list files not found: $TRAIN_SIMS_FILE_ABS or $TEST_SIMS_FILE_ABS"
+        echo "Using default 5 simulations"
+        SIM_NAMES="sim_001 sim_002 sim_003 sim_004 sim_005"
+    fi
+else
+    echo "Using explicitly provided SIM_NAMES: $SIM_NAMES"
+fi
 
 # Check if data directories exist
 echo "Checking data directories..."

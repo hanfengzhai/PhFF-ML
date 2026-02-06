@@ -35,7 +35,7 @@ def train(args):
             # Regenerate plots from saved losses
             loss_file = os.path.join(args.output_dir, 'train_losses.npy')
             if os.path.exists(loss_file):
-                train_losses = np.load(loss_file)
+                train_losses = np.load(loss_file, allow_pickle=True)
                 plt.figure(figsize=(7,5))
                 plt.plot(train_losses, color='darkblue', lw=1.5)
                 plt.xlabel('Epoch', fontsize=15)

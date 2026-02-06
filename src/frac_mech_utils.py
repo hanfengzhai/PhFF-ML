@@ -1,4 +1,4 @@
-import numpy as np
+import sys, os, numpy as np
 import matplotlib.pyplot as plt
 from matplotlib.tri import Triangulation
 # from mpi4py import MPI | not used
@@ -8,7 +8,8 @@ from tqdm   import tqdm
 from copy   import copy
 from dolfin import MPI as dfMPI
 set_log_level(50)
-from fem_visualize_utils import init_color_object
+sys.path.append(os.path.join(os.path.dirname(__file__), '..'))
+from src.fem_visualize_utils import init_color_object
 
 class PhaseFieldFracture2D:
     '''class to solve phase-field fracture mechanics problems'''
@@ -127,6 +128,8 @@ class PhaseFieldFracture2D:
         n = FacetNormal(self.mesh)
 
         curr_step = 0
+        steps_after_low_force = 0
+        force_dropped_below_100 = False
         with tqdm(total=total_time*1.5, desc='FEniCS Phase-Field Fracture Steps') as pbar:
             while self.t <= total_time:
                 self.t += self.deltaT
@@ -169,7 +172,23 @@ class PhaseFieldFracture2D:
                         Traction = dot(self.sigma(self.unew), n)
                         fy = assemble(Traction[1]*ds(1))
                         self.fname.write(f"{self.t*self.u_r}\t{fy}\n")
-                        tqdm.write(f' ---> {self.color.BLUE}Itr{self.color.RESET}: {iter}, {self.color.BLUE}Δt{self.color.RESET}:{self.deltaT}, {self.color.BLUE}t{self.color.RESET}: {self.t}, {self.color.BLUE}step{self.color.RESET}: {curr_step}')
+                        tqdm.write(f' ---> {self.color.BLUE}Itr{self.color.RESET}: {iter}, {self.color.BLUE}Δt{self.color.RESET}:{self.deltaT}, {self.color.BLUE}t{self.color.RESET}: {self.t}, {self.color.BLUE}step{self.color.RESET}: {curr_step}, {self.color.BLUE}F{self.color.RESET}: {fy:.2f}')
+                        # Check if force dropped below 100
+                        if fy < 100.0:
+                            if not force_dropped_below_100:
+                                force_dropped_below_100 = True
+                                tqdm.write(f' ---> {self.color.YELLOW}Force dropped below 100 (F={fy:.2f}). Running 10 more steps...{self.color.RESET}')
+                            steps_after_low_force += 1
+                            if steps_after_low_force >= 10:
+                                tqdm.write(f' ---> {self.color.GREEN}Stopping simulation: Force < 100 for 10 steps (F={fy:.2f}){self.color.RESET}')
+                                self.fname.close()
+                                return
+                        else:
+                            # Reset counter if force goes back above 100
+                            if force_dropped_below_100:
+                                force_dropped_below_100 = False
+                                steps_after_low_force = 0
+                                tqdm.write(f' ---> {self.color.YELLOW}Force back above 100 (F={fy:.2f}). Resetting counter.{self.color.RESET}')
                         
                     pbar.update(self.deltaT)
         self.fname.close()
