@@ -1,44 +1,93 @@
 #!/bin/bash
 #SBATCH --job-name=FracMech
-#SBATCH --output=FracMech_%j.out
-#SBATCH --error=FracMech_%j.err
+#SBATCH --output=bash_logs/FracMech_%j.out
+#SBATCH --error=bash_logs/FracMech_%j.err
 #SBATCH --nodes=1
 #SBATCH --partition=gpu-ampere
 #SBATCH --ntasks=4
 #SBATCH --cpus-per-task=1
 #SBATCH --time=100-00:00:00
+#
+# Submit from this directory (recommended):
+#   cd examples && sbatch submit_gen_dat.sh
+#   cd examples && sbatch submit_gen_dat.sh 57   # start at config_057
+# From repo root:
+#   sbatch examples/submit_gen_dat.sh
+#
+# Optional environment (same line as sbatch or export before):
+#   NUM_CONFIGS=100            — number of random-crack configurations (default 100). Set before first run; must match profile if base dir already exists.
+#   START_CONFIG_ID=57         — skip configs before this one, useful when a config is known to hang (default 1)
+#   SKIP_CONFIG_IDS=56         — comma-separated config IDs to skip even if missing phase_evolution.npz (default 56)
+#   REGENERATE_VIDEOS_FORCE=1  — rebuild all MP4s from npz (phase, disp, strain, stress, propagation, sensor |u| blur: 33×33 dots, 32×32 field)
+#   SIM_MAX_ATTEMPTS=8         — max simulation retries per config after failure (default 5)
 
 set -e
+mkdir -p bash_logs
 
-# When running under SLURM, job cwd can be the spool dir; use submit dir so paths resolve.
-SCRIPT_DIR="${SLURM_SUBMIT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}"
-cd "$SCRIPT_DIR" || exit 1
+# SLURM runs a *copy* of this script under /var/spool/slurmd/jobID/, so BASH_SOURCE points there — not
+# your repo. Use SLURM_SUBMIT_DIR (directory where you ran sbatch) for a sane cwd; fall back to this
+# script's path only when not under SLURM (local testing).
+if [ -n "${SLURM_SUBMIT_DIR:-}" ]; then
+  cd "${SLURM_SUBMIT_DIR}" || exit 1
+else
+  cd "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || exit 1
+fi
 
-# If ResultsDir_random_cracks is not here, try examples/ (e.g. when submitting from repo root)
-# Initial config profile (reproducible crack params) is saved at: ${BASE_OUTPUT_DIR}/initial_config_profile.npz
+# Submit from repo root: gen_random_cracks.py lives in examples/
+if [ ! -f "gen_random_cracks.py" ] && [ -f "examples/gen_random_cracks.py" ]; then
+  cd "examples" || exit 1
+fi
+
+if [ ! -f "gen_random_cracks.py" ]; then
+  echo "ERROR: gen_random_cracks.py not found in $(pwd). Run sbatch from the repo root or from examples/."
+  exit 1
+fi
+
+SCRIPT_DIR="$(pwd)"
+
+# Initial config profile (reproducible crack params): ${SCRIPT_DIR}/${BASE_OUTPUT_DIR}/initial_config_profile.npz
+# Clean rerun: from examples/ use  rm -rf ResultsDir_random_cracks
+#            from repo root use  rm -rf examples/ResultsDir_random_cracks
 BASE_OUTPUT_DIR="ResultsDir_random_cracks"
-NUM_CONFIGS=2
-if [ ! -d "${BASE_OUTPUT_DIR}" ] && [ -d "examples/${BASE_OUTPUT_DIR}" ]; then
-  cd examples || exit 1
+# Number of configs (config_001 … config_NNN). Override: NUM_CONFIGS=50 sbatch submit_gen_dat.sh
+NUM_CONFIGS="${NUM_CONFIGS:-100}"
+if ! [[ "${NUM_CONFIGS}" =~ ^[1-9][0-9]*$ ]]; then
+  echo "ERROR: NUM_CONFIGS must be a positive integer, got: ${NUM_CONFIGS}"
+  exit 1
+fi
+# If a fracture run exits badly or never writes phase_evolution.npz, delete that config, draw new random cracks, and retry.
+SIM_MAX_ATTEMPTS="${SIM_MAX_ATTEMPTS:-5}"
+START_CONFIG_ID="${START_CONFIG_ID:-${1:-1}}"
+if ! [[ "${START_CONFIG_ID}" =~ ^[1-9][0-9]*$ ]]; then
+  echo "ERROR: START_CONFIG_ID must be a positive integer, got: ${START_CONFIG_ID}"
+  exit 1
+fi
+SKIP_CONFIG_IDS="${SKIP_CONFIG_IDS:-56}"
+if [ -n "${SKIP_CONFIG_IDS}" ] && ! [[ "${SKIP_CONFIG_IDS}" =~ ^[0-9]+(,[0-9]+)*$ ]]; then
+  echo "ERROR: SKIP_CONFIG_IDS must be a comma-separated list of integers, got: ${SKIP_CONFIG_IDS}"
+  exit 1
 fi
 
 # Avoid Open MPI / OpenFabrics warning when no InfiniBand is used (single-node FEniCS)
 export OMPI_MCA_btl=^openib
 export OMPI_MCA_btl_base_warn_component_unused=0
 
+# MP4 muxing: prefer ffmpeg on PATH (valid duration / faststart). Try common cluster module if missing.
+if [ -z "$(command -v ffmpeg 2>/dev/null)" ] && type module >/dev/null 2>&1; then
+  module load ffmpeg 2>/dev/null || true
+fi
+
 echo "===================================================================="
 echo "FracMech random crack simulations (full data generation)"
 echo "Working directory: $(pwd)"
 echo "Base output directory: ${BASE_OUTPUT_DIR}"
+echo "Number of configurations: ${NUM_CONFIGS}"
+echo "Start config ID: ${START_CONFIG_ID}"
+echo "Skip config IDs: ${SKIP_CONFIG_IDS:-none}"
 echo "===================================================================="
 
 # Step 1: If base dir does not exist, create it and generate all initial configs (plot_only)
 if [ ! -d "${BASE_OUTPUT_DIR}" ]; then
-  # If we have an examples/ subdir (e.g. submit from repo root), run from there so data lives in examples/
-  if [ -d "examples" ] && [ ! -d "examples/${BASE_OUTPUT_DIR}" ]; then
-    cd examples || exit 1
-    echo "Working directory: $(pwd)"
-  fi
   echo "Base directory '${BASE_OUTPUT_DIR}' not found. Generating ${NUM_CONFIGS} initial configurations (plot_only)..."
   python3 gen_random_cracks.py \
     --num_configs "${NUM_CONFIGS}" \
@@ -69,6 +118,21 @@ for config_dir in "${BASE_OUTPUT_DIR}"/config_*; do
   [ -d "${config_dir}" ] || continue
   TOTAL_COUNT=$((TOTAL_COUNT + 1))
   config_name=$(basename "${config_dir}")
+  config_num=$(echo "${config_name}" | sed 's/config_0*//')
+
+  if [ "${config_num}" -lt "${START_CONFIG_ID}" ]; then
+    echo "[${config_name}] before START_CONFIG_ID=${START_CONFIG_ID} -> skipping."
+    continue
+  fi
+
+  if [ -n "${SKIP_CONFIG_IDS}" ]; then
+    case ",${SKIP_CONFIG_IDS}," in
+      *",${config_num},"*)
+        echo "[${config_name}] listed in SKIP_CONFIG_IDS=${SKIP_CONFIG_IDS} -> skipping."
+        continue
+        ;;
+    esac
+  fi
 
   # Skip if npz/pth already generated (simulation and conversion done; VTU may have been removed)
   if [ -f "${config_dir}/phase_evolution.npz" ]; then
@@ -79,17 +143,49 @@ for config_dir in "${BASE_OUTPUT_DIR}"/config_*; do
   echo "[${config_name}] Running simulation with gen_random_cracks.py (from profile, no regeneration) ..."
   PENDING_COUNT=$((PENDING_COUNT + 1))
 
-  # Run simulation for this config only (from profile). By default the solver computes and writes
-  # phase field, displacement, strain, stress (linear elasticity on full domain; fractured region
-  # masked as NaN in step_data/videos). convert_vtu_to_data + generate_step_field_frames_and_videos
-  # run after the simulation to produce step_data.npz/.pth and disp/strain/stress evolution videos.
-  config_num=$(echo "${config_name}" | sed 's/config_0*//')
-  python3 gen_random_cracks.py \
-    --output_dir "${BASE_OUTPUT_DIR}" \
-    --load_profile \
-    --config_id "${config_num}" \
-    --plot_initial \
-    --plot_final
+  # Run simulation for this config only (from profile). Solver writes phase, displacement, strain, stress;
+  # post-process writes step_data.npz/.pth, evolution MP4s, and displacement_sensor33x33_32field_* (blurry |u|: 32×32 field, 33×33 dot overlay).
+
+  attempt=0
+  sim_ok=0
+  while [ "${attempt}" -lt "${SIM_MAX_ATTEMPTS}" ]; do
+    attempt=$((attempt + 1))
+    echo "[${config_name}] Simulation attempt ${attempt}/${SIM_MAX_ATTEMPTS} ..."
+
+    set +e
+    python3 gen_random_cracks.py \
+      --output_dir "${BASE_OUTPUT_DIR}" \
+      --load_profile \
+      --config_id "${config_num}" \
+      --plot_initial \
+      --plot_final
+    pyrc=$?
+    set -e
+
+    if [ "${pyrc}" -eq 0 ] && [ -f "${config_dir}/phase_evolution.npz" ]; then
+      sim_ok=1
+      echo "[${config_name}] Simulation completed (phase_evolution.npz present, python exit 0)."
+      break
+    fi
+
+    echo "[${config_name}] Incomplete or failed (python exit ${pyrc}, phase_evolution.npz: $([ -f "${config_dir}/phase_evolution.npz" ] && echo yes || echo no))."
+    if [ "${attempt}" -ge "${SIM_MAX_ATTEMPTS}" ]; then
+      echo "ERROR: [${config_name}] Giving up after ${SIM_MAX_ATTEMPTS} attempt(s). Fix the solver or raise SIM_MAX_ATTEMPTS."
+      exit 1
+    fi
+    echo "[${config_name}] Deleting failed config output and inserting a new random crack pattern for config_id ${config_num} ..."
+    python3 gen_random_cracks.py \
+      --output_dir "${BASE_OUTPUT_DIR}" \
+      --replace_failed_config \
+      --config_id "${config_num}" \
+      --plot_dpi 200 \
+      || { echo "ERROR: --replace_failed_config failed."; exit 1; }
+  done
+
+  if [ "${sim_ok}" -ne 1 ]; then
+    echo "ERROR: [${config_name}] Simulation did not succeed (unexpected)."
+    exit 1
+  fi
 
   # After npz/pth are generated, remove VTU/PVD to save space (npz/pth are used for plotting and training)
   if [ -f "${config_dir}/phase_evolution.npz" ]; then
@@ -100,9 +196,28 @@ for config_dir in "${BASE_OUTPUT_DIR}"/config_*; do
   echo "--------------------------------------------------------------------"
 done
 
+# Ensure fracture (phase) and displacement evolution MP4s exist whenever npz data is present.
+# This fixes configs skipped above (already had phase_evolution.npz), failed imageio/ffmpeg runs,
+# or manual deletion of videos while keeping npz after VTU cleanup.
+echo "--------------------------------------------------------------------"
+echo "Verifying / regenerating evolution videos from saved npz (phase, displacement, strain, stress, propagation, sensor blur)..."
+REGEN_EXTRA=()
+if [ "${REGENERATE_VIDEOS_FORCE:-0}" = "1" ]; then
+  REGEN_EXTRA=(--regenerate_videos_force)
+fi
+python3 gen_random_cracks.py \
+  --output_dir "${BASE_OUTPUT_DIR}" \
+  --regenerate_videos \
+  "${REGEN_EXTRA[@]}" \
+  || { echo "ERROR: Video verification/regeneration failed (install ffmpeg, imageio, imageio-ffmpeg)."; exit 1; }
+
 echo "===================================================================="
 echo "FracMech random crack simulations finished."
 echo "Total configuration folders inspected: ${TOTAL_COUNT}"
 echo "Configurations simulated in this job   : ${PENDING_COUNT}"
-echo "You can safely re-submit this script; configs with phase_evolution.npz are skipped."
+echo "Per-config outputs under ${BASE_OUTPUT_DIR}/config_NNN/: phase_evolution.npz, step_data.npz, *.mp4"
+echo "  (phase, displacement, strain, stress, propagation, displacement_sensor33x33_32field_evolution, frames_*)."
+echo "Re-submit is safe: existing phase_evolution.npz skips FEniCS; final step refreshes MP4s from npz."
+echo "Failed runs: up to SIM_MAX_ATTEMPTS=${SIM_MAX_ATTEMPTS} retries with a new random crack pattern."
+echo "Full re-sim: delete that config's phase_evolution.npz (and VTUs). Rebuild all videos only: REGENERATE_VIDEOS_FORCE=1 sbatch ..."
 echo "===================================================================="
