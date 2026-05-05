@@ -1,166 +1,233 @@
-# Machine Learning for Stress Evolution
+# Learning Phase-Field Crack Evolution with CNN2D-ConvGRU
 
-Train GRU models to predict stress tensor evolution in phase field fracture mechanics.
+Train a small spatiotemporal neural network to predict the evolution of the
+phase field `φ(x, y, t) ∈ [0, 1]` in 2D phase-field fracture simulations from
+the (sparse) measured displacement field `u(x, y, t) = (u_x, u_y)`.
 
-## Quick Start
+The setup mirrors what a Digital Image Correlation (DIC) experiment provides:
+the network sees only the surface displacement on a coarse sensor grid plus the
+recent history of the crack pattern, and is asked to predict the next phase-field
+snapshot.
 
-```bash
-# Step 1: Generate dataset
-cd ../examples
-./generate_test_dataset.sh  # Creates 3 test simulations (~5 min)
+## What the model learns
 
-# Step 2: Train model
-cd ../machine_learning
-./train_pipeline.sh  # Preprocess + Train
+For a target time step `k` in a single simulation:
+
+- **Input** (length `seq_len + 1 = 11`):
+  - For each of the previous `seq_len = 10` steps `k - seq_len ... k - 1`:
+    `[u_x, u_y, φ']` — sensor-blurred displacement and shifted phase field
+    `φ' = φ + 1 ∈ [1, 2]`.
+  - At the current step `k`: `[u_x_k, u_y_k, 0]` — the new displacement is
+    revealed but the unknown phase is masked with zero.
+- **Target**: the shifted phase field `φ'_k ∈ [1, 2]` at the same step.
+
+Shifting `φ → φ + 1` keeps the output strictly positive so that the network
+never has to push values across zero, which empirically stabilises training.
+At evaluation time predictions are clamped to `[1, 2]` and shifted back to
+`[0, 1]` for plotting.
+
+The displacement is not used at full resolution: it is first downsampled to a
+`sensor_n × sensor_n` grid (default `32 × 32`) and bilinearly upsampled back to
+`H × W`, mimicking a coarse DIC subset density. Displacement components are
+normalised by their global maximum absolute value over the training set.
+
+## Pipeline at a glance
+
+```
+random_cracks simulator                CNN2D-ConvGRU trainer / evaluator
+(examples/gen_random_cracks.py)         (machine_learning/ml/...)
+        │                                          │
+        ▼                                          │
+examples/ResultsDir_random_cracks/                 │
+└── config_XXX/                                    │
+    ├── step_data.npz       (phase_field, displacement, ...)
+    ├── phase_evolution.npz                        │
+    ├── *.mp4 (visualisations)                     │
+    │                                              ▼
+    └─── PhaseDynamicsDataset → CNN2D_ConvGRU → results_phase_convgru/
+                                                ├── models/best_phase_convgru.pth
+                                                ├── loss_plot.png
+                                                ├── parity_plot.png
+                                                ├── field_comparison_config_*.png
+                                                ├── train_losses.json
+                                                └── train_config.json
 ```
 
-Results saved to `results_stress/ckpt_best.pth`.
-
-## Dataset Requirements
-
-VTU files must contain stress tensor components:
-- `sigma_xx`, `sigma_yy`, `sigma_zz`, `sigma_xy`, `sigma_xz`, `sigma_yz`
-- `phi` (phase field), `epsilon_*` (strain), `displacement`
-
-**If you get "sigma_xx not found"**: Regenerate dataset with updated code:
-```bash
-cd ../examples
-./generate_test_dataset.sh
-# OR
-python3 generate_geomat_dataset.py --num-sims 20
-```
-
-## File Structure
+## Directory layout
 
 ```
 machine_learning/
-├── preprocess_vtu_to_stress_images.py   # VTU → NPY (6 stress channels)
-├── train_stress_evolution.py            # GRU training
-├── train_pipeline.sh                    # Unified pipeline
-├── dataset_stress_images/               # Preprocessed data (generated)
-│   └── sim_*/phi*.npy                   # Shape: (6, H, W)
-└── results_stress/                      # Training outputs (generated)
-    ├── ckpt_best.pth                    # Best checkpoint
-    └── loss_curve.png                   # Training visualization
+├── README.md
+├── submit/
+│   ├── train_model.sh           # SLURM-ready trainer entrypoint
+│   └── eval_model.sh            # Per-config evaluation entrypoint
+├── ml/
+│   ├── train_phase_convgru.py   # Dataset, training loop, plot_only mode
+│   ├── eval_crack_gru.py        # Roll-out evaluation on a single config
+│   ├── models/
+│   │   └── cnn2d_convgru.py     # CNN encoder → ConvGRU → CNN decoder
+│   └── to_be_del/               # Legacy scripts (not part of the active pipeline)
+├── results_phase_convgru/       # Training outputs (created on first run)
+│   ├── models/best_phase_convgru.pth
+│   ├── loss_plot.png
+│   ├── parity_plot.png
+│   ├── field_comparison_config_*.png
+│   ├── train_losses.json
+│   └── train_config.json
+└── bash_logs/                   # SLURM stdout/stderr (created on first run)
 ```
 
-## Usage
-
-### Full Pipeline
-```bash
-./train_pipeline.sh
-```
-
-### Step-by-Step
-
-**Preprocessing only:**
-```bash
-./train_pipeline.sh --preprocess-only
-```
-
-**Training only:**
-```bash
-./train_pipeline.sh --train-only
-```
-
-**Manual execution:**
-```bash
-# Preprocess
-python3 preprocess_vtu_to_stress_images.py \
-    --dataset-root ../examples/dataset_geomaterial_crops_test \
-    --output-dir dataset_stress_images \
-    --img-size 128 128 \
-    --num-sims 3
-
-# Train
-python3 train_stress_evolution.py \
-    --dataset-root dataset_stress_images \
-    --single-sim sim_000 \
-    --epochs 50 \
-    --hist-len 5 \
-    --lr 0.001
-```
-
-## Configuration
-
-Edit `train_pipeline.sh`:
+All shell scripts are written so that you submit / launch them **from the
+`machine_learning/` directory**:
 
 ```bash
-DATASET_ROOT="../examples/dataset_geomaterial_crops_test"
-OUTPUT_DIR="dataset_stress_images"
-IMG_SIZE="128 128"     # Reduce to "64 64" if OOM
-NUM_SIMS=3
-SINGLE_SIM="sim_000"
-EPOCHS=50
-HIST_LEN=5
-LR=0.001
+cd machine_learning
+sbatch submit/train_model.sh           # SLURM
+# or, for an interactive run:
+bash   submit/train_model.sh
 ```
 
-## Model Architecture
+The script auto-resolves `machine_learning/` regardless of where it was
+launched, so all relative paths (`ml/`, `../examples/...`, `results_phase_convgru/`,
+`bash_logs/`) work uniformly.
 
-**Input**: Sequence of 5 stress tensor snapshots `(B, 5, 6, H, W)`  
-**Output**: Next timestep stress tensor `(B, 6, H, W)`
+## Quick start
 
-```
-Conv Encoder → ConvGRU → Conv Decoder
-(B, 5, 6, H, W) → (B, 5, 32, H, W) → (B, 64, H, W) → (B, 6, H, W)
-```
+### 1. Generate (or symlink) the simulation dataset
 
-6 channels: σ_xx, σ_yy, σ_zz, σ_xy, σ_xz, σ_yz
+The trainer expects a directory of completed random-crack simulations under
+`examples/ResultsDir_random_cracks/config_XXX/`, each containing at least
+`step_data.npz` and `phase_evolution.npz`. See `examples/gen_random_cracks.py`
+and `examples/submit_gen_dat.sh` for the generator.
 
-## Using Trained Model
+By default the trainer uses configs `001..050` for training and `051..055` for
+testing — adjust via the CLI flags below if you generated a different range.
 
-```python
-import torch
-import numpy as np
-from src.machine_learning_lite import Model
+### 2. Train
 
-# Load model
-model = Model(C_in=6, C_lat=32, C_hid=64, C_out=6, hist_len=5)
-ckpt = torch.load('results_stress/ckpt_best.pth')
-model.load_state_dict(ckpt['model'])
-model.eval()
-
-# Load sequence (5 timesteps)
-stress_seq = torch.from_numpy(np.stack([
-    np.load(f'dataset_stress_images/sim_000/phi{i:06d}.npy')
-    for i in range(5)
-])).unsqueeze(0)  # (1, 5, 6, H, W)
-
-# Predict
-with torch.no_grad():
-    next_stress = model(stress_seq)  # (1, 6, H, W)
-
-sigma_xx = next_stress[0, 0].numpy()  # (H, W)
+```bash
+cd machine_learning
+sbatch submit/train_model.sh
 ```
 
-## Data Format
+This wraps the following invocation (defaults shown):
 
-**NPY files**: Shape `(6, H, W)`
-- `[0]` = σ_xx, `[1]` = σ_yy, `[2]` = σ_zz
-- `[3]` = σ_xy, `[4]` = σ_xz, `[5]` = σ_yz
+```bash
+python3 ml/train_phase_convgru.py \
+    --data_root ../examples/ResultsDir_random_cracks \
+    --output_dir ./results_phase_convgru \
+    --train_first_config 1   --train_last_config 50 \
+    --test_first_config  51  --test_last_config  55 \
+    --seq_len 10 --sensor_n 32 --hidden_channels 32 \
+    --n_epochs 100 --batch_size 2 --learning_rate 1e-3 \
+    --cache_size 64 --device cuda
+```
 
-**Checkpoint**: Contains `model`, `epoch`, `test_loss`, `hist_len`, `img_size`
+During training the script writes per-epoch logs to stdout and continually
+updates:
 
-## Performance
+- `results_phase_convgru/models/best_phase_convgru.pth` — best test-loss
+  checkpoint (model state + train-time config + displacement scale).
+- `results_phase_convgru/train_losses.json` and `train_config.json`.
+- `results_phase_convgru/loss_plot.png`, `parity_plot.png`.
 
-| Metric | Value |
-|--------|-------|
-| Preprocessing | 30-60 sec/simulation |
-| Training | 10-30 sec/epoch (GPU) |
-| Test loss | 1e-4 to 1e-3 |
-| Model size | 1-2 MB |
-| Inference | <10 ms/timestep (GPU) |
+### 3. Regenerate evaluation plots only
+
+If a checkpoint and `train_config.json` already exist, you can skip training
+and recompute the diagnostic plots (loss, parity, and 2×3 field comparison):
+
+```bash
+python3 ml/train_phase_convgru.py \
+    --output_dir ./results_phase_convgru \
+    --plot_only \
+    --eval_config_id 51
+```
+
+Predictions are clamped to `[1, 2]` before plotting. The field comparison shows
+ground-truth vs. predicted `φ` at three uniformly-sampled steps from the chosen
+test config.
+
+### 4. Roll-out evaluation on a single simulation
+
+```bash
+cd machine_learning
+bash submit/eval_model.sh \
+    results_phase_convgru/models/best_phase_convgru.pth \
+    51                                   # config id (or "config_051")
+```
+
+This calls `ml/eval_crack_gru.py` to predict step-by-step, then writes per-step
+True/Pred/|Error| figures, a multi-row summary PNG, and an `.mp4` animation
+into `eval_output/config_051/` (override with the third positional arg or
+`EVAL_OUTPUT_DIR=...`). Final MSE / RMSE / R² are printed at the end.
+
+## Model architecture
+
+`ml/models/cnn2d_convgru.py :: CNN2D_ConvGRU` — a compact encoder/ConvGRU/
+decoder stack that operates fully convolutionally and is therefore agnostic
+to the spatial resolution `H × W` (set automatically from the dataset).
+
+```
+input  (B, T+1, 3, H,   W)        # 3 channels: u_x, u_y, φ'
+        │
+        ▼  Conv 3×3 → GN → ReLU → Conv 3×3 stride 2 → GN → ReLU → Conv 3×3 → GN → ReLU
+encoder (B, T+1, C_hid, H/2, W/2)  # default C_hid = 32
+        │
+        ▼  ConvGRUCell (kernel 3×3) unrolled over T+1 steps
+GRU h_T (B, C_hid, H/2, W/2)
+        │
+        ▼  ConvT 2×2 stride 2 → GN → ReLU → Conv 3×3 → GN → ReLU → Conv 3×3
+output (B, 1, H, W)                # predicted shifted phase φ'_k
+```
+
+Training uses MSE on `φ'` with the Adam optimiser. Optional FiLM stress
+conditioning is implemented in the model but disabled here (`use_stress=False`).
+
+## Key CLI flags
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `--data_root` | _required_ | Root containing `config_XXX/` simulation folders |
+| `--output_dir` | `./results_phase_convgru` | Where checkpoints, plots, and JSON logs go |
+| `--train_first_config` / `--train_last_config` | `1` / `50` | Inclusive range of training configs |
+| `--test_first_config`  / `--test_last_config`  | `51` / `55` | Inclusive range of test configs |
+| `--seq_len` | `10` | Number of past steps fed to the ConvGRU |
+| `--sensor_n` | `32` | Sensor grid resolution used to blur the displacement input |
+| `--hidden_channels` | `32` | ConvGRU/encoder hidden channel count `C_hid` |
+| `--n_epochs` | `100` | Training epochs |
+| `--batch_size` | `2` | Batch size (each item is a full `H × W` snapshot) |
+| `--learning_rate` | `1e-3` | Adam learning rate |
+| `--weight_decay` | `0.0` | Adam weight decay |
+| `--cache_size` | `64` | Per-config in-memory cache for faster epoch iteration |
+| `--device` | `cuda` | `cuda` or `cpu` |
+| `--plot_only` | off | Skip training; regenerate plots from saved artifacts |
+| `--eval_config_id` | first test cfg | Config used for the field-comparison plot |
+
+## Outputs
+
+- **`loss_plot.png`** — per-epoch train / test MSE on `φ'`, log-y.
+- **`parity_plot.png`** — predicted vs. ground-truth `φ'` over the entire test
+  set with `R²` annotation.
+- **`field_comparison_config_XXX.png`** — 2-row × 3-column grid: top row
+  ground-truth `φ`, bottom row prediction, at three uniformly-sampled time
+  steps from the chosen test config.
+- **`train_losses.json`** — `{train_losses: [...], test_losses: [...], best_test_loss}`.
+- **`train_config.json`** — full CLI args + `train_config_ids`, `test_config_ids`,
+  `disp_scale`, and `phase_shift = 1.0` so evaluation can faithfully reproduce
+  the training pre-processing.
+- **`models/best_phase_convgru.pth`** — best-test-loss checkpoint, with the
+  same metadata embedded.
 
 ## Troubleshooting
 
-**"sigma_xx not found"**: Regenerate dataset (see Dataset Requirements)
-
-**"CUDA out of memory"**: Set `IMG_SIZE="64 64"` in `train_pipeline.sh`
-
-**"No simulations found"**: Run preprocessing first: `./train_pipeline.sh --preprocess-only`
-
-## References
-
-- Dataset generation: `../examples/generate_geomat_dataset.py`
-- Model architecture: `../src/machine_learning_lite.py`
+- **"No completed config directories found in ..."** — verify `--data_root`
+  points at `examples/ResultsDir_random_cracks` (or wherever your simulator
+  output is) and that each `config_XXX/` contains both `step_data.npz` and
+  `phase_evolution.npz`.
+- **"--eval_config_id N is not in the test set ..."** — the requested config
+  id was not part of `--test_first_config..--test_last_config` at training
+  time; pick one from `train_config.json :: test_config_ids`.
+- **"CUDA out of memory"** — drop `--batch_size` to 1, lower `--hidden_channels`
+  (e.g. 16), or reduce `--cache_size`.
+- **SLURM logs missing** — `bash_logs/` must exist under `machine_learning/`
+  before `sbatch` is invoked (the script also creates it for the next run).
