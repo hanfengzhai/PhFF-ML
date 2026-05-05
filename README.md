@@ -1,44 +1,60 @@
 # Phase-Field Fracture Modeling using Machine Learning
 
----
+A FEniCS-based phase-field fracture solver for geomaterials, paired with a
+ConvGRU surrogate that learns crack evolution from sparse displacement
+measurements.
 
-This repository provides an implementation of phase-field fracture mechanics for geo-materials using the FEniCS finite element framework. The formulation is based on the approach by [Hirshikesh et al.](https://doi.org/10.1016/j.compositesb.2019.04.003), and further extended to simulate complex fracture patterns in digital rocks & geomaterials.
+Phase-field formulation follows
+[Hirshikesh et al.](https://doi.org/10.1016/j.compositesb.2019.04.003).
 
-# Key question to be answered:
-Given a final fractured porous media and some measurements of the displacements on the boundaries, what could be the loading path and fracturing process?
+## Key question
 
-## Overview
+Given a final fractured porous medium and boundary-displacement measurements,
+can we recover the loading path and fracture history?
 
-- **Phase-field fracture modeling:** Captures both crack initiation and propagation using a variational formulation.
-- **FEniCS-based simulation:** Leverages the powerful FEniCS Project for finite element analysis and meshing.
-- **Demo Cases:** Includes several `demo_*` scripts to showcase different fracture scenarios (e.g., slit cracks, spherical holes).
-- **Parameter Flexibility:** Easily adjust material properties, fracture energy, length scale, and precrack geometry via command-line arguments.
-- **Visualization Tools:** Comes with utilities to visualize the phase field, digital rock microstructure, and force-displacement responses.
+## Repository layout
 
-## TODO:
-* 1. implement multi-material calculation for geomaterials in 2D
-* 2. extend the fracture simulations to 3D
-* 3. create the linear elasticity code for calculating the shear and bulk modulus of the overall rock in a homogenized sense.
-* 4. create a case to examine the gassman theory of digital rocks for fluid saturation
-* 5. create a case to calculate the permeability of the overall digital rocks
-* 6. create a case for calculating Vp & Vs to estimate effects of anisotropy
-* 7. create a case for numerical analysis -> effects of mesh size & orders
+| Folder | Purpose |
+|--------|---------|
+| `src/` | FEniCS phase-field fracture solver and shared utilities |
+| `examples/` | Demo simulations (slit cracks, holes, random pre-cracks, digital rocks) |
+| `data_geomat/` | Digital-rock microstructure pre-processing |
+| `machine_learning/` | CNN2D-ConvGRU surrogate for phase-field evolution — see [`machine_learning/README.md`](machine_learning/README.md) |
+| `evaluations/` | Post-hoc analysis and figures |
 
-## Getting Started
+## Quick start
 
-1. **Installation:**  
-   Ensure you have FEniCS, mshr, NumPy, Matplotlib, and other dependencies installed. For example, using conda:
-   ```bash
-   conda install -c conda-forge fenics mshr numpy matplotlib
+```bash
+# 1. Install (conda + FEniCS toolchain)
+conda install -c conda-forge fenics mshr numpy matplotlib
 
+# 2. Run a demo phase-field simulation
+python3 examples/demo_fracture_sim.py
+
+# 3. Generate a random-crack training set
+python3 examples/gen_random_cracks.py
+
+# 4. Train the ConvGRU surrogate (submit from machine_learning/)
+cd machine_learning && sbatch submit/train_model.sh
+```
+
+## TODO
+
+1. Multi-material 2D phase-field for geomaterials
+2. Extend the fracture solver to 3D
+3. Linear elasticity for homogenised shear / bulk moduli
+4. Gassmann fluid-saturation case on digital rocks
+5. Permeability estimation on digital rocks
+6. Vp / Vs anisotropy case
+7. Mesh-size and element-order convergence study
 
 ## Contact
 
-> **Author:** Hanfeng Zhai  
-> **Affiliation:** Department of Mechanical Engineering, Stanford University  
-> **Email:** `hzhai@stanford.edu`  
+**Hanfeng Zhai** — Department of Mechanical Engineering, Stanford University
+— `hzhai@stanford.edu`
 
 ## References
 
-> * FEniCS Project: https://fenicsproject.org/  
-> * Martínez-Pañeda, E., et al. [Phase Field Fracture Implementation in FEniCS](https://www.empaneda.com/codes/#:~:text=PHASE%20FIELD%20FRACTURE%20IMPLEMENTATION,(.zip%20file))
+- FEniCS Project: <https://fenicsproject.org/>
+- Martínez-Pañeda, E., et al.
+  [Phase-field fracture implementation in FEniCS](https://www.empaneda.com/codes/#:~:text=PHASE%20FIELD%20FRACTURE%20IMPLEMENTATION,(.zip%20file))
