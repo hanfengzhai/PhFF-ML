@@ -19,6 +19,9 @@ __pycache__/
 machine_learning/dataset_phase_images/
 machine_learning/dataset_boundary_conditions/
 machine_learning/results_phase_evolution/
+data_geomat.zip
+examples/2bdel/dataset_geomaterial_crops/
+examples/data_geomat_random_load/
 
 # LaTeX auxiliary files
 *.fls

@@ -7,8 +7,8 @@
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=4
 #SBATCH --time=100-00:00:00
-mkdir -p bash_logs
 # Train CNN2D-ConvGRU phase dynamics model on random-crack simulations.
+# Submit from machine_learning/ (sbatch submit/train_model.sh).
 # Data root: ../examples/ResultsDir_random_cracks
 # Training data: completed config_001 ... config_050.
 # Testing data: completed config_051 ... config_055.
@@ -17,9 +17,11 @@ mkdir -p bash_logs
 
 set -e
 
-# When running under SLURM, job cwd can be the spool dir; use submit dir so paths resolve.
-SCRIPT_DIR="${SLURM_SUBMIT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}"
-cd "$SCRIPT_DIR" || exit 1
+# Always run from the machine_learning/ directory (parent of submit/), so that
+# all relative paths below behave the same whether launched via sbatch or directly.
+ML_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ML_DIR" || exit 1
+mkdir -p bash_logs
 
 DATA_ROOT="../examples/ResultsDir_random_cracks"
 OUTPUT_DIR="./results_phase_convgru"

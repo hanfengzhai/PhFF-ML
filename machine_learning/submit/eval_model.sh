@@ -1,7 +1,8 @@
 #!/bin/bash
 # Evaluate a trained crack GRU model on a single simulation (config).
+# Submit/run from machine_learning/ (e.g. ./submit/eval_model.sh ...).
 # Usage:
-#   ./eval_model.sh <model_path> <config_id> [output_dir]
+#   ./submit/eval_model.sh <model_path> <config_id> [output_dir]
 #   CONFIG_ID can be an integer (e.g. 1) or config name (e.g. config_001).
 #   Output: figures (True/Pred/Error per step), summary PNG, and video.
 #
@@ -10,8 +11,10 @@
 #   EVAL_OUTPUT_DIR - override output directory
 set -e
 
-SCRIPT_DIR="${SLURM_SUBMIT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}"
-cd "$SCRIPT_DIR" || exit 1
+# Always run from the machine_learning/ directory (parent of submit/), so that
+# all relative paths below behave the same whether launched via sbatch or directly.
+ML_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ML_DIR" || exit 1
 
 DATA_ROOT="${DATA_ROOT:-../examples/ResultsDir_random_cracks}"
 MODEL_PATH="${1:?Usage: $0 <model_path> <config_id> [output_dir]}"
@@ -22,11 +25,11 @@ if [ -n "${EVAL_OUTPUT_DIR:-}" ]; then
     OUTPUT_DIR="${EVAL_OUTPUT_DIR}"
 fi
 
-# Resolve paths when run under SLURM (cwd may be spool dir)
-if [[ "$DATA_ROOT" == ../* ]]; then
-    DATA_ROOT_ABS="$SCRIPT_DIR/$DATA_ROOT"
-else
+# Resolve DATA_ROOT to an absolute path (interpreted relative to machine_learning/).
+if [[ "$DATA_ROOT" == /* ]]; then
     DATA_ROOT_ABS="$DATA_ROOT"
+else
+    DATA_ROOT_ABS="$ML_DIR/$DATA_ROOT"
 fi
 DATA_ROOT_ABS="$(cd "$DATA_ROOT_ABS" 2>/dev/null && pwd || echo "$DATA_ROOT_ABS")"
 
