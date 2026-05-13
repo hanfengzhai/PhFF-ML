@@ -591,10 +591,10 @@ class PhaseDispTrainer:
                                    vmin=0.0, vmax=1.0)
         self.plot_field_comparison(truths["ux"], preds["ux"], r"$u_x$", r"$u_x$ [mm]",
                                    os.path.join(out_dir, f"field_comparison_ux_config_{desired_id:03d}.png"),
-                                   vmin=ux_lo, vmax=ux_hi)
+                                   vmin=ux_lo, vmax=ux_hi, remove_white_speckles=True)
         self.plot_field_comparison(truths["uy"], preds["uy"], r"$u_y$", r"$u_y$ [mm]",
                                    os.path.join(out_dir, f"field_comparison_uy_config_{desired_id:03d}.png"),
-                                   vmin=uy_lo, vmax=uy_hi)
+                                   vmin=uy_lo, vmax=uy_hi, remove_white_speckles=True)
         print(f"Saved field comparisons for config_id={desired_id}, steps={chosen}")
 
     def fit(self):
@@ -873,76 +873,84 @@ class PhaseDispTrainer:
     @staticmethod
     def plot_losses(history, path):
         ensure_plot_style()
-        has_disp_components = "train_disp_objective" in history and history.get("train_disp_objective")
-        ncols = 3 if has_disp_components else 2
-        fig, axes = plt.subplots(1, ncols, figsize=(15 if has_disp_components else 11, 4.5))
-        if ncols == 2:
-            axes = np.asarray(axes)
+        fig, axes = plt.subplots(1, 3, figsize=(16, 4.5))
+        axes = np.asarray(axes)
         if "train_phi" in history and "train_u_total" in history:
             epochs = np.arange(1, len(history["train_phi"]) + 1)
-            axes[0].plot(epochs, history["train_phi"], color="tab:blue", label=r"Train $\phi'$ NN")
+            axes[0].plot(epochs, history["train_phi"], color="darkblue", label="Training set")
             if history.get("test_phi"):
-                axes[0].plot(epochs, history["test_phi"], color="tab:red", label=r"Test $\phi'$ NN")
+                axes[0].plot(epochs, history["test_phi"], color="tab:red", linestyle="--", label="Testing set")
             axes[0].set_xlabel("Epoch", fontsize=15)
-            axes[0].set_ylabel(r"$\phi'$ NN loss (MSE)", fontsize=15)
-            axes[0].set_yscale("log")
-            axes[0].tick_params(axis="both", labelsize=15)
-            axes[0].grid(True, alpha=0.3)
-            axes[0].legend(fontsize=13)
-
-            for key, color, label, ls in (
-                    ("train_ux", "tab:blue", r"Train $u_x$", "-"),
-                    ("test_ux", "tab:blue", r"Test $u_x$", "--"),
-                    ("train_uy", "tab:green", r"Train $u_y$", "-"),
-                    ("test_uy", "tab:green", r"Test $u_y$", "--")):
-                if key in history and history[key]:
-                    axes[1].plot(epochs, history[key], color=color, linestyle=ls, label=label)
-            axes[1].set_xlabel("Epoch", fontsize=15)
-            axes[1].set_ylabel(r"$u_x/u_y$ NN loss (MSE)", fontsize=15)
-            axes[1].set_yscale("log")
-            axes[1].tick_params(axis="both", labelsize=15)
-            axes[1].grid(True, alpha=0.3)
-            axes[1].legend(fontsize=12)
-            if has_disp_components:
-                axes[2].plot(epochs, history["train_disp_objective"], color="tab:blue", label="Train objective")
-                if history.get("test_disp_objective"):
-                    axes[2].plot(epochs, history["test_disp_objective"], color="tab:red", label="Test objective")
-                for key, color, label in (
-                        ("test_disp_solid", "tab:green", "Test solid"),
-                        ("test_disp_interface", "tab:orange", "Test interface"),
-                        ("test_disp_fracture", "tab:purple", "Test fracture"),
-                        ("test_disp_coeff_reg", "tab:brown", "Test coeff-reg")):
-                    if key in history and history[key]:
-                        axes[2].plot(epochs, history[key], color=color, linestyle="--", label=label)
-                axes[2].set_xlabel("Epoch", fontsize=15)
-                axes[2].set_ylabel("Displacement objective terms", fontsize=15)
-                axes[2].set_yscale("log")
-                axes[2].tick_params(axis="both", labelsize=15)
-                axes[2].grid(True, alpha=0.3)
-                axes[2].legend(fontsize=10)
-        else:
-            # Backward-compatible plotting for legacy train_losses.json files.
-            epochs = np.arange(1, len(history["train_total"]) + 1)
-            axes[0].plot(epochs, history["train_total"], color="blue", label="Train")
-            if history.get("test_total"):
-                axes[0].plot(epochs, history["test_total"], color="tab:red", label="Test")
-            axes[0].set_xlabel("Epoch", fontsize=15)
-            axes[0].set_ylabel(r"Loss $\mathcal{L}(\phi', u_x, u_y)$ (weighted MSE)", fontsize=15)
+            axes[0].set_ylabel(r"$\mathcal{L}(\phi')$", fontsize=15)
             axes[0].set_yscale("log")
             axes[0].tick_params(axis="both", labelsize=15)
             axes[0].grid(True, alpha=0.3)
             axes[0].legend(fontsize=15)
-            for key, color, label in (("test_phi", "tab:red", r"$\phi'$"),
-                                      ("test_ux", "tab:blue", r"$u_x$"),
-                                      ("test_uy", "tab:green", r"$u_y$")):
+
+            for key, color, label, ls in (
+                    ("train_ux", "darkblue", r"Train $u_x$", "-"),
+                    ("test_ux", "tab:red", r"Test $u_x$", "--")):
                 if key in history and history[key]:
-                    axes[1].plot(epochs, history[key], color=color, label=label)
+                    axes[1].plot(epochs, history[key], color=color, linestyle=ls, label=label)
             axes[1].set_xlabel("Epoch", fontsize=15)
-            axes[1].set_ylabel("Test loss components", fontsize=15)
+            axes[1].set_ylabel(r"$\mathcal{L}(u_x')$", fontsize=15)
+            axes[1].set_yscale("log")
+            axes[1].tick_params(axis="both", labelsize=15)
+            axes[1].grid(True, alpha=0.3)
+
+            for key, color, label, ls in (
+                    ("train_uy", "darkblue", r"Train $u_y$", "-"),
+                    ("test_uy", "tab:red", r"Test $u_y$", "--")):
+                if key in history and history[key]:
+                    axes[2].plot(epochs, history[key], color=color, linestyle=ls, label=label)
+            axes[2].set_xlabel("Epoch", fontsize=15)
+            axes[2].set_ylabel(r"$\mathcal{L}(u_y')$", fontsize=15)
+            axes[2].set_yscale("log")
+            axes[2].tick_params(axis="both", labelsize=15)
+            axes[2].grid(True, alpha=0.3)
+        else:
+            # Backward-compatible plotting for legacy train_losses.json files.
+            epochs = np.arange(1, len(history["train_total"]) + 1)
+            axes[0].plot(epochs, history["train_total"], color="darkblue", label="Train")
+            if history.get("test_total"):
+                axes[0].plot(epochs, history["test_total"], color="tab:red", linestyle="--", label="Test")
+            axes[0].set_xlabel("Epoch", fontsize=15)
+            axes[0].set_ylabel(r"$\mathcal{L}(\phi')$", fontsize=15)
+            axes[0].set_yscale("log")
+            axes[0].tick_params(axis="both", labelsize=15)
+            axes[0].grid(True, alpha=0.3)
+            axes[0].legend(fontsize=15)
+
+            if "train_ux" in history and history["train_ux"]:
+                axes[1].plot(epochs, history["train_ux"], color="darkblue", label=r"Train $u_x$")
+            if "test_ux" in history and history["test_ux"]:
+                axes[1].plot(epochs, history["test_ux"], color="tab:red", linestyle="--", label=r"Test $u_x$")
+            axes[1].set_xlabel("Epoch", fontsize=15)
+            axes[1].set_ylabel(r"$\mathcal{L}(u_x')$", fontsize=15)
             axes[1].set_yscale("log")
             axes[1].tick_params(axis="both", labelsize=15)
             axes[1].grid(True, alpha=0.3)
             axes[1].legend(fontsize=15)
+
+            if "train_uy" in history and history["train_uy"]:
+                axes[2].plot(epochs, history["train_uy"], color="darkblue", label=r"Train $u_y$")
+            if "test_uy" in history and history["test_uy"]:
+                axes[2].plot(epochs, history["test_uy"], color="tab:red", linestyle="--", label=r"Test $u_y$")
+            axes[2].set_xlabel("Epoch", fontsize=15)
+            axes[2].set_ylabel(r"$\mathcal{L}(u_y')$", fontsize=15)
+            axes[2].set_yscale("log")
+            axes[2].tick_params(axis="both", labelsize=15)
+            axes[2].grid(True, alpha=0.3)
+            axes[2].legend(fontsize=15)
+
+            # Keep compatibility with files that only store test channels.
+            for key, color, label in (("test_phi", "tab:red", r"Test $\phi'$"),
+                                      ("test_ux", "tab:red", r"Test $u_x$"),
+                                      ("test_uy", "tab:red", r"Test $u_y$")):
+                if key in history and history[key]:
+                    if key == "test_phi":
+                        axes[0].plot(epochs, history[key], color=color, linestyle="--", label=label)
+                        axes[0].legend(fontsize=15)
         fig.tight_layout()
         fig.savefig(path, dpi=200)
         plt.close(fig)
@@ -978,11 +986,45 @@ class PhaseDispTrainer:
         plt.close(fig)
 
     @staticmethod
+    def _despeckle_zero_crossing_artifacts(field, zero_band_rel=0.02, neighbor_factor=2.0):
+        """Remove isolated near-zero speckles for cleaner displacement contours."""
+        arr = np.asarray(field, dtype=np.float32).copy()
+        if not np.isfinite(arr).all():
+            finite = np.isfinite(arr)
+            fill = float(np.nanmedian(arr[finite])) if finite.any() else 0.0
+            arr[~finite] = fill
+        span = float(arr.max() - arr.min())
+        if span <= 0.0:
+            return arr
+        zero_band = max(float(zero_band_rel) * span, 1e-12)
+        p = np.pad(arr, 1, mode="edge")
+        neigh_mean = (
+            p[:-2, :-2] + p[:-2, 1:-1] + p[:-2, 2:] +
+            p[1:-1, :-2] +                 p[1:-1, 2:] +
+            p[2:, :-2] + p[2:, 1:-1] + p[2:, 2:]
+        ) / 8.0
+        near_zero = np.abs(arr) <= zero_band
+        strong_neighbor = np.abs(neigh_mean) >= (neighbor_factor * zero_band)
+        disagree = np.abs(arr - neigh_mean) >= (neighbor_factor * zero_band)
+        mask = near_zero & strong_neighbor & disagree
+        # Avoid boundary artifacts from padding-based neighborhoods.
+        mask[[0, -1], :] = False
+        mask[:, [0, -1]] = False
+        arr[mask] = neigh_mean[mask]
+        return arr
+
+    @staticmethod
     def plot_field_comparison(truths, preds, label, cbar_label, path,
-                              vmin=None, vmax=None, cmap="seismic"):
+                              vmin=None, vmax=None, cmap="seismic",
+                              remove_white_speckles=False):
         ensure_plot_style()
         truths, preds = np.asarray(truths), np.asarray(preds)
         assert truths.shape == preds.shape, "truths and preds must have identical shapes"
+        if remove_white_speckles:
+            truths = np.stack(
+                [PhaseDispTrainer._despeckle_zero_crossing_artifacts(t) for t in truths], axis=0)
+            preds = np.stack(
+                [PhaseDispTrainer._despeckle_zero_crossing_artifacts(p) for p in preds], axis=0)
         n_cols = truths.shape[0]
         H, W = truths.shape[-2], truths.shape[-1]
         if vmin is None:
