@@ -1,35 +1,63 @@
 # Learning Phase-Field Crack Evolution with CNN2D-ConvGRU
 
-Train a small spatiotemporal neural network to predict the evolution of the
-phase field `φ(x, y, t) ∈ [0, 1]` in 2D phase-field fracture simulations from
-the (sparse) measured displacement field `u(x, y, t) = (u_x, u_y)`.
+Train a small spatiotemporal neural network to jointly predict the next-step
+phase field `φ(x, y, t) ∈ [0, 1]` **and** the next-step displacement
+components `(u_x, u_y)` from a short history of (sparse) measured displacement
+plus past phase fields.
 
 The setup mirrors what a Digital Image Correlation (DIC) experiment provides:
-the network sees only the surface displacement on a coarse sensor grid plus the
-recent history of the crack pattern, and is asked to predict the next phase-field
-snapshot.
+the network sees only the surface displacement on a coarse sensor grid plus
+the recent history of the crack pattern, and is asked to forecast the
+high-resolution next snapshot — both the crack itself and the displacement
+field that drives it.
+
+## Current model (2026 update)
+
+The active displacement pipeline in `ml/train_convgru.py` is now:
+
+- Three independent `CNN2D_ConvGRU` networks run in parallel:
+  - `phi` network predicts `phi'`.
+  - `ux` network predicts normalized `u_x`.
+  - `uy` network predicts normalized `u_y`.
+- The `phi` prediction branch is kept unchanged from the previous setup.
+- The displacement networks now ingest full `[u_x, u_y, phi]` history, plus
+  sparse current-step displacement measurement.
+- Mask-aware enforcement keeps fractured-region displacement near zero physical value
+  (which corresponds to normalized midpoint `1.5`).
+- Per-step displacement normalization factors are saved to `norm_cache_per_step.npz`.
+
+Recommended launcher:
+
+```bash
+sbatch machine_learning/submit/train_model.sh
+```
+
+ROM ablation launchers are retained in the repo for archival reference, but the
+active training path no longer uses POD/FNO displacement heads.
 
 ## What the model learns
 
 For a target time step `k` in a single simulation:
 
-- **Input** (length `seq_len + 1 = 11`):
-  - For each of the previous `seq_len = 10` steps `k - seq_len ... k - 1`:
-    `[u_x, u_y, φ']` — sensor-blurred displacement and shifted phase field
-    `φ' = φ + 1 ∈ [1, 2]`.
-  - At the current step `k`: `[u_x_k, u_y_k, 0]` — the new displacement is
-    revealed but the unknown phase is masked with zero.
-- **Target**: the shifted phase field `φ'_k ∈ [1, 2]` at the same step.
+- **`phi` network input** (`x_phi`, length `seq_len + 1`):
+  - Previous `seq_len` steps: `[|u|_sparse, φ']`
+  - Current step `k`: `[|u|_sparse_k, 0]`
+- **`ux`/`uy` network input** (`x_disp`, length `seq_len + 1`):
+  - Previous `seq_len` steps: `[u_x_norm, u_y_norm, φ']`
+  - Current step `k`: `[u_x_sparse_norm, u_y_sparse_norm, 0]`
+- **Targets** (three channels at full resolution):
+  - `φ'_k ∈ [1, 2]`
+  - `u_x_k_norm ∈ [1, 2]`
+  - `u_y_k_norm ∈ [1, 2]`
 
-Shifting `φ → φ + 1` keeps the output strictly positive so that the network
-never has to push values across zero, which empirically stabilises training.
-At evaluation time predictions are clamped to `[1, 2]` and shifted back to
-`[0, 1]` for plotting.
+Here `φ' = φ + 1`. Displacement normalisation is done per-step with
+`u_k_max = max_ij sqrt(u_x^2 + u_y^2)`:
 
-The displacement is not used at full resolution: it is first downsampled to a
-`sensor_n × sensor_n` grid (default `32 × 32`) and bilinearly upsampled back to
-`H × W`, mimicking a coarse DIC subset density. Displacement components are
-normalised by their global maximum absolute value over the training set.
+- `u_x_norm = clip(u_x/u_k_max, -1, 1) * 0.5 + 1.5`
+- `u_y_norm = clip(u_y/u_k_max, -1, 1) * 0.5 + 1.5`
+
+At evaluation time predictions are clamped to valid ranges and displacement is
+de-normalized using the saved per-step factors from `norm_cache_per_step.npz`.
 
 ## Pipeline at a glance
 
@@ -44,13 +72,14 @@ examples/ResultsDir_random_cracks/                 │
     ├── phase_evolution.npz                        │
     ├── *.mp4 (visualisations)                     │
     │                                              ▼
-    └─── PhaseDynamicsDataset → CNN2D_ConvGRU → results_phase_convgru/
-                                                ├── models/best_phase_convgru.pth
-                                                ├── loss_plot.png
-                                                ├── parity_plot.png
-                                                ├── field_comparison_config_*.png
-                                                ├── train_losses.json
-                                                └── train_config.json
+    └─── PhaseDispDataset → CNN2D_ConvGRU → results_convgru/
+                                            ├── models/best_convgru.pth
+                                            ├── loss_plot.png
+                                            ├── parity_plot_{phi,ux,uy}.png
+                                            ├── field_comparison_{phi,ux,uy}_config_*.png
+                                            ├── train_losses.json
+                                            ├── train_config.json
+                                            └── norm_cache.json
 ```
 
 ## Directory layout
@@ -59,22 +88,21 @@ examples/ResultsDir_random_cracks/                 │
 machine_learning/
 ├── README.md
 ├── submit/
-│   ├── train_model.sh           # SLURM-ready trainer entrypoint
-│   └── eval_model.sh            # Per-config evaluation entrypoint
+│   └── train_model.sh        # SLURM-ready trainer entrypoint
 ├── ml/
-│   ├── train_phase_convgru.py   # Dataset, training loop, plot_only mode
-│   ├── eval_crack_gru.py        # Roll-out evaluation on a single config
+│   ├── train_convgru.py      # Dataset, training loop, plot_only mode
 │   ├── models/
-│   │   └── cnn2d_convgru.py     # CNN encoder → ConvGRU → CNN decoder
-│   └── to_be_del/               # Legacy scripts (not part of the active pipeline)
-├── results_phase_convgru/       # Training outputs (created on first run)
-│   ├── models/best_phase_convgru.pth
+│   │   └── cnn2d_convgru.py  # CNN encoder → ConvGRU → CNN decoder
+│   └── to_be_del/            # Legacy scripts (not part of the active pipeline)
+├── results_convgru/          # Training outputs (created on first run)
+│   ├── models/best_convgru.pth
 │   ├── loss_plot.png
-│   ├── parity_plot.png
-│   ├── field_comparison_config_*.png
+│   ├── parity_plot_{phi,ux,uy}.png
+│   ├── field_comparison_{phi,ux,uy}_config_*.png
 │   ├── train_losses.json
-│   └── train_config.json
-└── bash_logs/                   # SLURM stdout/stderr (created on first run)
+│   ├── train_config.json
+│   └── norm_cache.json
+└── bash_logs/                # SLURM stdout/stderr (created on first run)
 ```
 
 All shell scripts are written so that you submit / launch them **from the
@@ -88,7 +116,7 @@ bash   submit/train_model.sh
 ```
 
 The script auto-resolves `machine_learning/` regardless of where it was
-launched, so all relative paths (`ml/`, `../examples/...`, `results_phase_convgru/`,
+launched, so all relative paths (`ml/`, `../examples/...`, `results_convgru/`,
 `bash_logs/`) work uniformly.
 
 ## Quick start
@@ -113,114 +141,105 @@ sbatch submit/train_model.sh
 This wraps the following invocation (defaults shown):
 
 ```bash
-python3 ml/train_phase_convgru.py \
+python3 ml/train_convgru.py \
     --data_root ../examples/ResultsDir_random_cracks \
-    --output_dir ./results_phase_convgru \
+    --output_dir ./results_convgru \
     --train_first_config 1   --train_last_config 50 \
     --test_first_config  51  --test_last_config  55 \
     --seq_len 10 --sensor_n 32 --hidden_channels 32 \
     --n_epochs 100 --batch_size 2 --learning_rate 1e-3 \
+    --schedule_mode phi_then_disp \
+    --phi_stage_epochs 30 --disp_stage_epochs 60 --finetune_epochs 10 \
     --cache_size 64 --device cuda
 ```
 
 During training the script writes per-epoch logs to stdout and continually
 updates:
 
-- `results_phase_convgru/models/best_phase_convgru.pth` — best test-loss
-  checkpoint (model state + train-time config + displacement scale).
-- `results_phase_convgru/train_losses.json` and `train_config.json`.
-- `results_phase_convgru/loss_plot.png`, `parity_plot.png`.
+- `results_convgru/models/best_convgru.pth` — best test-loss checkpoint
+  (model state + train-time config + normalization metadata).
+- `results_convgru/train_losses.json`, `train_config.json`, `norm_cache.json`.
+- `results_convgru/loss_plot.png`, `parity_plot_{phi,ux,uy}.png`,
+  `field_comparison_{phi,ux,uy}_config_*.png`.
 
 ### 3. Regenerate evaluation plots only
 
 If a checkpoint and `train_config.json` already exist, you can skip training
-and recompute the diagnostic plots (loss, parity, and 2×3 field comparison):
+and recompute the diagnostic plots:
 
 ```bash
-python3 ml/train_phase_convgru.py \
-    --output_dir ./results_phase_convgru \
+python3 ml/train_convgru.py \
+    --output_dir ./results_convgru \
     --plot_only \
     --eval_config_id 51
 ```
 
-Predictions are clamped to `[1, 2]` before plotting. The field comparison shows
-ground-truth vs. predicted `φ` at three uniformly-sampled steps from the chosen
-test config.
-
-### 4. Roll-out evaluation on a single simulation
-
-```bash
-cd machine_learning
-bash submit/eval_model.sh \
-    results_phase_convgru/models/best_phase_convgru.pth \
-    51                                   # config id (or "config_051")
-```
-
-This calls `ml/eval_crack_gru.py` to predict step-by-step, then writes per-step
-True/Pred/|Error| figures, a multi-row summary PNG, and an `.mp4` animation
-into `eval_output/config_051/` (override with the third positional arg or
-`EVAL_OUTPUT_DIR=...`). Final MSE / RMSE / R² are printed at the end.
+Predictions are clamped to their valid output ranges before plotting. Each
+field comparison shows ground-truth vs. predicted `φ` / `u_x` / `u_y` at three
+uniformly-sampled steps from the chosen test config.
 
 ## Model architecture
 
-`ml/models/cnn2d_convgru.py :: CNN2D_ConvGRU` — a compact encoder/ConvGRU/
-decoder stack that operates fully convolutionally and is therefore agnostic
-to the spatial resolution `H × W` (set automatically from the dataset).
+`ml/train_convgru.py :: PhiConvGRUDispModel` now builds three independent
+`ml/models/cnn2d_convgru.py :: CNN2D_ConvGRU` models:
 
-```
-input  (B, T+1, 3, H,   W)        # 3 channels: u_x, u_y, φ'
-        │
-        ▼  Conv 3×3 → GN → ReLU → Conv 3×3 stride 2 → GN → ReLU → Conv 3×3 → GN → ReLU
-encoder (B, T+1, C_hid, H/2, W/2)  # default C_hid = 32
-        │
-        ▼  ConvGRUCell (kernel 3×3) unrolled over T+1 steps
-GRU h_T (B, C_hid, H/2, W/2)
-        │
-        ▼  ConvT 2×2 stride 2 → GN → ReLU → Conv 3×3 → GN → ReLU → Conv 3×3
-output (B, 1, H, W)                # predicted shifted phase φ'_k
-```
+- `phi`: input channels `2`, output channels `1`
+- `ux`: input channels `3`, output channels `1`
+- `uy`: input channels `3`, output channels `1`
 
-Training uses MSE on `φ'` with the Adam optimiser. Optional FiLM stress
-conditioning is implemented in the model but disabled here (`use_stress=False`).
+The final prediction is the channel-concatenation:
+`[phi'_k, u_x_k_norm, u_y_k_norm]`.
+
+Each branch uses the same encoder/ConvGRU/decoder backbone and is fully
+convolutional, so spatial resolution `H × W` is inferred from data and can be
+varied during training via `--train_image_sizes`.
+
+Training still follows the staged schedule (`joint` or `phi_then_disp`):
+
+- `phi` branch optimised via MSE on `phi'`
+- `ux/uy` branches optimised via mask-aware displacement loss terms
+- fracture-region displacement is softly enforced toward normalized midpoint `1.5`
 
 ## Key CLI flags
 
-| Flag | Default | Description |
-|------|---------|-------------|
-| `--data_root` | _required_ | Root containing `config_XXX/` simulation folders |
-| `--output_dir` | `./results_phase_convgru` | Where checkpoints, plots, and JSON logs go |
-| `--train_first_config` / `--train_last_config` | `1` / `50` | Inclusive range of training configs |
-| `--test_first_config`  / `--test_last_config`  | `51` / `55` | Inclusive range of test configs |
-| `--seq_len` | `10` | Number of past steps fed to the ConvGRU |
-| `--sensor_n` | `32` | Sensor grid resolution used to blur the displacement input |
-| `--hidden_channels` | `32` | ConvGRU/encoder hidden channel count `C_hid` |
-| `--n_epochs` | `100` | Training epochs |
-| `--batch_size` | `2` | Batch size (each item is a full `H × W` snapshot) |
-| `--learning_rate` | `1e-3` | Adam learning rate |
-| `--weight_decay` | `0.0` | Adam weight decay |
-| `--cache_size` | `64` | Per-config in-memory cache for faster epoch iteration |
-| `--device` | `cuda` | `cuda` or `cpu` |
-| `--plot_only` | off | Skip training; regenerate plots from saved artifacts |
-| `--eval_config_id` | first test cfg | Config used for the field-comparison plot |
+- `--data_root`: root containing simulation folders `config_XXX/`
+- `--output_dir`: output directory for checkpoints, plots, and JSON metadata
+- `--train_first_config` / `--train_last_config`: inclusive train config ID range
+- `--test_first_config` / `--test_last_config`: inclusive test config ID range
+- `--seq_len`: history length (number of previous steps)
+- `--sensor_n`: sparse measurement grid size used to blur displacement
+- `--hidden_channels`: ConvGRU hidden channel count for each of the 3 networks
+- `--schedule_mode`: `joint` or `phi_then_disp`
+- `--phi_stage_epochs`, `--disp_stage_epochs`, `--finetune_epochs`: stage lengths
+- `--mask_threshold`, `--mask_type`, `--mask_softness`, `--interface_band`,
+  `--interface_weight`, `--fracture_zero_weight`: displacement masking/loss controls
+- `--train_image_sizes`: optional multi-scale training list (e.g. `128,256,512`)
+- `--plot_only`: skip training and regenerate diagnostic plots from saved artifacts
 
 ## Outputs
 
-- **`loss_plot.png`** — per-epoch train / test MSE on `φ'`, log-y.
-- **`parity_plot.png`** — predicted vs. ground-truth `φ'` over the entire test
-  set with `R²` annotation.
-- **`field_comparison_config_XXX.png`** — 2-row × 3-column grid: top row
-  ground-truth `φ`, bottom row prediction, at three uniformly-sampled time
-  steps from the chosen test config.
-- **`train_losses.json`** — `{train_losses: [...], test_losses: [...], best_test_loss}`.
-- **`train_config.json`** — full CLI args + `train_config_ids`, `test_config_ids`,
-  `disp_scale`, and `phase_shift = 1.0` so evaluation can faithfully reproduce
-  the training pre-processing.
-- **`models/best_phase_convgru.pth`** — best-test-loss checkpoint, with the
-  same metadata embedded.
+- **`loss_plot.png`** — left: per-epoch weighted train/test loss (log-y);
+  right: per-channel test MSE for `φ'`, `u_x`, `u_y`.
+- **`parity_plot_{phi,ux,uy}.png`** — predicted vs. ground-truth scatter for
+  each output channel over the entire test set, with `R²` annotation.
+  `u_x` / `u_y` are plotted in their normalised `[0, 100]` units (`ũ_x`, `ũ_y`).
+- **`field_comparison_{phi,ux,uy}_config_XXX.png`** — 2-row × 3-column grid
+  per channel: top row ground truth, bottom row prediction, at three
+  uniformly-sampled time steps from the chosen test config. `u_x` / `u_y` are
+  shown in physical units (de-normalised back to `[−u_max, u_max]`).
+- **`train_losses.json`** — per-epoch `train_phi/test_phi`,
+  `train_ux/test_ux`, `train_uy/test_uy`,
+  mask-aware displacement objective components, and `best_selection_metric`.
+- **`train_config.json`** — full CLI args + `train_config_ids`,
+  `test_config_ids`, normalization constants, and model input layout metadata.
+- **`norm_cache.json`** — standalone normalisation recipe so that downstream
+  scripts (or other models) can apply the exact same transforms.
+- **`models/best_convgru.pth`** — best-test-loss checkpoint, with the same
+  metadata embedded.
 
 ## Troubleshooting
 
-- **"No completed config directories found in ..."** — verify `--data_root`
+- **"No completed configs in ... for IDs ..."** — verify `--data_root`
   points at `examples/ResultsDir_random_cracks` (or wherever your simulator
   output is) and that each `config_XXX/` contains both `step_data.npz` and
   `phase_evolution.npz`.
@@ -228,6 +247,7 @@ conditioning is implemented in the model but disabled here (`use_stress=False`).
   id was not part of `--test_first_config..--test_last_config` at training
   time; pick one from `train_config.json :: test_config_ids`.
 - **"CUDA out of memory"** — drop `--batch_size` to 1, lower `--hidden_channels`
-  (e.g. 16), or reduce `--cache_size`.
+  (e.g. 16), or reduce `--cache_size`. With `--train_image_sizes` enabled,
+  also consider trimming the largest sizes from the list.
 - **SLURM logs missing** — `bash_logs/` must exist under `machine_learning/`
   before `sbatch` is invoked (the script also creates it for the next run).
