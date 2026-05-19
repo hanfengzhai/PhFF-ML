@@ -41,6 +41,23 @@ class RandomCrackGenerator:
     DISPLACEMENT_SENSOR_FIELD_N = 32
     DISPLACEMENT_SENSOR_OVERLAY_N = 33
 
+    @classmethod
+    def _normalize_sensor_args(cls, args):
+        """Normalize and validate sensor field/overlay CLI arguments."""
+        if getattr(args, "sensor_field_n", None) is None:
+            if int(getattr(args, "target_size", 256)) >= 512:
+                args.sensor_field_n = 64
+            else:
+                args.sensor_field_n = cls.DISPLACEMENT_SENSOR_FIELD_N
+        if getattr(args, "sensor_overlay_n", None) is None:
+            args.sensor_overlay_n = int(args.sensor_field_n) + 1
+        args.sensor_field_n = int(args.sensor_field_n)
+        args.sensor_overlay_n = int(args.sensor_overlay_n)
+        if args.sensor_field_n <= 0 or args.sensor_overlay_n <= 0:
+            raise SystemExit("ERROR: sensor_field_n and sensor_overlay_n must be positive integers.")
+        if args.sensor_overlay_n < args.sensor_field_n:
+            raise SystemExit("ERROR: sensor_overlay_n must be >= sensor_field_n.")
+
     @staticmethod
     def _small_components_mask(mask, max_size):
         """Keep only connected components up to max_size (8-neighborhood)."""
@@ -1372,16 +1389,7 @@ class RandomCrackGenerator:
     @classmethod
     def run(cls, args):
         """Main execution method."""
-        if getattr(args, "sensor_field_n", None) is None:
-            args.sensor_field_n = 64 if int(getattr(args, "target_size", 256)) >= 512 else cls.DISPLACEMENT_SENSOR_FIELD_N
-        if getattr(args, "sensor_overlay_n", None) is None:
-            args.sensor_overlay_n = int(args.sensor_field_n) + 1
-        args.sensor_field_n = int(args.sensor_field_n)
-        args.sensor_overlay_n = int(args.sensor_overlay_n)
-        if args.sensor_field_n <= 0 or args.sensor_overlay_n <= 0:
-            raise SystemExit("ERROR: sensor_field_n and sensor_overlay_n must be positive integers.")
-        if args.sensor_overlay_n < args.sensor_field_n:
-            raise SystemExit("ERROR: sensor_overlay_n must be >= sensor_field_n.")
+        cls._normalize_sensor_args(args)
 
         # Propagation video only: from existing sim, find steps where crack propagates (5--10), save video. No simulation.
         if getattr(args, 'interp_video_only', False):

@@ -22,6 +22,7 @@ mkdir -p bash_logs/marlowe
 OUTPUT_DIR="${OUTPUT_DIR:-./results_convgru}"
 EVAL_CONFIG_ID="${EVAL_CONFIG_ID:-51}"
 DEVICE="${DEVICE:-cuda}"
+PYTHON_BIN="${PYTHON_BIN:-python3}"
 
 echo "===================================================================="
 echo "MARLOWE EVAL: REGENERATE CONVGRU VISUALIZATIONS"
@@ -32,4 +33,4 @@ echo "Eval config : $EVAL_CONFIG_ID"
 echo "Device      : $DEVICE"
 echo "===================================================================="
 
-python3 ml/train_convgru.py --plot_only --output_dir "$OUTPUT_DIR" --eval_config_id "$EVAL_CONFIG_ID" --device "$DEVICE"
+"$PYTHON_BIN" ml/train_convgru.py --plot_only --output_dir "$OUTPUT_DIR" --eval_config_id "$EVAL_CONFIG_ID" --device "$DEVICE"

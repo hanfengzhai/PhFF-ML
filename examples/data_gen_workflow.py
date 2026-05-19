@@ -206,7 +206,7 @@ class DataGenWorkflow:
             raise ValueError(f"Requested {self.args.num_subrocks} subrocks but only found {len(sims)}")
         chosen = [sims[i] for i in self.rng.choice(len(sims), size=self.args.num_subrocks, replace=False)]
         self.plot_evolution(chosen)
-        print(f"Saved figures to {self.output_dir}")
+        tqdm.write(f"Saved figures to {self.output_dir}")
 
 def parse_args():
     parser = argparse.ArgumentParser(description="Visualize geomaterial data generation workflow.")

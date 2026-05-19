@@ -22,6 +22,7 @@ mkdir -p bash_logs/marlowe
 DATA_ROOT="${DATA_ROOT:-../examples/ResultsDir_random_cracks}"
 OUTPUT_DIR="${OUTPUT_DIR:-./results_convgru}"
 DEVICE="${DEVICE:-cuda}"
+PYTHON_BIN="${PYTHON_BIN:-python3}"
 
 echo "===================================================================="
 echo "MARLOWE TRAIN: CNN2D-CONVGRU JOINT PHASE + DISPLACEMENT"
@@ -32,7 +33,7 @@ echo "Output dir  : $OUTPUT_DIR"
 echo "Device      : $DEVICE"
 echo "===================================================================="
 
-python3 ml/train_convgru.py \
+"$PYTHON_BIN" ml/train_convgru.py \
     --data_root "$DATA_ROOT" \
     --output_dir "$OUTPUT_DIR" \
     --train_first_config 1 \

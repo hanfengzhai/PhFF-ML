@@ -46,6 +46,16 @@ class CNN2D_ConvGRU(nn.Module):
             nn.Conv2d(32, 16, 3, padding=1), nn.GroupNorm(8, 16), nn.ReLU(inplace=True),
             nn.Conv2d(16, self.C_out, 3, padding=1))
 
+    @staticmethod
+    def _align_hidden(hidden, x_enc):
+        if hidden is None:
+            return torch.zeros_like(x_enc)
+        if hidden.shape != x_enc.shape:
+            raise ValueError(
+                f"Hidden state shape {tuple(hidden.shape)} does not match encoder "
+                f"output shape {tuple(x_enc.shape)}; pass hidden=None to auto-initialise.")
+        return hidden
+
     def forward(self, x_seq, hidden=None):
         B, T, C, H, W = x_seq.shape
         assert C == self.C_in, f"Input must have {self.C_in} channel(s), got {C}"
@@ -53,12 +63,7 @@ class CNN2D_ConvGRU(nn.Module):
             f"Spatial dims must be even (got H={H}, W={W}); the encoder uses a stride-2 conv.")
         for t in range(T):
             x_enc = self.encoder(x_seq[:, t])
-            if hidden is None:
-                hidden = torch.zeros_like(x_enc)
-            elif hidden.shape != x_enc.shape:
-                raise ValueError(
-                    f"Hidden state shape {tuple(hidden.shape)} does not match encoder "
-                    f"output shape {tuple(x_enc.shape)}; pass hidden=None to auto-initialise.")
+            hidden = self._align_hidden(hidden, x_enc)
             hidden = self.convgru_cell(x_enc, hidden)
         out = self.decoder(hidden)
         assert out.shape[2] == H and out.shape[3] == W, (

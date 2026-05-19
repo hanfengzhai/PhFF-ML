@@ -371,6 +371,35 @@ class PhaseDispTrainer:
         return out
 
     @staticmethod
+    def _resolve_plot_only_loader_args(args, cfg):
+        batch_size = int(args.batch_size)
+        if batch_size <= 0:
+            batch_size = int(cfg.get("batch_size", 2))
+        num_workers = int(args.num_workers)
+        if num_workers < 0:
+            num_workers = int(cfg.get("num_workers", 0))
+        return batch_size, num_workers
+
+    @staticmethod
+    def _limit_plot_only_samples_per_config(test_ds, max_samples_per_config, seed):
+        limit = int(max_samples_per_config)
+        if limit <= 0:
+            return
+        rng = np.random.default_rng(int(seed))
+        limited_samples = []
+        for cfg_idx in range(len(test_ds.config_ids)):
+            cfg_samples = [s for s in test_ds.samples if s[0] == cfg_idx]
+            if not cfg_samples:
+                continue
+            if len(cfg_samples) <= limit:
+                limited_samples.extend(cfg_samples)
+                continue
+            picked = rng.choice(len(cfg_samples), size=limit, replace=False)
+            limited_samples.extend(cfg_samples[i] for i in sorted(picked.tolist()))
+        test_ds.samples = limited_samples
+        print(f"Limited to {limit} samples per config for parity/eval plots: {len(test_ds.samples)} total samples.")
+
+    @staticmethod
     def _resize_batch(x_phi, x_disp, y, target):
         B, T, C_phi, H, W = x_phi.shape
         _, _, C_disp, _, _ = x_disp.shape
@@ -1053,23 +1082,8 @@ class PhaseDispTrainer:
                 "u_mag_scale",
                 max(float(norm.get("u_x_max", 1e-12)), float(norm.get("u_y_max", 1e-12)))
             ))
-        if int(a.max_samples_per_config) > 0:
-            rng = np.random.default_rng(int(a.seed))
-            limited_samples = []
-            limit = int(a.max_samples_per_config)
-            for cfg_idx in range(len(test_ds.config_ids)):
-                cfg_samples = [s for s in test_ds.samples if s[0] == cfg_idx]
-                if not cfg_samples:
-                    continue
-                if len(cfg_samples) <= limit:
-                    limited_samples.extend(cfg_samples)
-                    continue
-                picked = rng.choice(len(cfg_samples), size=limit, replace=False)
-                limited_samples.extend(cfg_samples[i] for i in sorted(picked.tolist()))
-            test_ds.samples = limited_samples
-            print(f"Limited to {limit} samples per config for parity/eval plots: {len(test_ds.samples)} total samples.")
-        batch_size = int(a.batch_size) if int(a.batch_size) > 0 else int(cfg.get("batch_size", 2))
-        num_workers = int(a.num_workers) if int(a.num_workers) >= 0 else int(cfg.get("num_workers", 0))
+        self._limit_plot_only_samples_per_config(test_ds, a.max_samples_per_config, a.seed)
+        batch_size, num_workers = self._resolve_plot_only_loader_args(a, cfg)
         test_loader = DataLoader(test_ds, batch_size=batch_size,
                                  shuffle=False, num_workers=num_workers,
                                  pin_memory=(self.device == "cuda"))
