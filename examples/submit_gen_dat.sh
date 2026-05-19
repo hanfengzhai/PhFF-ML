@@ -16,6 +16,15 @@
 #
 # Optional environment (same line as sbatch or export before):
 #   NUM_CONFIGS=100            — number of random-crack configurations (default 100). Set before first run; must match profile if base dir already exists.
+#   BASE_OUTPUT_DIR=ResultsDir_random_cracks_512x512_dense10  — output base directory for config_* folders (default ResultsDir_random_cracks)
+#   TARGET_SIZE=256            — VTU->npz grid size (H=W) for phase/displacement/strain/stress arrays (default 256)
+#   SENSOR_FIELD_N=32          — displacement sensor blurry field size (default: 64 when TARGET_SIZE=512, else 32)
+#   SENSOR_OVERLAY_N=33        — displacement sensor overlay dots size (default: SENSOR_FIELD_N+1)
+#   NUM_CRACKS=12              — fixed number of cracks per config (default unset => random 5-10)
+#   MIN_CRACK_LENGTH=0.2       — minimum crack length (default from gen_random_cracks.py)
+#   MAX_CRACK_LENGTH=0.4       — maximum crack length (default from gen_random_cracks.py)
+#   CRACK_WIDTH=0.0083333333   — absolute crack width; if TARGET_SIZE=512 and unset, script uses half of 256-case default width
+#   MESH_CELLS=300             — mesh cells per side in FEniCS simulation (default from gen_random_cracks.py)
 #   START_CONFIG_ID=57         — skip configs before this one, useful when a config is known to hang (default 1)
 #   SKIP_CONFIG_IDS=56         — comma-separated config IDs to skip even if missing phase_evolution.npz (default 56)
 #   REGENERATE_VIDEOS_FORCE=1  — rebuild all MP4s from npz (phase, disp, strain, stress, propagation, sensor |u| blur: 33×33 dots, 32×32 field)
@@ -48,12 +57,62 @@ SCRIPT_DIR="$(pwd)"
 # Initial config profile (reproducible crack params): ${SCRIPT_DIR}/${BASE_OUTPUT_DIR}/initial_config_profile.npz
 # Clean rerun: from examples/ use  rm -rf ResultsDir_random_cracks
 #            from repo root use  rm -rf examples/ResultsDir_random_cracks
-BASE_OUTPUT_DIR="ResultsDir_random_cracks"
+BASE_OUTPUT_DIR="${BASE_OUTPUT_DIR:-ResultsDir_random_cracks}"
 # Number of configs (config_001 … config_NNN). Override: NUM_CONFIGS=50 sbatch submit_gen_dat.sh
 NUM_CONFIGS="${NUM_CONFIGS:-100}"
+TARGET_SIZE="${TARGET_SIZE:-256}"
+SENSOR_FIELD_N="${SENSOR_FIELD_N:-}"
+SENSOR_OVERLAY_N="${SENSOR_OVERLAY_N:-}"
+NUM_CRACKS="${NUM_CRACKS:-}"
+MIN_CRACK_LENGTH="${MIN_CRACK_LENGTH:-}"
+MAX_CRACK_LENGTH="${MAX_CRACK_LENGTH:-}"
+CRACK_WIDTH="${CRACK_WIDTH:-}"
+MESH_CELLS="${MESH_CELLS:-}"
 if ! [[ "${NUM_CONFIGS}" =~ ^[1-9][0-9]*$ ]]; then
   echo "ERROR: NUM_CONFIGS must be a positive integer, got: ${NUM_CONFIGS}"
   exit 1
+fi
+if ! [[ "${TARGET_SIZE}" =~ ^[1-9][0-9]*$ ]]; then
+  echo "ERROR: TARGET_SIZE must be a positive integer, got: ${TARGET_SIZE}"
+  exit 1
+fi
+if [ -z "${SENSOR_FIELD_N}" ]; then
+  if [ "${TARGET_SIZE}" = "512" ]; then
+    SENSOR_FIELD_N="64"
+  else
+    SENSOR_FIELD_N="32"
+  fi
+fi
+if ! [[ "${SENSOR_FIELD_N}" =~ ^[1-9][0-9]*$ ]]; then
+  echo "ERROR: SENSOR_FIELD_N must be a positive integer, got: ${SENSOR_FIELD_N}"
+  exit 1
+fi
+if [ -z "${SENSOR_OVERLAY_N}" ]; then
+  SENSOR_OVERLAY_N="$((SENSOR_FIELD_N + 1))"
+fi
+if ! [[ "${SENSOR_OVERLAY_N}" =~ ^[1-9][0-9]*$ ]]; then
+  echo "ERROR: SENSOR_OVERLAY_N must be a positive integer, got: ${SENSOR_OVERLAY_N}"
+  exit 1
+fi
+# For 512-grid datasets, default to half crack length/width vs the 256-grid default case.
+if [ "${TARGET_SIZE}" = "512" ]; then
+  if [ -z "${MIN_CRACK_LENGTH}" ]; then
+    MIN_CRACK_LENGTH="0.1"
+  fi
+  if [ -z "${MAX_CRACK_LENGTH}" ]; then
+    MAX_CRACK_LENGTH="0.2"
+  fi
+  if [ -z "${CRACK_WIDTH}" ]; then
+    BASE_MESH_CELLS="${MESH_CELLS:-300}"
+    CRACK_WIDTH="$(python3 - "${BASE_MESH_CELLS}" <<'PY'
+import sys
+mesh_cells = float(sys.argv[1])
+domain_size = 1.0
+default_256_width = 2.5 * (domain_size / mesh_cells)
+print("{:.10f}".format(0.5 * default_256_width))
+PY
+)"
+  fi
 fi
 # If a fracture run exits badly or never writes phase_evolution.npz, delete that config, draw new random cracks, and retry.
 SIM_MAX_ATTEMPTS="${SIM_MAX_ATTEMPTS:-5}"
@@ -82,9 +141,32 @@ echo "FracMech random crack simulations (full data generation)"
 echo "Working directory: $(pwd)"
 echo "Base output directory: ${BASE_OUTPUT_DIR}"
 echo "Number of configurations: ${NUM_CONFIGS}"
+echo "Target data grid size (H=W): ${TARGET_SIZE}"
+echo "Sensor blur/overlay: ${SENSOR_FIELD_N} / ${SENSOR_OVERLAY_N}"
+echo "Fixed crack count: ${NUM_CRACKS:-random 5-10}"
+echo "Crack length range: ${MIN_CRACK_LENGTH:-default} .. ${MAX_CRACK_LENGTH:-default}"
+echo "Crack width: ${CRACK_WIDTH:-default}"
+echo "Mesh cells/side: ${MESH_CELLS:-default}"
 echo "Start config ID: ${START_CONFIG_ID}"
 echo "Skip config IDs: ${SKIP_CONFIG_IDS:-none}"
 echo "===================================================================="
+
+GEN_EXTRA_ARGS=(--target_size "${TARGET_SIZE}" --sensor_field_n "${SENSOR_FIELD_N}" --sensor_overlay_n "${SENSOR_OVERLAY_N}")
+if [ -n "${NUM_CRACKS}" ]; then
+  GEN_EXTRA_ARGS+=(--num_cracks "${NUM_CRACKS}")
+fi
+if [ -n "${MIN_CRACK_LENGTH}" ]; then
+  GEN_EXTRA_ARGS+=(--min_crack_length "${MIN_CRACK_LENGTH}")
+fi
+if [ -n "${MAX_CRACK_LENGTH}" ]; then
+  GEN_EXTRA_ARGS+=(--max_crack_length "${MAX_CRACK_LENGTH}")
+fi
+if [ -n "${CRACK_WIDTH}" ]; then
+  GEN_EXTRA_ARGS+=(--crack_width "${CRACK_WIDTH}")
+fi
+if [ -n "${MESH_CELLS}" ]; then
+  GEN_EXTRA_ARGS+=(--mesh_cells "${MESH_CELLS}")
+fi
 
 # Step 1: If base dir does not exist, create it and generate all initial configs (plot_only)
 if [ ! -d "${BASE_OUTPUT_DIR}" ]; then
@@ -92,6 +174,7 @@ if [ ! -d "${BASE_OUTPUT_DIR}" ]; then
   python3 gen_random_cracks.py \
     --num_configs "${NUM_CONFIGS}" \
     --output_dir "${BASE_OUTPUT_DIR}" \
+    "${GEN_EXTRA_ARGS[@]}" \
     --plot_only
   echo "Initial configurations created. Profile saved to: $(pwd)/${BASE_OUTPUT_DIR}/initial_config_profile.npz"
   echo "Proceeding to run simulations."
@@ -157,6 +240,7 @@ for config_dir in "${BASE_OUTPUT_DIR}"/config_*; do
       --output_dir "${BASE_OUTPUT_DIR}" \
       --load_profile \
       --config_id "${config_num}" \
+      "${GEN_EXTRA_ARGS[@]}" \
       --plot_initial \
       --plot_final
     pyrc=$?
@@ -178,6 +262,7 @@ for config_dir in "${BASE_OUTPUT_DIR}"/config_*; do
       --output_dir "${BASE_OUTPUT_DIR}" \
       --replace_failed_config \
       --config_id "${config_num}" \
+      "${GEN_EXTRA_ARGS[@]}" \
       --plot_dpi 200 \
       || { echo "ERROR: --replace_failed_config failed."; exit 1; }
   done
@@ -208,6 +293,7 @@ fi
 python3 gen_random_cracks.py \
   --output_dir "${BASE_OUTPUT_DIR}" \
   --regenerate_videos \
+  "${GEN_EXTRA_ARGS[@]}" \
   "${REGEN_EXTRA[@]}" \
   || { echo "ERROR: Video verification/regeneration failed (install ffmpeg, imageio, imageio-ffmpeg)."; exit 1; }
 

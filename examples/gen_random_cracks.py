@@ -42,6 +42,72 @@ class RandomCrackGenerator:
     DISPLACEMENT_SENSOR_OVERLAY_N = 33
 
     @staticmethod
+    def _small_components_mask(mask, max_size):
+        """Keep only connected components up to max_size (8-neighborhood)."""
+        H, W = mask.shape
+        visited = np.zeros_like(mask, dtype=bool)
+        out = np.zeros_like(mask, dtype=bool)
+        for i in range(1, H - 1):
+            for j in range(1, W - 1):
+                if not mask[i, j] or visited[i, j]:
+                    continue
+                stack = [(i, j)]
+                comp = []
+                visited[i, j] = True
+                while stack:
+                    y, x = stack.pop()
+                    comp.append((y, x))
+                    for dy in (-1, 0, 1):
+                        for dx in (-1, 0, 1):
+                            if dy == 0 and dx == 0:
+                                continue
+                            ny, nx = y + dy, x + dx
+                            if not (1 <= ny < H - 1 and 1 <= nx < W - 1):
+                                continue
+                            if mask[ny, nx] and not visited[ny, nx]:
+                                visited[ny, nx] = True
+                                stack.append((ny, nx))
+                if len(comp) <= max_size:
+                    for y, x in comp:
+                        out[y, x] = True
+        return out
+
+    @classmethod
+    def _despeckle_scalar_field(cls, field, sigma_factor=3.5, abs_floor_rel=0.008,
+                                max_component_size=12, n_passes=2):
+        """Remove isolated impulse-like dots for smoother visualization only."""
+        arr = np.asarray(field, dtype=np.float32).copy()
+        if arr.ndim != 2:
+            return arr
+        if not np.isfinite(arr).all():
+            finite = np.isfinite(arr)
+            fill = float(np.nanmedian(arr[finite])) if np.any(finite) else 0.0
+            arr[~finite] = fill
+        span = float(np.max(arr) - np.min(arr))
+        if span <= 0.0:
+            return arr
+        abs_floor = max(float(abs_floor_rel) * span, 1e-12)
+        passes = max(int(n_passes), 1)
+        for _ in range(passes):
+            p = np.pad(arr, 1, mode="edge")
+            neighbors = np.stack([
+                p[:-2, :-2], p[:-2, 1:-1], p[:-2, 2:],
+                p[1:-1, :-2],               p[1:-1, 2:],
+                p[2:, :-2], p[2:, 1:-1], p[2:, 2:]
+            ], axis=0)
+            neigh_median = np.median(neighbors, axis=0)
+            neigh_mad = np.median(np.abs(neighbors - neigh_median[None]), axis=0)
+            robust_sigma = 1.4826 * neigh_mad
+            candidate = np.abs(arr - neigh_median) >= (float(sigma_factor) * robust_sigma + abs_floor)
+            candidate[[0, -1], :] = False
+            candidate[:, [0, -1]] = False
+            mask = cls._small_components_mask(candidate, max_size=max(int(max_component_size), 1))
+            if not np.any(mask):
+                break
+            arr[mask] = neigh_median[mask]
+        return arr
+
+    @staticmethod
     def create_crack_function(crack_params, crack_width):
         """Create function defining a crack as a thin line segment."""
         cx, cy = crack_params['center']
@@ -387,7 +453,7 @@ class RandomCrackGenerator:
         plt.close()
 
     @classmethod
-    def generate_frame_plots(cls, output_dir, frames_dir='frames', dpi=200):
+    def generate_frame_plots(cls, output_dir, frames_dir='frames', dpi=200, target_size=(256, 256)):
         """Generate PNG plots from VTU files for all simulation steps."""
         vtu_pattern = os.path.join(output_dir, 'phi*.vtu')
         vtu_files = sorted(glob.glob(vtu_pattern), key=cls.natural_key)
@@ -399,7 +465,7 @@ class RandomCrackGenerator:
         tqdm.write(f"  Generating {len(vtu_files)} frame plots...")
         for idx, vtu_path in enumerate(tqdm(vtu_files, desc="  Plotting frames", leave=False)):
             try:
-                grid_data = cls.read_vtu_to_grid(vtu_path)
+                grid_data = cls.read_vtu_to_grid(vtu_path, target_size=target_size)
                 frame_path = os.path.join(frames_output_dir, f'frame_{idx:05d}.png')
                 cls.plot_phase_field_grid(grid_data, frame_path, title=f'Phase Field Evolution (Step {idx})', cmap='seismic', dpi=dpi)
             except Exception as e:
@@ -823,7 +889,8 @@ class RandomCrackGenerator:
         return bool(ok)
 
     @classmethod
-    def generate_step_field_frames_and_videos(cls, output_dir, dpi=200, fps=10):
+    def generate_step_field_frames_and_videos(cls, output_dir, dpi=200, fps=10,
+                                              sensor_field_n=None, sensor_overlay_n=None):
         """From step_data.npz, generate frames and videos for displacement magnitude, strain (Frobenius), stress (von Mises)."""
         step_npz = os.path.join(output_dir, "step_data.npz")
         if not os.path.isfile(step_npz):
@@ -838,10 +905,12 @@ class RandomCrackGenerator:
             arr = step_data["displacement"]
             if arr.ndim == 4 and arr.shape[1] == 2:
                 T = min(T_phase, arr.shape[0])
-                # Fractured pixels may still be NaN in older step_data.npz; treat as zero displacement
-                u0 = np.nan_to_num(arr[:T, 0], nan=0.0, posinf=0.0, neginf=0.0)
-                u1 = np.nan_to_num(arr[:T, 1], nan=0.0, posinf=0.0, neginf=0.0)
-                mag = np.sqrt(u0**2 + u1**2).astype(np.float32)
+                u0_raw = np.asarray(arr[:T, 0], dtype=np.float32)
+                u1_raw = np.asarray(arr[:T, 1], dtype=np.float32)
+                mag_raw = np.sqrt(u0_raw ** 2 + u1_raw ** 2).astype(np.float32)
+                mag = np.empty_like(mag_raw)
+                for t in range(T):
+                    mag[t] = cls._despeckle_scalar_field(mag_raw[t])
                 mag = np.nan_to_num(mag, nan=0.0, posinf=0.0, neginf=0.0)
                 # Fixed colorbar across all frames (global range over time + space)
                 u_min = float(np.nanmin(mag[:T]))
@@ -940,13 +1009,19 @@ class RandomCrackGenerator:
                 cls.create_video_from_frames(frames_dir, video_path, fps=fps)
             tqdm.write("  Frames and video: frames_stress ({} steps)".format(T))
 
-        cls._generate_displacement_sensor_blurry_video(output_dir, dpi=dpi, fps=fps)
+        cls._generate_displacement_sensor_blurry_video(
+            output_dir,
+            dpi=dpi,
+            fps=fps,
+            field_n=sensor_field_n,
+            overlay_n=sensor_overlay_n,
+        )
 
     @classmethod
-    def _displacement_sensor_blurry_basename(cls):
+    def _displacement_sensor_blurry_basename(cls, field_n=None, overlay_n=None):
         """Stem for frames dir and evolution mp4: 33×33 overlay, 32×32 field."""
-        ov = cls.DISPLACEMENT_SENSOR_OVERLAY_N
-        fn = cls.DISPLACEMENT_SENSOR_FIELD_N
+        ov = cls.DISPLACEMENT_SENSOR_OVERLAY_N if overlay_n is None else int(overlay_n)
+        fn = cls.DISPLACEMENT_SENSOR_FIELD_N if field_n is None else int(field_n)
         return "displacement_sensor{}x{}_{}field".format(ov, ov, fn)
 
     @classmethod
@@ -981,7 +1056,7 @@ class RandomCrackGenerator:
             u_min, u_max = 0.0, 1.0
         elif u_max <= u_min:
             u_max = u_min + 1.0
-        base = cls._displacement_sensor_blurry_basename()
+        base = cls._displacement_sensor_blurry_basename(field_n=field_n, overlay_n=overlay_n)
         frames_dir = os.path.join(output_dir, "frames_{}".format(base))
         os.makedirs(frames_dir, exist_ok=True)
         n_interior = max(0, overlay_n - 2)
@@ -1089,6 +1164,8 @@ class RandomCrackGenerator:
         force = getattr(args, "regenerate_videos_force", False)
         ok = True
         phase_mp4 = os.path.join(output_dir, "phase_evolution.mp4")
+        sensor_field_n = int(getattr(args, "sensor_field_n", cls.DISPLACEMENT_SENSOR_FIELD_N))
+        sensor_overlay_n = int(getattr(args, "sensor_overlay_n", cls.DISPLACEMENT_SENSOR_OVERLAY_N))
         if force or not cls._video_file_ok(phase_mp4):
             tqdm.write("  Ensuring phase_evolution.mp4 from npz: {}".format(output_dir))
             if not cls.generate_phase_video_from_npz(output_dir, dpi=dpi, fps=fps):
@@ -1111,7 +1188,13 @@ class RandomCrackGenerator:
                 need_step = force
             if need_step:
                 tqdm.write("  Ensuring step field videos from step_data.npz: {}".format(output_dir))
-                cls.generate_step_field_frames_and_videos(output_dir, dpi=dpi, fps=fps)
+                cls.generate_step_field_frames_and_videos(
+                    output_dir,
+                    dpi=dpi,
+                    fps=fps,
+                    sensor_field_n=sensor_field_n,
+                    sensor_overlay_n=sensor_overlay_n,
+                )
                 try:
                     with np.load(step_npz) as z:
                         if "displacement" in z and not cls._video_file_ok(os.path.join(output_dir, "displacement_evolution.mp4")):
@@ -1125,7 +1208,14 @@ class RandomCrackGenerator:
                     pass
             else:
                 # Other step-field MP4s already OK; still create sensor-grid |u| blur if missing (older runs pre-date this output)
-                sensor_mp4 = os.path.join(output_dir, "{}_evolution.mp4".format(cls._displacement_sensor_blurry_basename()))
+                sensor_mp4 = os.path.join(
+                    output_dir,
+                    "{}_evolution.mp4".format(
+                        cls._displacement_sensor_blurry_basename(
+                            field_n=sensor_field_n, overlay_n=sensor_overlay_n
+                        )
+                    ),
+                )
                 try:
                     with np.load(step_npz) as z:
                         has_disp = "displacement" in z
@@ -1134,14 +1224,20 @@ class RandomCrackGenerator:
                 if has_disp and (force or not cls._video_file_ok(sensor_mp4)):
                     tqdm.write(
                         "  Ensuring displacement sensor blur ({}×{} dots, {}×{} field) only: {}".format(
-                            cls.DISPLACEMENT_SENSOR_OVERLAY_N,
-                            cls.DISPLACEMENT_SENSOR_OVERLAY_N,
-                            cls.DISPLACEMENT_SENSOR_FIELD_N,
-                            cls.DISPLACEMENT_SENSOR_FIELD_N,
+                            sensor_overlay_n,
+                            sensor_overlay_n,
+                            sensor_field_n,
+                            sensor_field_n,
                             output_dir,
                         )
                     )
-                    cls._generate_displacement_sensor_blurry_video(output_dir, dpi=dpi, fps=fps)
+                    cls._generate_displacement_sensor_blurry_video(
+                        output_dir,
+                        dpi=dpi,
+                        fps=fps,
+                        field_n=sensor_field_n,
+                        overlay_n=sensor_overlay_n,
+                    )
         if imageio is None:
             if not cls._video_file_ok(phase_mp4):
                 tqdm.write("  ERROR: imageio is required for MP4 output; install imageio (and imageio-ffmpeg if needed).")
@@ -1276,6 +1372,17 @@ class RandomCrackGenerator:
     @classmethod
     def run(cls, args):
         """Main execution method."""
+        if getattr(args, "sensor_field_n", None) is None:
+            args.sensor_field_n = 64 if int(getattr(args, "target_size", 256)) >= 512 else cls.DISPLACEMENT_SENSOR_FIELD_N
+        if getattr(args, "sensor_overlay_n", None) is None:
+            args.sensor_overlay_n = int(args.sensor_field_n) + 1
+        args.sensor_field_n = int(args.sensor_field_n)
+        args.sensor_overlay_n = int(args.sensor_overlay_n)
+        if args.sensor_field_n <= 0 or args.sensor_overlay_n <= 0:
+            raise SystemExit("ERROR: sensor_field_n and sensor_overlay_n must be positive integers.")
+        if args.sensor_overlay_n < args.sensor_field_n:
+            raise SystemExit("ERROR: sensor_overlay_n must be >= sensor_field_n.")
+
         # Propagation video only: from existing sim, find steps where crack propagates (5--10), save video. No simulation.
         if getattr(args, 'interp_video_only', False):
             cls._run_interp_video_only(args)
@@ -1490,14 +1597,29 @@ class RandomCrackGenerator:
 
                 if meshio is not None:
                     tqdm.write("  Generating frame plots and video...")
-                    vtu_files = cls.generate_frame_plots(config_output_dir, frames_dir="frames", dpi=args.plot_dpi)
+                    vtu_files = cls.generate_frame_plots(
+                        config_output_dir,
+                        frames_dir="frames",
+                        dpi=args.plot_dpi,
+                        target_size=(int(args.target_size), int(args.target_size)),
+                    )
                     if vtu_files:
                         video_path = os.path.join(config_output_dir, "phase_evolution.mp4")
                         vid_ok = cls.create_video_from_frames(os.path.join(config_output_dir, "frames"), video_path, fps=10)
                         if not vid_ok:
                             tqdm.write("  Warning: phase_evolution.mp4 not written; after npz exists, run: python3 gen_random_cracks.py --output_dir <base> --regenerate_videos")
-                        cls.convert_vtu_to_data(config_output_dir, output_file="phase_evolution.npz")
-                        cls.generate_step_field_frames_and_videos(config_output_dir, dpi=args.plot_dpi, fps=10)
+                        cls.convert_vtu_to_data(
+                            config_output_dir,
+                            output_file="phase_evolution.npz",
+                            target_size=(int(args.target_size), int(args.target_size)),
+                        )
+                        cls.generate_step_field_frames_and_videos(
+                            config_output_dir,
+                            dpi=args.plot_dpi,
+                            fps=10,
+                            sensor_field_n=args.sensor_field_n,
+                            sensor_overlay_n=args.sensor_overlay_n,
+                        )
                 else:
                     tqdm.write("  Warning: meshio not available, skipping frame plots and video generation")
 
@@ -1541,6 +1663,12 @@ if __name__ == "__main__":
     parser.add_argument('--plot_initial', action='store_true', default=True, help='Plot initial phase field (default: True)')
     parser.add_argument('--plot_final', action='store_true', default=True, help='Plot final phase field after simulation (default: True)')
     parser.add_argument('--plot_dpi', type=int, default=200, help='Figure resolution in DPI (default: 200 for thin cracks)')
+    parser.add_argument('--target_size', type=int, default=256,
+                        help='Target grid size H=W used when converting VTU to npz/pth arrays (default: 256).')
+    parser.add_argument('--sensor_field_n', type=int, default=None,
+                        help='Sensor blur downsample size N for displacement sensor video (default: 32, or 64 when target_size>=512).')
+    parser.add_argument('--sensor_overlay_n', type=int, default=None,
+                        help='Sensor overlay grid size for displacement sensor video (default: sensor_field_n+1).')
     parser.add_argument('--num_configs', type=int, default=1, help='Number of random crack configurations to generate (default: 1)')
     parser.add_argument('--plot_only', action='store_true', default=False, help='Only plot initial phase fields without running simulation')
     parser.add_argument('--load_profile', action='store_true', default=False,
@@ -1560,4 +1688,6 @@ if __name__ == "__main__":
     parser.add_argument('--propagation_frame_duration', type=float, default=0.5,
                         help='Seconds per frame in propagation video (default: 0.5; 10 steps -> 5 s)')
     args = parser.parse_args()
+    if args.target_size <= 0:
+        raise SystemExit(f"ERROR: --target_size must be a positive integer, got {args.target_size}")
     RandomCrackGenerator.run(args)

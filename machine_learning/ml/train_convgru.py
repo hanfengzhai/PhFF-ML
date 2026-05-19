@@ -29,6 +29,7 @@ from torch.utils.data import DataLoader, Dataset
 from tqdm import tqdm
 
 from models.cnn2d_convgru import CNN2D_ConvGRU
+from models.fno2d import FNO2D
 
 _SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 _REPO_ROOT = os.path.abspath(os.path.join(_SCRIPT_DIR, "..", ".."))
@@ -52,7 +53,8 @@ class PhiConvGRUDispModel(nn.Module):
 
     def __init__(self, image_size=None, C_hid=64, phi_in_channels=2, disp_in_channels=3,
                  mask_threshold=1.5, mask_type="hard", mask_softness=0.05, interface_band=0.05,
-                 use_disp_residual=False, residual_hidden_channels=32, residual_scale=0.1):
+                 use_disp_residual=False, residual_hidden_channels=32, residual_scale=0.1,
+                 use_fno_refiner=False, fno_width=48, fno_modes_x=16, fno_modes_y=16, fno_refiner_scale=0.1):
         super().__init__()
         self.mask_threshold = float(mask_threshold)
         self.mask_type = str(mask_type)
@@ -67,6 +69,12 @@ class PhiConvGRUDispModel(nn.Module):
         self.uy = CNN2D_ConvGRU(
             image_size=image_size, C_hid=C_hid, in_channels=disp_in_channels, out_channels=1
         )
+        self.use_fno_refiner = bool(use_fno_refiner)
+        self.fno_refiner_scale = float(fno_refiner_scale)
+        if self.use_fno_refiner:
+            self.fno_refiner = FNO2D(
+                in_channels=3, out_channels=2, width=int(fno_width),
+                modes_x=int(fno_modes_x), modes_y=int(fno_modes_y))
 
     def _solid_mask(self, phi_pred):
         if self.mask_type == "hard":
@@ -84,15 +92,21 @@ class PhiConvGRUDispModel(nn.Module):
         disp_pred = disp_pred * solid_mask + U_NORM_MIDPOINT * (1.0 - solid_mask)
         return disp_pred, solid_mask
 
-    def _predict_disp(self, x_disp_seq, ux_hidden=None, uy_hidden=None):
+    def _predict_disp(self, x_disp_seq, phi_pred=None, ux_hidden=None, uy_hidden=None):
         ux_pred, ux_hidden = self.ux(x_disp_seq, hidden=ux_hidden)
         uy_pred, uy_hidden = self.uy(x_disp_seq, hidden=uy_hidden)
-        return torch.cat([ux_pred, uy_pred], dim=1), ux_hidden, uy_hidden
+        disp = torch.cat([ux_pred, uy_pred], dim=1)
+        if self.use_fno_refiner:
+            if phi_pred is None:
+                raise ValueError("phi_pred is required when use_fno_refiner=True.")
+            fno_in = torch.cat([disp, phi_pred], dim=1)
+            disp = disp + self.fno_refiner_scale * self.fno_refiner(fno_in)
+        return disp, ux_hidden, uy_hidden
 
     def forward(self, x_phi_seq, x_disp_seq, phi_hidden=None, ux_hidden=None, uy_hidden=None):
         out_phi, phi_hidden = self.phi(x_phi_seq, hidden=phi_hidden)
         out_disp, ux_hidden, uy_hidden = self._predict_disp(
-            x_disp_seq, ux_hidden=ux_hidden, uy_hidden=uy_hidden
+            x_disp_seq, phi_pred=out_phi, ux_hidden=ux_hidden, uy_hidden=uy_hidden
         )
         out_disp, _ = self._apply_fracture_enforcement(out_disp, out_phi)
         return torch.cat([out_phi, out_disp], dim=1), (phi_hidden, ux_hidden, uy_hidden)
@@ -110,12 +124,15 @@ class PhaseDispDataset(Dataset):
     """
 
     def __init__(self, data_root, first_config=1, last_config=50, seq_len=10,
-                 sensor_n=32, cache_size=64, u_mag_scale=None):
+                 sensor_n=32, cache_size=64, u_mag_scale=None, config_ids=None):
         self.data_root, self.first_config, self.last_config = data_root, first_config, last_config
         self.seq_len, self.sensor_n = seq_len, sensor_n
         self.cache_size = max(1, cache_size)
         self.cache = OrderedDict()
-        self.config_dirs = self._collect_dirs(data_root, first_config, last_config)
+        self.requested_config_ids = None if config_ids is None else [int(c) for c in config_ids]
+        self.config_dirs = self._collect_dirs(
+            data_root, first_config, last_config, config_ids=self.requested_config_ids
+        )
         self.config_ids = [self._config_id(p) for p in self.config_dirs]
         if u_mag_scale is not None:
             self.u_mag_scale = float(u_mag_scale)
@@ -130,8 +147,13 @@ class PhaseDispDataset(Dataset):
                 self.samples.append((cfg_idx, k))
         if not self.samples:
             raise ValueError("No samples created; check sequence length and completed simulations.")
-        print(f"Configs: {len(self.config_dirs)} in IDs {first_config}..{last_config}, "
-              f"samples: {len(self.samples)} (seq_len={seq_len}, sensor_n={sensor_n})")
+        if self.requested_config_ids is None:
+            print(f"Configs: {len(self.config_dirs)} in IDs {first_config}..{last_config}, "
+                  f"samples: {len(self.samples)} (seq_len={seq_len}, sensor_n={sensor_n})")
+        else:
+            ids_str = ",".join(f"{cid:03d}" for cid in self.config_ids)
+            print(f"Configs: {len(self.config_dirs)} in explicit IDs [{ids_str}], "
+                  f"samples: {len(self.samples)} (seq_len={seq_len}, sensor_n={sensor_n})")
         print(f"u_mag_scale: {self.u_mag_scale:.6e}")
 
     @staticmethod
@@ -140,18 +162,38 @@ class PhaseDispDataset(Dataset):
         return int(m.group(1)) if m else None
 
     @classmethod
-    def _collect_dirs(cls, data_root, first, last):
+    def _collect_dirs(cls, data_root, first, last, config_ids=None):
+        id_filter = None
+        if config_ids is not None:
+            id_filter = {int(c) for c in config_ids}
+            if not id_filter:
+                raise ValueError("config_ids was provided but empty.")
         dirs = []
         for name in sorted(os.listdir(data_root)):
             path = os.path.join(data_root, name)
             cid = cls._config_id(path)
-            if cid is None or cid < first or cid > last or not os.path.isdir(path):
+            if cid is None or not os.path.isdir(path):
+                continue
+            if id_filter is None:
+                if cid < first or cid > last:
+                    continue
+            elif cid not in id_filter:
                 continue
             if (os.path.isfile(os.path.join(path, "phase_evolution.npz"))
                     and os.path.isfile(os.path.join(path, "step_data.npz"))):
                 dirs.append(path)
         if not dirs:
-            raise ValueError(f"No completed configs in {data_root} for IDs {first}..{last}")
+            if id_filter is None:
+                raise ValueError(f"No completed configs in {data_root} for IDs {first}..{last}")
+            raise ValueError(
+                f"No completed configs in {data_root} matching explicit IDs: {sorted(id_filter)}"
+            )
+        if id_filter is not None:
+            found_ids = {cls._config_id(p) for p in dirs}
+            missing = sorted(id_filter - found_ids)
+            if missing:
+                missing_str = ",".join(f"{cid:03d}" for cid in missing)
+                raise ValueError(f"Requested config IDs not found/completed: [{missing_str}]")
         return dirs
 
     @staticmethod
@@ -281,7 +323,8 @@ class PhaseDispTrainer:
                     "train_disp_solid", "test_disp_solid",
                     "train_disp_interface", "test_disp_interface",
                     "train_disp_fracture", "test_disp_fracture",
-                    "train_disp_coeff_reg", "test_disp_coeff_reg")
+                    "train_disp_coeff_reg", "test_disp_coeff_reg",
+                    "train_disp_physics", "test_disp_physics")
 
     def __init__(self, args):
         self.args = args
@@ -305,6 +348,27 @@ class PhaseDispTrainer:
                 raise ValueError(f"Training size must be an even integer >= 4 (got {s}).")
             sizes.append(s)
         return sizes or None
+
+    @staticmethod
+    def _parse_config_id_list(spec):
+        if spec is None:
+            return None
+        s = str(spec).strip()
+        if not s:
+            return None
+        ids = []
+        for tok in s.split(","):
+            tok = tok.strip()
+            if not tok:
+                continue
+            cid = int(tok)
+            if cid <= 0:
+                raise ValueError(f"Config IDs must be positive integers (got {cid}).")
+            ids.append(cid)
+        if not ids:
+            return None
+        out = sorted(set(ids))
+        return out
 
     @staticmethod
     def _resize_batch(x_phi, x_disp, y, target):
@@ -348,6 +412,11 @@ class PhaseDispTrainer:
             use_disp_residual=False,
             residual_hidden_channels=0,
             residual_scale=0.0,
+            use_fno_refiner=self.args.use_fno_refiner,
+            fno_width=self.args.fno_width,
+            fno_modes_x=self.args.fno_modes_x,
+            fno_modes_y=self.args.fno_modes_y,
+            fno_refiner_scale=self.args.fno_refiner_scale,
         ).to(self.device)
 
     def _fit_pod_basis(self, train_ds):
@@ -422,6 +491,17 @@ class PhaseDispTrainer:
             "output_layout": "y = [phi'_k, u_x_k_norm, u_y_k_norm]",
             "disp_model_type": "convgru3nn",
             "disp_input": "full_history_plus_current_sparse_u",
+            "use_fno_refiner": bool(a.use_fno_refiner),
+            "fno_refiner_scale": float(a.fno_refiner_scale),
+            "fno_width": int(a.fno_width),
+            "fno_modes_x": int(a.fno_modes_x),
+            "fno_modes_y": int(a.fno_modes_y),
+            "lambda_phys": float(a.lambda_phys),
+            "phys_mask_from": str(a.phys_mask_from),
+            "lambda_param": float(a.lambda_param),
+            "mu_param": float(a.mu_param),
+            "domain_length_x": float(a.domain_length_x),
+            "domain_length_y": float(a.domain_length_y),
             "transforms": {
                 "phi": "phi_train = phi + phase_shift in [1, 2]",
                 "u_x": "u_x_train(k) = clip(u_x(k)/max(|u|(k)), -1, 1) * u_norm_half_range + u_norm_midpoint",
@@ -444,6 +524,64 @@ class PhaseDispTrainer:
         centred = (u_norm - U_NORM_MIDPOINT) / U_NORM_HALF_RANGE
         return centred * u_step_scale
 
+    @staticmethod
+    def _fd_dx(field, dx):
+        out = torch.zeros_like(field)
+        out[..., 1:-1] = (field[..., 2:] - field[..., :-2]) / (2.0 * dx)
+        out[..., 0] = (field[..., 1] - field[..., 0]) / dx
+        out[..., -1] = (field[..., -1] - field[..., -2]) / dx
+        return out
+
+    @staticmethod
+    def _fd_dy(field, dy):
+        out = torch.zeros_like(field)
+        out[:, :, 1:-1, :] = (field[:, :, 2:, :] - field[:, :, :-2, :]) / (2.0 * dy)
+        out[:, :, 0, :] = (field[:, :, 1, :] - field[:, :, 0, :]) / dy
+        out[:, :, -1, :] = (field[:, :, -1, :] - field[:, :, -2, :]) / dy
+        return out
+
+    def _physics_intact_mask(self, phi_prime_target, phi_prime_pred):
+        source = str(self.args.phys_mask_from)
+        if source == "target_phi":
+            return self._soft_solid_mask(phi_prime_target)
+        if source == "pred_phi":
+            return self._soft_solid_mask(phi_prime_pred)
+        raise ValueError(f"Unknown phys_mask_from '{source}'.")
+
+    def _navier_lame_residual_loss(self, pred_disp_norm, u_step_scale, phi_prime_target, phi_prime_pred):
+        if self.args.lambda_phys <= 0.0:
+            return torch.tensor(0.0, device=pred_disp_norm.device, dtype=pred_disp_norm.dtype)
+        scale = u_step_scale[:, None, None, None]
+        u_phys = self._denormalise_with_step_scale(pred_disp_norm, scale)
+        ux = u_phys[:, :1]
+        uy = u_phys[:, 1:2]
+        _, _, H, W = ux.shape
+        dx = float(self.args.domain_length_x) / max(W - 1, 1)
+        dy = float(self.args.domain_length_y) / max(H - 1, 1)
+
+        dux_dx = self._fd_dx(ux, dx)
+        dux_dy = self._fd_dy(ux, dy)
+        duy_dx = self._fd_dx(uy, dx)
+        duy_dy = self._fd_dy(uy, dy)
+
+        exx = dux_dx
+        eyy = duy_dy
+        exy = 0.5 * (dux_dy + duy_dx)
+        trace_e = exx + eyy
+        lmbda = float(self.args.lambda_param)
+        mu = float(self.args.mu_param)
+        sigma_xx = 2.0 * mu * exx + lmbda * trace_e
+        sigma_yy = 2.0 * mu * eyy + lmbda * trace_e
+        sigma_xy = 2.0 * mu * exy
+
+        div_sigma_x = self._fd_dx(sigma_xx, dx) + self._fd_dy(sigma_xy, dy)
+        div_sigma_y = self._fd_dx(sigma_xy, dx) + self._fd_dy(sigma_yy, dy)
+        residual_sq = div_sigma_x.pow(2) + div_sigma_y.pow(2)
+
+        intact = self._physics_intact_mask(phi_prime_target, phi_prime_pred).to(residual_sq.dtype)
+        denom = torch.clamp(intact.sum(), min=1.0)
+        return (residual_sq * intact).sum() / denom
+
     def _build_masks_from_phi(self, phi_prime):
         solid = self._soft_solid_mask(phi_prime)
         fracture = 1.0 - solid
@@ -463,7 +601,7 @@ class PhaseDispTrainer:
             return torch.clamp((threshold + band - phi_prime) / (2.0 * band), 0.0, 1.0)
         raise ValueError(f"Unknown mask_type '{self.args.mask_type}'.")
 
-    def _disp_losses(self, pred_disp, target_disp, phi_prime_for_mask):
+    def _disp_losses(self, pred_disp, target_disp, phi_prime_for_mask, u_step_scale, phi_prime_pred):
         solid, fracture, interface = self._build_masks_from_phi(phi_prime_for_mask)
         weights = solid + self.args.interface_weight * interface
         denom = torch.clamp(weights.sum(), min=1.0)
@@ -473,13 +611,20 @@ class PhaseDispTrainer:
         weighted_mse = (mse * weights).sum() / (2.0 * denom)
         fracture_penalty = (((pred_disp - U_NORM_MIDPOINT) * fracture) ** 2).mean()
         coeff_reg = torch.tensor(0.0, device=pred_disp.device, dtype=pred_disp.dtype)
-        total = weighted_mse + self.args.fracture_zero_weight * fracture_penalty
+        physics_term = self._navier_lame_residual_loss(
+            pred_disp_norm=pred_disp,
+            u_step_scale=u_step_scale,
+            phi_prime_target=phi_prime_for_mask,
+            phi_prime_pred=phi_prime_pred,
+        )
+        total = weighted_mse + self.args.fracture_zero_weight * fracture_penalty + self.args.lambda_phys * physics_term
         ux_mse = mse[:, :1].mean()
         uy_mse = mse[:, 1:2].mean()
         components = {
             "solid": solid_term.detach(),
             "interface": interface_term.detach(),
             "fracture": fracture_penalty.detach(),
+            "physics": physics_term.detach(),
             "coeff_reg": coeff_reg.detach(),
             "objective": total.detach(),
         }
@@ -563,6 +708,10 @@ class PhaseDispTrainer:
         predictions_plot[:, 2] = self._denormalise_with_step_scale(predictions[:, 2], s) * M_TO_MM
         self.plot_parity(targets, predictions, channel=0, label=r"$\phi'$",
                          path=os.path.join(out_dir, "parity_plot_phi.png"))
+        self.plot_parity(targets, predictions, channel=1, label=r"$u_x'$ [-]",
+                         path=os.path.join(out_dir, "parity_plot_ux_norm.png"))
+        self.plot_parity(targets, predictions, channel=2, label=r"$u_y'$ [-]",
+                         path=os.path.join(out_dir, "parity_plot_uy_norm.png"))
         self.plot_parity(targets_plot, predictions_plot, channel=1, label=r"$u_x$ [mm]",
                          path=os.path.join(out_dir, "parity_plot_ux.png"))
         self.plot_parity(targets_plot, predictions_plot, channel=2, label=r"$u_y$ [mm]",
@@ -601,20 +750,35 @@ class PhaseDispTrainer:
         a = self.args
         if not a.data_root:
             raise ValueError("--data_root is required for training (omit only with --plot_only).")
+        train_config_ids = self._parse_config_id_list(a.train_config_ids)
+        test_config_ids = self._parse_config_id_list(a.test_config_ids)
+        if train_config_ids is not None and test_config_ids is not None:
+            overlap = sorted(set(train_config_ids) & set(test_config_ids))
+            if overlap:
+                overlap_str = ",".join(f"{cid:03d}" for cid in overlap)
+                raise ValueError(f"Train/test config IDs overlap: [{overlap_str}]")
         print(f"Using device: {self.device}")
         print(f"Data root: {a.data_root}")
-        print(f"Train configs: {a.train_first_config}..{a.train_last_config}")
-        print(f"Test  configs: {a.test_first_config}..{a.test_last_config}")
+        if train_config_ids is None:
+            print(f"Train configs: {a.train_first_config}..{a.train_last_config}")
+        else:
+            print(f"Train configs (explicit IDs): {train_config_ids}")
+        if test_config_ids is None:
+            print(f"Test  configs: {a.test_first_config}..{a.test_last_config}")
+        else:
+            print(f"Test  configs (explicit IDs): {test_config_ids}")
 
         train_ds = PhaseDispDataset(
             data_root=a.data_root, first_config=a.train_first_config,
             last_config=a.train_last_config, seq_len=a.seq_len,
-            sensor_n=a.sensor_n, cache_size=a.cache_size)
+            sensor_n=a.sensor_n, cache_size=a.cache_size,
+            config_ids=train_config_ids)
         test_ds = PhaseDispDataset(
             data_root=a.data_root, first_config=a.test_first_config,
             last_config=a.test_last_config, seq_len=a.seq_len,
             sensor_n=a.sensor_n, cache_size=a.cache_size,
-            u_mag_scale=train_ds.u_mag_scale)
+            u_mag_scale=train_ds.u_mag_scale,
+            config_ids=test_config_ids)
 
         step_norm_path = os.path.join(a.output_dir, "norm_cache_per_step.npz")
         self._save_step_norm_cache(step_norm_path, train_ds, test_ds)
@@ -641,9 +805,11 @@ class PhaseDispTrainer:
         optimizer_phi = torch.optim.Adam(
             model.phi.parameters(), lr=a.learning_rate, weight_decay=a.weight_decay
         )
+        disp_params = list(model.ux.parameters()) + list(model.uy.parameters())
+        if getattr(model, "use_fno_refiner", False):
+            disp_params += list(model.fno_refiner.parameters())
         optimizer_disp = torch.optim.Adam(
-            list(model.ux.parameters()) + list(model.uy.parameters()),
-            lr=a.learning_rate, weight_decay=a.weight_decay
+            disp_params, lr=a.learning_rate, weight_decay=a.weight_decay
         )
 
         history = {k: [] for k in self.HISTORY_KEYS}
@@ -653,12 +819,13 @@ class PhaseDispTrainer:
             model.train()
             agg_disp, n_batches, running_phi = torch.zeros(2, device=self.device), 0, 0.0
             disp_obj_sum = disp_solid_sum = disp_interface_sum = 0.0
-            disp_fracture_sum = disp_coeff_reg_sum = 0.0
+            disp_fracture_sum = disp_coeff_reg_sum = disp_physics_sum = 0.0
             update_phi, update_disp = self._training_stage(epoch)
-            for x_phi, x_disp, y, _ in tqdm(train_loader, desc=f"Epoch {epoch}/{a.n_epochs} train"):
+            for x_phi, x_disp, y, u_step_scale in tqdm(train_loader, desc=f"Epoch {epoch}/{a.n_epochs} train"):
                 x_phi = x_phi.to(self.device, non_blocking=True)
                 x_disp = x_disp.to(self.device, non_blocking=True)
                 y = y.to(self.device, non_blocking=True)
+                u_step_scale = u_step_scale.to(self.device, non_blocking=True)
                 if train_image_sizes:
                     target = int(rng_sizes.choice(train_image_sizes))
                     x_phi, x_disp, y = self._resize_batch(x_phi, x_disp, y, target)
@@ -678,19 +845,21 @@ class PhaseDispTrainer:
                     optimizer_disp.zero_grad(set_to_none=True)
                     with torch.no_grad():
                         phi_for_disp, _ = model.phi(x_phi, hidden=None)
-                    pred_disp, _, _ = model._predict_disp(x_disp)
+                    pred_disp, _, _ = model._predict_disp(x_disp, phi_pred=phi_for_disp)
                     pred_disp, _ = model._apply_fracture_enforcement(pred_disp, phi_for_disp)
                     disp_loss, ux_loss, uy_loss, comps = self._disp_losses(
-                        pred_disp=pred_disp, target_disp=y[:, 1:3], phi_prime_for_mask=y[:, :1])
+                        pred_disp=pred_disp, target_disp=y[:, 1:3], phi_prime_for_mask=y[:, :1],
+                        u_step_scale=u_step_scale, phi_prime_pred=phi_for_disp)
                     disp_loss.backward()
                     optimizer_disp.step()
                 else:
                     with torch.no_grad():
                         phi_for_disp, _ = model.phi(x_phi, hidden=None)
-                        pred_disp, _, _ = model._predict_disp(x_disp)
+                        pred_disp, _, _ = model._predict_disp(x_disp, phi_pred=phi_for_disp)
                         pred_disp, _ = model._apply_fracture_enforcement(pred_disp, phi_for_disp)
                         disp_loss, ux_loss, uy_loss, comps = self._disp_losses(
-                            pred_disp=pred_disp, target_disp=y[:, 1:3], phi_prime_for_mask=y[:, :1])
+                            pred_disp=pred_disp, target_disp=y[:, 1:3], phi_prime_for_mask=y[:, :1],
+                            u_step_scale=u_step_scale, phi_prime_pred=phi_for_disp)
 
                 running_phi += float(phi_loss.item())
                 agg_disp[0] += ux_loss.detach()
@@ -699,6 +868,7 @@ class PhaseDispTrainer:
                 disp_solid_sum += float(comps["solid"].item())
                 disp_interface_sum += float(comps["interface"].item())
                 disp_fracture_sum += float(comps["fracture"].item())
+                disp_physics_sum += float(comps["physics"].item())
                 disp_coeff_reg_sum += float(comps["coeff_reg"].item())
                 n_batches += 1
             agg_disp /= max(n_batches, 1)
@@ -710,29 +880,33 @@ class PhaseDispTrainer:
             history["train_disp_solid"].append(disp_solid_sum / max(n_batches, 1))
             history["train_disp_interface"].append(disp_interface_sum / max(n_batches, 1))
             history["train_disp_fracture"].append(disp_fracture_sum / max(n_batches, 1))
+            history["train_disp_physics"].append(disp_physics_sum / max(n_batches, 1))
             history["train_disp_coeff_reg"].append(disp_coeff_reg_sum / max(n_batches, 1))
 
             model.eval()
             agg_disp, n_batches, running_phi = torch.zeros(2, device=self.device), 0, 0.0
             disp_obj_sum = disp_solid_sum = disp_interface_sum = 0.0
-            disp_fracture_sum = disp_coeff_reg_sum = 0.0
+            disp_fracture_sum = disp_coeff_reg_sum = disp_physics_sum = 0.0
             with torch.no_grad():
-                for x_phi, x_disp, y, _ in tqdm(test_loader, desc=f"Epoch {epoch}/{a.n_epochs} test"):
+                for x_phi, x_disp, y, u_step_scale in tqdm(test_loader, desc=f"Epoch {epoch}/{a.n_epochs} test"):
                     x_phi = x_phi.to(self.device, non_blocking=True)
                     x_disp = x_disp.to(self.device, non_blocking=True)
                     y = y.to(self.device, non_blocking=True)
+                    u_step_scale = u_step_scale.to(self.device, non_blocking=True)
                     pred_phi, _ = model.phi(x_phi, hidden=None)
-                    pred_disp, _, _ = model._predict_disp(x_disp)
+                    pred_disp, _, _ = model._predict_disp(x_disp, phi_pred=pred_phi)
                     pred_disp, _ = model._apply_fracture_enforcement(pred_disp, pred_phi)
                     running_phi += float(((pred_phi - y[:, :1]) ** 2).mean().item())
                     _, ux_mse, uy_mse, comps = self._disp_losses(
-                        pred_disp=pred_disp, target_disp=y[:, 1:3], phi_prime_for_mask=y[:, :1])
+                        pred_disp=pred_disp, target_disp=y[:, 1:3], phi_prime_for_mask=y[:, :1],
+                        u_step_scale=u_step_scale, phi_prime_pred=pred_phi)
                     agg_disp[0] += ux_mse
                     agg_disp[1] += uy_mse
                     disp_obj_sum += float(comps["objective"].item())
                     disp_solid_sum += float(comps["solid"].item())
                     disp_interface_sum += float(comps["interface"].item())
                     disp_fracture_sum += float(comps["fracture"].item())
+                    disp_physics_sum += float(comps["physics"].item())
                     disp_coeff_reg_sum += float(comps["coeff_reg"].item())
                     n_batches += 1
             agg_disp /= max(n_batches, 1)
@@ -747,6 +921,7 @@ class PhaseDispTrainer:
             history["test_disp_solid"].append(disp_solid_sum / max(n_batches, 1))
             history["test_disp_interface"].append(disp_interface_sum / max(n_batches, 1))
             history["test_disp_fracture"].append(disp_fracture_sum / max(n_batches, 1))
+            history["test_disp_physics"].append(disp_physics_sum / max(n_batches, 1))
             history["test_disp_coeff_reg"].append(disp_coeff_reg_sum / max(n_batches, 1))
 
             print(f"Epoch {epoch}/{a.n_epochs}: "
@@ -772,6 +947,11 @@ class PhaseDispTrainer:
                     "model_type": "phi_convgru_ux_uy_model",
                     "phi_in_channels": 2, "disp_in_channels": 3, "out_channels": 3,
                     "hidden_channels": a.hidden_channels,
+                    "use_fno_refiner": a.use_fno_refiner,
+                    "fno_refiner_scale": a.fno_refiner_scale,
+                    "fno_width": a.fno_width,
+                    "fno_modes_x": a.fno_modes_x,
+                    "fno_modes_y": a.fno_modes_y,
                     "schedule_mode": a.schedule_mode,
                     "phi_stage_epochs": a.phi_stage_epochs,
                     "disp_stage_epochs": a.disp_stage_epochs,
@@ -782,6 +962,12 @@ class PhaseDispTrainer:
                     "interface_band": a.interface_band,
                     "interface_weight": a.interface_weight,
                     "fracture_zero_weight": a.fracture_zero_weight,
+                    "lambda_phys": a.lambda_phys,
+                    "phys_mask_from": a.phys_mask_from,
+                    "lambda_param": a.lambda_param,
+                    "mu_param": a.mu_param,
+                    "domain_length_x": a.domain_length_x,
+                    "domain_length_y": a.domain_length_y,
                     }, self.ckpt_path)
 
         with open(os.path.join(a.output_dir, "train_losses.json"), "w") as f:
@@ -794,12 +980,23 @@ class PhaseDispTrainer:
                        "u_mag_input_scale": U_MAG_INPUT_SCALE, "phase_shift": PHASE_SHIFT,
                        "disp_input": "full_history_plus_current_sparse_u",
                        "disp_model_type": "convgru3nn",
+                       "use_fno_refiner": a.use_fno_refiner,
+                       "fno_refiner_scale": a.fno_refiner_scale,
+                       "fno_width": a.fno_width,
+                       "fno_modes_x": a.fno_modes_x,
+                       "fno_modes_y": a.fno_modes_y,
                        "mask_threshold": a.mask_threshold,
                        "mask_type": a.mask_type,
                        "mask_softness": a.mask_softness,
                        "interface_band": a.interface_band,
                        "interface_weight": a.interface_weight,
                        "fracture_zero_weight": a.fracture_zero_weight,
+                       "lambda_phys": a.lambda_phys,
+                       "phys_mask_from": a.phys_mask_from,
+                       "lambda_param": a.lambda_param,
+                       "mu_param": a.mu_param,
+                       "domain_length_x": a.domain_length_x,
+                       "domain_length_y": a.domain_length_y,
                        "schedule_mode": a.schedule_mode,
                        "phi_stage_epochs": a.phi_stage_epochs,
                        "disp_stage_epochs": a.disp_stage_epochs,
@@ -843,22 +1040,55 @@ class PhaseDispTrainer:
         if not os.path.isabs(data_root):
             data_root = os.path.abspath(os.path.join(out_dir, "..", data_root))
 
+        # Allow overriding the test subset in plot-only mode via CLI.
+        test_config_ids = self._parse_config_id_list(a.test_config_ids)
+        if test_config_ids is None:
+            test_config_ids = cfg.get("test_config_ids", None)
         test_ds = PhaseDispDataset(
             data_root=data_root, first_config=cfg["test_first_config"],
             last_config=cfg["test_last_config"], seq_len=cfg["seq_len"],
             sensor_n=cfg["sensor_n"], cache_size=cfg.get("cache_size", 64),
+            config_ids=test_config_ids,
             u_mag_scale=norm.get(
                 "u_mag_scale",
                 max(float(norm.get("u_x_max", 1e-12)), float(norm.get("u_y_max", 1e-12)))
             ))
-        test_loader = DataLoader(test_ds, batch_size=cfg.get("batch_size", 2),
-                                 shuffle=False, num_workers=cfg.get("num_workers", 0),
+        if int(a.max_samples_per_config) > 0:
+            rng = np.random.default_rng(int(a.seed))
+            limited_samples = []
+            limit = int(a.max_samples_per_config)
+            for cfg_idx in range(len(test_ds.config_ids)):
+                cfg_samples = [s for s in test_ds.samples if s[0] == cfg_idx]
+                if not cfg_samples:
+                    continue
+                if len(cfg_samples) <= limit:
+                    limited_samples.extend(cfg_samples)
+                    continue
+                picked = rng.choice(len(cfg_samples), size=limit, replace=False)
+                limited_samples.extend(cfg_samples[i] for i in sorted(picked.tolist()))
+            test_ds.samples = limited_samples
+            print(f"Limited to {limit} samples per config for parity/eval plots: {len(test_ds.samples)} total samples.")
+        batch_size = int(a.batch_size) if int(a.batch_size) > 0 else int(cfg.get("batch_size", 2))
+        num_workers = int(a.num_workers) if int(a.num_workers) >= 0 else int(cfg.get("num_workers", 0))
+        test_loader = DataLoader(test_ds, batch_size=batch_size,
+                                 shuffle=False, num_workers=num_workers,
                                  pin_memory=(self.device == "cuda"))
 
         self.args.mask_threshold = float(cfg.get("mask_threshold", norm.get("mask_threshold", self.args.mask_threshold)))
         self.args.mask_type = str(cfg.get("mask_type", norm.get("mask_type", self.args.mask_type)))
         self.args.mask_softness = float(cfg.get("mask_softness", norm.get("mask_softness", self.args.mask_softness)))
         self.args.interface_band = float(cfg.get("interface_band", self.args.interface_band))
+        self.args.use_fno_refiner = bool(cfg.get("use_fno_refiner", norm.get("use_fno_refiner", self.args.use_fno_refiner)))
+        self.args.fno_refiner_scale = float(cfg.get("fno_refiner_scale", norm.get("fno_refiner_scale", self.args.fno_refiner_scale)))
+        self.args.fno_width = int(cfg.get("fno_width", norm.get("fno_width", self.args.fno_width)))
+        self.args.fno_modes_x = int(cfg.get("fno_modes_x", norm.get("fno_modes_x", self.args.fno_modes_x)))
+        self.args.fno_modes_y = int(cfg.get("fno_modes_y", norm.get("fno_modes_y", self.args.fno_modes_y)))
+        self.args.lambda_phys = float(cfg.get("lambda_phys", norm.get("lambda_phys", self.args.lambda_phys)))
+        self.args.phys_mask_from = str(cfg.get("phys_mask_from", norm.get("phys_mask_from", self.args.phys_mask_from)))
+        self.args.lambda_param = float(cfg.get("lambda_param", norm.get("lambda_param", self.args.lambda_param)))
+        self.args.mu_param = float(cfg.get("mu_param", norm.get("mu_param", self.args.mu_param)))
+        self.args.domain_length_x = float(cfg.get("domain_length_x", norm.get("domain_length_x", self.args.domain_length_x)))
+        self.args.domain_length_y = float(cfg.get("domain_length_y", norm.get("domain_length_y", self.args.domain_length_y)))
         model = self._build_model(test_ds.H)
         model.load_state_dict(torch.load(self.ckpt_path, map_location=self.device)["model_state_dict"])
         model.eval()
@@ -986,8 +1216,9 @@ class PhaseDispTrainer:
         plt.close(fig)
 
     @staticmethod
-    def _despeckle_zero_crossing_artifacts(field, zero_band_rel=0.02, neighbor_factor=2.0):
-        """Remove isolated near-zero speckles for cleaner displacement contours."""
+    def _despeckle_zero_crossing_artifacts(field, max_component_size=10, n_passes=3,
+                                           sigma_factor=3.0, abs_floor_rel=0.01):
+        """Remove isolated impulse-like speckles while preserving crack lines."""
         arr = np.asarray(field, dtype=np.float32).copy()
         if not np.isfinite(arr).all():
             finite = np.isfinite(arr)
@@ -996,21 +1227,55 @@ class PhaseDispTrainer:
         span = float(arr.max() - arr.min())
         if span <= 0.0:
             return arr
-        zero_band = max(float(zero_band_rel) * span, 1e-12)
-        p = np.pad(arr, 1, mode="edge")
-        neigh_mean = (
-            p[:-2, :-2] + p[:-2, 1:-1] + p[:-2, 2:] +
-            p[1:-1, :-2] +                 p[1:-1, 2:] +
-            p[2:, :-2] + p[2:, 1:-1] + p[2:, 2:]
-        ) / 8.0
-        near_zero = np.abs(arr) <= zero_band
-        strong_neighbor = np.abs(neigh_mean) >= (neighbor_factor * zero_band)
-        disagree = np.abs(arr - neigh_mean) >= (neighbor_factor * zero_band)
-        mask = near_zero & strong_neighbor & disagree
-        # Avoid boundary artifacts from padding-based neighborhoods.
-        mask[[0, -1], :] = False
-        mask[:, [0, -1]] = False
-        arr[mask] = neigh_mean[mask]
+        abs_floor = max(float(abs_floor_rel) * span, 1e-12)
+
+        def _small_components(mask, max_size):
+            H, W = mask.shape
+            visited = np.zeros_like(mask, dtype=bool)
+            out = np.zeros_like(mask, dtype=bool)
+            for i in range(1, H - 1):
+                for j in range(1, W - 1):
+                    if not mask[i, j] or visited[i, j]:
+                        continue
+                    stack = [(i, j)]
+                    comp = []
+                    visited[i, j] = True
+                    while stack:
+                        y, x = stack.pop()
+                        comp.append((y, x))
+                        for dy in (-1, 0, 1):
+                            for dx in (-1, 0, 1):
+                                if dy == 0 and dx == 0:
+                                    continue
+                                ny, nx = y + dy, x + dx
+                                if not (1 <= ny < H - 1 and 1 <= nx < W - 1):
+                                    continue
+                                if mask[ny, nx] and not visited[ny, nx]:
+                                    visited[ny, nx] = True
+                                    stack.append((ny, nx))
+                    if len(comp) <= max_size:
+                        for y, x in comp:
+                            out[y, x] = True
+            return out
+
+        passes = max(int(n_passes), 1)
+        for _ in range(passes):
+            p = np.pad(arr, 1, mode="edge")
+            neighbors = np.stack([
+                p[:-2, :-2], p[:-2, 1:-1], p[:-2, 2:],
+                p[1:-1, :-2],             p[1:-1, 2:],
+                p[2:, :-2], p[2:, 1:-1], p[2:, 2:]
+            ], axis=0)
+            neigh_median = np.median(neighbors, axis=0)
+            neigh_mad = np.median(np.abs(neighbors - neigh_median[None]), axis=0)
+            robust_sigma = 1.4826 * neigh_mad
+            candidate = np.abs(arr - neigh_median) >= (float(sigma_factor) * robust_sigma + abs_floor)
+            candidate[[0, -1], :] = False
+            candidate[:, [0, -1]] = False
+            mask = _small_components(candidate, max_size=max(int(max_component_size), 1))
+            if not np.any(mask):
+                break
+            arr[mask] = neigh_median[mask]
         return arr
 
     @staticmethod
@@ -1021,10 +1286,14 @@ class PhaseDispTrainer:
         truths, preds = np.asarray(truths), np.asarray(preds)
         assert truths.shape == preds.shape, "truths and preds must have identical shapes"
         if remove_white_speckles:
+            # For displacement display, clean both rows so no isolated white speckles remain.
             truths = np.stack(
                 [PhaseDispTrainer._despeckle_zero_crossing_artifacts(t) for t in truths], axis=0)
             preds = np.stack(
                 [PhaseDispTrainer._despeckle_zero_crossing_artifacts(p) for p in preds], axis=0)
+            interpolation = "bilinear"
+        else:
+            interpolation = "nearest"
         n_cols = truths.shape[0]
         H, W = truths.shape[-2], truths.shape[-1]
         if vmin is None:
@@ -1042,9 +1311,11 @@ class PhaseDispTrainer:
         for j in range(n_cols):
             ax_t, ax_p = axes[0, j], axes[1, j]
             ims_top.append(ax_t.imshow(truths[j], cmap=cmap, origin="lower",
-                                       vmin=vmin, vmax=vmax, aspect="equal", extent=(0, W, 0, H)))
+                                       vmin=vmin, vmax=vmax, aspect="equal", extent=(0, W, 0, H),
+                                       interpolation=interpolation))
             ims_bot.append(ax_p.imshow(preds[j], cmap=cmap, origin="lower",
-                                       vmin=vmin, vmax=vmax, aspect="equal", extent=(0, W, 0, H)))
+                                       vmin=vmin, vmax=vmax, aspect="equal", extent=(0, W, 0, H),
+                                       interpolation=interpolation))
         for j in range(n_cols):
             ax_t, ax_p = axes[0, j], axes[1, j]
             ax_t.set_xticks([0, W]); ax_p.set_xticks([0, W])
@@ -1090,13 +1361,19 @@ if __name__ == "__main__":
     parser.add_argument("--train_last_config", type=int, default=50)
     parser.add_argument("--test_first_config", type=int, default=51)
     parser.add_argument("--test_last_config", type=int, default=55)
+    parser.add_argument("--train_config_ids", type=str, default="",
+                        help="Optional comma-separated explicit train config IDs. Overrides train_first/last.")
+    parser.add_argument("--test_config_ids", type=str, default="",
+                        help="Optional comma-separated explicit test config IDs. Overrides test_first/last.")
     parser.add_argument("--seq_len", type=int, default=10)
     parser.add_argument("--sensor_n", type=int, default=32)
     parser.add_argument("--hidden_channels", type=int, default=32)
-    parser.add_argument("--disp_model", type=str, default="convgru3nn", help="Legacy flag (ignored): displacement is always ConvGRU ux/uy.")
-    parser.add_argument("--fno_width", type=int, default=48, help="Legacy flag (ignored).")
-    parser.add_argument("--fno_modes_x", type=int, default=16, help="Legacy flag (ignored).")
-    parser.add_argument("--fno_modes_y", type=int, default=16, help="Legacy flag (ignored).")
+    parser.add_argument("--disp_model", type=str, default="convgru3nn", help="Legacy flag; displacement uses ConvGRU ux/uy backbone.")
+    parser.add_argument("--use_fno_refiner", action="store_true", help="Enable optional FNO2D residual refiner on [ux,uy,phi].")
+    parser.add_argument("--fno_refiner_scale", type=float, default=0.1, help="Residual scale for optional FNO refiner.")
+    parser.add_argument("--fno_width", type=int, default=48, help="Hidden width for optional FNO refiner.")
+    parser.add_argument("--fno_modes_x", type=int, default=16, help="Fourier modes in x for optional FNO refiner.")
+    parser.add_argument("--fno_modes_y", type=int, default=16, help="Fourier modes in y for optional FNO refiner.")
     parser.add_argument("--pod_rank", type=int, default=32, help="Legacy flag (ignored).")
     parser.add_argument("--pod_hidden_channels", type=int, default=64, help="Legacy flag (ignored).")
     parser.add_argument("--pod_max_snapshots", type=int, default=512, help="Legacy flag (ignored).")
@@ -1104,6 +1381,13 @@ if __name__ == "__main__":
     parser.add_argument("--use_disp_residual", action="store_true", help="Legacy flag (ignored).")
     parser.add_argument("--residual_hidden_channels", type=int, default=32, help="Legacy flag (ignored).")
     parser.add_argument("--residual_scale", type=float, default=0.1, help="Legacy flag (ignored).")
+    parser.add_argument("--lambda_phys", type=float, default=0.0, help="Weight for Navier-Lame residual physics loss on displacement.")
+    parser.add_argument("--phys_mask_from", type=str, default="target_phi", choices=("target_phi", "pred_phi"),
+                        help="Source phase field used to mask intact region for physics loss.")
+    parser.add_argument("--lambda_param", type=float, default=1.0e6, help="Lamé lambda used in physics loss.")
+    parser.add_argument("--mu_param", type=float, default=1.0e6, help="Lamé mu used in physics loss.")
+    parser.add_argument("--domain_length_x", type=float, default=1.0, help="Physical domain length in x for FD derivatives.")
+    parser.add_argument("--domain_length_y", type=float, default=1.0, help="Physical domain length in y for FD derivatives.")
     parser.add_argument("--mask_threshold", type=float, default=1.5)
     parser.add_argument("--mask_type", type=str, default="hard", choices=("hard", "sigmoid", "bandlinear"))
     parser.add_argument("--mask_softness", type=float, default=0.05)
@@ -1127,6 +1411,8 @@ if __name__ == "__main__":
     parser.add_argument("--train_image_sizes", type=str, default="", help="Comma-separated even resolutions for multi-scale training, e.g. '128,256,512'.")
     parser.add_argument("--plot_only", action="store_true", help="Skip training; regenerate diagnostic plots from saved artifacts.")
     parser.add_argument("--eval_config_id", type=int, default=None, help="Test simulation config_id used for the field-comparison plots.")
+    parser.add_argument("--max_samples_per_config", type=int, default=0,
+                        help="Optional cap on number of test samples per config in plot_only mode (0 means use all).")
     args = parser.parse_args()
     torch.manual_seed(args.seed); np.random.seed(args.seed)
     trainer = PhaseDispTrainer(args)
