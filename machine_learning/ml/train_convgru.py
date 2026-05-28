@@ -25,11 +25,15 @@ from collections import OrderedDict
 import numpy as np, torch, torch.nn as nn, torch.nn.functional as F
 import matplotlib; matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+import matplotlib.colors as mcolors
 from torch.utils.data import DataLoader, Dataset
 from tqdm import tqdm
 
 from models.cnn2d_convgru import CNN2D_ConvGRU
-from models.fno2d import FNO2D
+try:
+    from models.fno2d import FNO2D
+except ModuleNotFoundError:
+    FNO2D = None
 
 _SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 _REPO_ROOT = os.path.abspath(os.path.join(_SCRIPT_DIR, "..", ".."))
@@ -42,6 +46,9 @@ U_NORM_HALF_RANGE = 0.5
 U_NORM_MIDPOINT = 1.5
 U_MAG_INPUT_SCALE = 50.0
 M_TO_MM = 1e3
+PARITY_OVERALL_256_CACHE_NPZ = "parity_overall_256_cache.npz"
+PARITY_OVERALL_256_CACHE_META = "parity_overall_256_cache_meta.json"
+PARITY_OVERALL_256_CACHE_VERSION = 2
 
 
 def normalise_disp(u, u_max):
@@ -72,6 +79,10 @@ class PhiConvGRUDispModel(nn.Module):
         self.use_fno_refiner = bool(use_fno_refiner)
         self.fno_refiner_scale = float(fno_refiner_scale)
         if self.use_fno_refiner:
+            if FNO2D is None:
+                raise ModuleNotFoundError(
+                    "models.fno2d is required when use_fno_refiner=True."
+                )
             self.fno_refiner = FNO2D(
                 in_channels=3, out_channels=2, width=int(fno_width),
                 modes_x=int(fno_modes_x), modes_y=int(fno_modes_y))
@@ -713,10 +724,10 @@ class PhaseDispTrainer:
         return ({c: np.stack(v, axis=0) for c, v in truths.items()},
                 {c: np.stack(v, axis=0) for c, v in preds.items()})
 
-    def _collect_test_predictions(self, model, test_loader):
+    def _collect_predictions(self, model, loader, desc="Collecting predictions for parity"):
         all_targets, all_predictions, all_u_scales = [], [], []
         with torch.no_grad():
-            for x_phi, x_disp, y, u_step_scale in tqdm(test_loader, desc="Collecting test predictions for parity"):
+            for x_phi, x_disp, y, u_step_scale in tqdm(loader, desc=desc):
                 x_phi = x_phi.to(self.device, non_blocking=True)
                 x_disp = x_disp.to(self.device, non_blocking=True)
                 pred, _ = model(x_phi, x_disp)
@@ -726,6 +737,10 @@ class PhaseDispTrainer:
         return (np.concatenate(all_targets, axis=0),
                 np.concatenate(all_predictions, axis=0),
                 np.concatenate(all_u_scales, axis=0))
+
+    def _collect_test_predictions(self, model, test_loader):
+        return self._collect_predictions(
+            model, test_loader, desc="Collecting test predictions for parity")
 
     def _save_parity_plots(self, targets, predictions, u_step_scales, out_dir):
         targets_plot = targets.copy()
@@ -746,6 +761,224 @@ class PhaseDispTrainer:
         self.plot_parity(targets_plot, predictions_plot, channel=2, label=r"$u_y$ [mm]",
                          path=os.path.join(out_dir, "parity_plot_uy.png"))
 
+    def _parity_flat_channels(self, targets, predictions, u_step_scales):
+        """Flatten phi in [0, 1], u_x/u_y in mm for parity scatter plots."""
+        targets_plot = targets.copy()
+        predictions_plot = predictions.copy()
+        s = u_step_scales.reshape(-1, 1, 1).astype(np.float32)
+        targets_plot[:, 1] = self._denormalise_with_step_scale(targets[:, 1], s) * M_TO_MM
+        predictions_plot[:, 1] = self._denormalise_with_step_scale(predictions[:, 1], s) * M_TO_MM
+        targets_plot[:, 2] = self._denormalise_with_step_scale(targets[:, 2], s) * M_TO_MM
+        predictions_plot[:, 2] = self._denormalise_with_step_scale(predictions[:, 2], s) * M_TO_MM
+        phi_t = (targets[:, 0] - PHASE_SHIFT).reshape(-1)
+        phi_p = (predictions[:, 0] - PHASE_SHIFT).reshape(-1)
+        return {
+            "phi": (phi_t, phi_p),
+            "ux": (targets_plot[:, 1].reshape(-1), predictions_plot[:, 1].reshape(-1)),
+            "uy": (targets_plot[:, 2].reshape(-1), predictions_plot[:, 2].reshape(-1)),
+        }
+
+    @staticmethod
+    def _data_root_from_cfg(cfg, out_dir):
+        root = cfg["data_root"]
+        if not os.path.isabs(root):
+            root = os.path.abspath(os.path.join(out_dir, "..", root))
+        return root
+
+    def _save_overall_parity_plot(self, train_targets, train_predictions, train_u_scales,
+                                 test_targets, test_predictions, test_u_scales, out_dir):
+        train_splits = self._parity_flat_channels(train_targets, train_predictions, train_u_scales)
+        test_splits = self._parity_flat_channels(test_targets, test_predictions, test_u_scales)
+        self._save_overall_parity_plot_from_splits(train_splits, test_splits, out_dir)
+
+    def _save_overall_parity_plot_from_splits(self, train_splits, test_splits, out_dir):
+        self.plot_parity_overall(
+            train_splits, test_splits,
+            os.path.join(out_dir, "parity_plot_overall.png"))
+
+    @staticmethod
+    def _parity_overall_256_cache_paths(out_dir):
+        return (
+            os.path.join(out_dir, PARITY_OVERALL_256_CACHE_NPZ),
+            os.path.join(out_dir, PARITY_OVERALL_256_CACHE_META),
+        )
+
+    def _parity_overall_256_cache_meta(self, cfg, norm, out_dir, max_samples_per_config, seed):
+        ckpt_stat = os.stat(self.ckpt_path)
+        u_mag_scale = norm.get(
+            "u_mag_scale",
+            max(float(norm.get("u_x_max", 1e-12)), float(norm.get("u_y_max", 1e-12))))
+        train_ids = cfg.get("train_config_ids")
+        test_ids = cfg.get("test_config_ids")
+        return {
+            "version": PARITY_OVERALL_256_CACHE_VERSION,
+            "data_root": self._data_root_from_cfg(cfg, out_dir),
+            "train_first_config": int(cfg["train_first_config"]),
+            "train_last_config": int(cfg["train_last_config"]),
+            "test_first_config": int(cfg["test_first_config"]),
+            "test_last_config": int(cfg["test_last_config"]),
+            "train_config_ids": sorted(int(x) for x in train_ids) if train_ids else None,
+            "test_config_ids": sorted(int(x) for x in test_ids) if test_ids else None,
+            "seq_len": int(cfg["seq_len"]),
+            "sensor_n": int(cfg["sensor_n"]),
+            "u_mag_scale": float(u_mag_scale),
+            "max_samples_per_config": int(max_samples_per_config),
+            "seed": int(seed),
+            "ckpt_mtime": float(ckpt_stat.st_mtime),
+            "ckpt_size": int(ckpt_stat.st_size),
+        }
+
+    @staticmethod
+    def _parity_splits_to_npz(train_splits, test_splits):
+        out = {}
+        for prefix, splits in (("train", train_splits), ("test", test_splits)):
+            for key in ("phi", "ux", "uy"):
+                t, p = splits[key]
+                out[f"{prefix}_{key}_t"] = np.asarray(t, dtype=np.float32)
+                out[f"{prefix}_{key}_p"] = np.asarray(p, dtype=np.float32)
+        return out
+
+    @staticmethod
+    def _parity_splits_from_npz(data):
+        splits = {}
+        for split_name in ("train", "test"):
+            splits[split_name] = {
+                key: (data[f"{split_name}_{key}_t"], data[f"{split_name}_{key}_p"])
+                for key in ("phi", "ux", "uy")
+            }
+        return splits["train"], splits["test"]
+
+    def _save_parity_overall_256_cache(self, out_dir, meta, train_splits, test_splits):
+        cache_npz, cache_meta = self._parity_overall_256_cache_paths(out_dir)
+        np.savez_compressed(cache_npz, **self._parity_splits_to_npz(train_splits, test_splits))
+        with open(cache_meta, "w") as f:
+            json.dump(meta, f, indent=2)
+        print(f"Saved overall parity cache: {cache_npz}")
+
+    def _migrate_parity_cache_v1_to_v2(self, train_splits, test_splits):
+        for splits in (train_splits, test_splits):
+            t, p = splits["phi"]
+            splits["phi"] = (np.asarray(t, dtype=np.float32) - PHASE_SHIFT,
+                             np.asarray(p, dtype=np.float32) - PHASE_SHIFT)
+        return train_splits, test_splits
+
+    def _load_parity_overall_256_cache(self, out_dir, meta_expected):
+        cache_npz, cache_meta = self._parity_overall_256_cache_paths(out_dir)
+        if not (os.path.isfile(cache_npz) and os.path.isfile(cache_meta)):
+            return None
+        with open(cache_meta) as f:
+            meta_saved = json.load(f)
+        if meta_saved != meta_expected:
+            meta_v1 = dict(meta_expected)
+            meta_v1["version"] = 1
+            if meta_saved != meta_v1:
+                return None
+        with np.load(cache_npz) as data:
+            train_splits, test_splits = self._parity_splits_from_npz(data)
+        if meta_saved.get("version", 1) < PARITY_OVERALL_256_CACHE_VERSION:
+            train_splits, test_splits = self._migrate_parity_cache_v1_to_v2(
+                train_splits, test_splits)
+            self._save_parity_overall_256_cache(
+                out_dir, meta_expected, train_splits, test_splits)
+        return train_splits, test_splits
+
+    def _save_overall_parity_256(self, model, cfg, norm, out_dir, batch_size, num_workers,
+                                 max_samples_per_config, seed, rebuild_cache=False):
+        """Overall parity for all 256-resolution sims (train 1–75 + test 76–100), never CLI data_root."""
+        meta = self._parity_overall_256_cache_meta(cfg, norm, out_dir, max_samples_per_config, seed)
+        if not rebuild_cache:
+            cached = self._load_parity_overall_256_cache(out_dir, meta)
+            if cached is not None:
+                print("Using cached overall parity data (256)")
+                train_splits, test_splits = cached
+                self._save_overall_parity_plot_from_splits(train_splits, test_splits, out_dir)
+                return
+        if model is None:
+            raise RuntimeError(
+                "Overall parity cache missing or stale; rerun with --rebuild_parity_cache "
+                "to collect predictions.")
+        data_root = meta["data_root"]
+        u_mag_scale = meta["u_mag_scale"]
+        train_config_ids = cfg.get("train_config_ids", None)
+        test_config_ids = cfg.get("test_config_ids", None)
+        train_ds = PhaseDispDataset(
+            data_root=data_root, first_config=cfg["train_first_config"],
+            last_config=cfg["train_last_config"], seq_len=cfg["seq_len"],
+            sensor_n=cfg["sensor_n"], cache_size=cfg.get("cache_size", 64),
+            config_ids=train_config_ids, u_mag_scale=u_mag_scale)
+        test_ds = PhaseDispDataset(
+            data_root=data_root, first_config=cfg["test_first_config"],
+            last_config=cfg["test_last_config"], seq_len=cfg["seq_len"],
+            sensor_n=cfg["sensor_n"], cache_size=cfg.get("cache_size", 64),
+            config_ids=test_config_ids, u_mag_scale=u_mag_scale)
+        self._limit_plot_only_samples_per_config(train_ds, max_samples_per_config, seed)
+        self._limit_plot_only_samples_per_config(test_ds, max_samples_per_config, seed)
+        train_loader = DataLoader(train_ds, batch_size=batch_size, shuffle=False,
+                                  num_workers=num_workers,
+                                  pin_memory=(self.device == "cuda"))
+        test_loader = DataLoader(test_ds, batch_size=batch_size, shuffle=False,
+                                 num_workers=num_workers,
+                                 pin_memory=(self.device == "cuda"))
+        print(f"Overall parity (256 only): {data_root}")
+        train_targets, train_predictions, train_u_scales = self._collect_predictions(
+            model, train_loader, desc="Overall parity: train configs (256)")
+        test_targets, test_predictions, test_u_scales = self._collect_predictions(
+            model, test_loader, desc="Overall parity: test configs (256)")
+        bounds = self._channel_bounds(test_targets)
+        train_predictions = self._clip_to_bounds(train_predictions, bounds)
+        test_predictions = self._clip_to_bounds(test_predictions, bounds)
+        train_splits = self._parity_flat_channels(
+            train_targets, train_predictions, train_u_scales)
+        test_splits = self._parity_flat_channels(
+            test_targets, test_predictions, test_u_scales)
+        self._save_parity_overall_256_cache(out_dir, meta, train_splits, test_splits)
+        self._save_overall_parity_plot_from_splits(train_splits, test_splits, out_dir)
+
+    def _score_configs_r2(self, model, test_ds, bounds):
+        """Per-config R² on all test samples (phi', u_x mm, u_y mm); same channels as parity plots."""
+        cfg_ids = list(test_ds.config_ids)
+        buckets = {cid: {"phi": ([], []), "ux": ([], []), "uy": ([], [])} for cid in cfg_ids}
+        with torch.no_grad():
+            for i in tqdm(range(len(test_ds)), desc="Scoring R2 per config"):
+                cfg_idx, _ = test_ds.samples[i]
+                cid = test_ds.config_ids[cfg_idx]
+                x_phi, x_disp, y, u_step_scale = test_ds[i]
+                pred, _ = model(
+                    x_phi.unsqueeze(0).to(self.device, non_blocking=True),
+                    x_disp.unsqueeze(0).to(self.device, non_blocking=True),
+                )
+                pred = pred[0].cpu().numpy()
+                y = y.numpy()
+                u_step_scale = float(u_step_scale.item())
+                for c, (lo, hi) in enumerate(bounds):
+                    np.clip(pred[c], lo, hi, out=pred[c])
+                buckets[cid]["phi"][0].append((y[0] - PHASE_SHIFT).reshape(-1))
+                buckets[cid]["phi"][1].append((pred[0] - PHASE_SHIFT).reshape(-1))
+                ux_t = self._denormalise_with_step_scale(y[1], u_step_scale) * M_TO_MM
+                ux_p = self._denormalise_with_step_scale(pred[1], u_step_scale) * M_TO_MM
+                buckets[cid]["ux"][0].append(np.asarray(ux_t, dtype=np.float64).reshape(-1))
+                buckets[cid]["ux"][1].append(np.asarray(ux_p, dtype=np.float64).reshape(-1))
+                uy_t = self._denormalise_with_step_scale(y[2], u_step_scale) * M_TO_MM
+                uy_p = self._denormalise_with_step_scale(pred[2], u_step_scale) * M_TO_MM
+                buckets[cid]["uy"][0].append(np.asarray(uy_t, dtype=np.float64).reshape(-1))
+                buckets[cid]["uy"][1].append(np.asarray(uy_p, dtype=np.float64).reshape(-1))
+
+        scores = {}
+        for cid in cfg_ids:
+            phi_r2 = self._compute_r2(np.concatenate(buckets[cid]["phi"][0]),
+                                      np.concatenate(buckets[cid]["phi"][1]))
+            ux_r2 = self._compute_r2(np.concatenate(buckets[cid]["ux"][0]),
+                                      np.concatenate(buckets[cid]["ux"][1]))
+            uy_r2 = self._compute_r2(np.concatenate(buckets[cid]["uy"][0]),
+                                      np.concatenate(buckets[cid]["uy"][1]))
+            mean_r2 = (phi_r2 + ux_r2 + uy_r2) / 3.0
+            scores[cid] = {"phi": phi_r2, "ux": ux_r2, "uy": uy_r2, "mean": mean_r2}
+        return scores
+
+    @staticmethod
+    def _pick_best_config_id(scores):
+        return max(scores.keys(), key=lambda cid: scores[cid]["mean"])
+
     def _save_field_comparisons(self, model, test_ds, desired_id, out_dir, bounds):
         ids = test_ds.config_ids
         if desired_id not in ids:
@@ -762,17 +995,21 @@ class PhaseDispTrainer:
         preds["ux"] *= M_TO_MM
         truths["uy"] *= M_TO_MM
         preds["uy"] *= M_TO_MM
-        ux_lo, ux_hi = self._sym_range(truths["ux"], preds["ux"])
-        uy_lo, uy_hi = self._sym_range(truths["uy"], preds["uy"])
+        grid_n = int(truths["ux"].shape[-1])
+        nodal_suffix = "_513" if grid_n == 512 else ""
         self.plot_field_comparison(truths["phi"], preds["phi"], r"$\phi$", r"$\phi$ [-]",
                                    os.path.join(out_dir, f"field_comparison_phi_config_{desired_id:03d}.png"),
                                    vmin=0.0, vmax=1.0)
-        self.plot_field_comparison(truths["ux"], preds["ux"], r"$u_x$", r"$u_x$ [mm]",
-                                   os.path.join(out_dir, f"field_comparison_ux_config_{desired_id:03d}.png"),
-                                   vmin=ux_lo, vmax=ux_hi, remove_white_speckles=True)
-        self.plot_field_comparison(truths["uy"], preds["uy"], r"$u_y$", r"$u_y$ [mm]",
-                                   os.path.join(out_dir, f"field_comparison_uy_config_{desired_id:03d}.png"),
-                                   vmin=uy_lo, vmax=uy_hi, remove_white_speckles=True)
+        ux_path = os.path.join(out_dir, f"field_comparison_ux_config_{desired_id:03d}{nodal_suffix}.png")
+        self.plot_field_comparison(
+            truths["ux"], preds["ux"], r"$u_x$", r"$u_x$ [mm]", ux_path,
+            row1_color="sym_truth", row2_color="sym_pred",
+            remove_white_speckles=True)
+        self.plot_field_comparison(
+            truths["uy"], preds["uy"], r"$u_y$", r"$u_y$ [mm]",
+            os.path.join(out_dir, f"field_comparison_uy_config_{desired_id:03d}{nodal_suffix}.png"),
+            row1_color="sym_truth", row2_color="sym_pred",
+            remove_white_speckles=True)
         print(f"Saved field comparisons for config_id={desired_id}, steps={chosen}")
 
     def fit(self):
@@ -1039,6 +1276,23 @@ class PhaseDispTrainer:
         bounds = self._channel_bounds(targets)
         predictions = self._clip_to_bounds(predictions, bounds)
         self._save_parity_plots(targets, predictions, u_step_scales, a.output_dir)
+        train_targets, train_predictions, train_u_scales = self._collect_predictions(
+            model, train_loader, desc="Collecting train predictions for parity")
+        train_predictions = self._clip_to_bounds(train_predictions, bounds)
+        with open(os.path.join(a.output_dir, "train_config.json")) as f:
+            cfg_saved = json.load(f)
+        with open(os.path.join(a.output_dir, "norm_cache.json")) as f:
+            norm_saved = json.load(f)
+        train_splits = self._parity_flat_channels(
+            train_targets, train_predictions, train_u_scales)
+        test_splits = self._parity_flat_channels(
+            targets, predictions, u_step_scales)
+        parity_meta = self._parity_overall_256_cache_meta(
+            cfg_saved, norm_saved, a.output_dir, a.max_samples_per_config, a.seed)
+        self._save_parity_overall_256_cache(
+            a.output_dir, parity_meta, train_splits, test_splits)
+        self._save_overall_parity_plot_from_splits(
+            train_splits, test_splits, a.output_dir)
         desired = a.eval_config_id if a.eval_config_id is not None else test_ds.config_ids[0]
         self._save_field_comparisons(model, test_ds, desired, a.output_dir, bounds)
 
@@ -1065,25 +1319,66 @@ class PhaseDispTrainer:
             norm = json.load(f)
 
         print(f"Using device: {self.device}")
-        data_root = cfg["data_root"]
+        if a.parity_overall_256_only:
+            batch_size, num_workers = self._resolve_plot_only_loader_args(a, cfg)
+            model = None
+            if a.rebuild_parity_cache:
+                data_root_256 = self._data_root_from_cfg(cfg, out_dir)
+                u_mag_scale = norm.get(
+                    "u_mag_scale",
+                    max(float(norm.get("u_x_max", 1e-12)), float(norm.get("u_y_max", 1e-12))))
+                probe_ds = PhaseDispDataset(
+                    data_root=data_root_256, first_config=1, last_config=1,
+                    seq_len=cfg["seq_len"], sensor_n=cfg["sensor_n"],
+                    cache_size=cfg.get("cache_size", 64), u_mag_scale=u_mag_scale)
+                model = self._build_model(probe_ds.H)
+                model.load_state_dict(
+                    torch.load(self.ckpt_path, map_location=self.device)["model_state_dict"])
+                model.eval()
+            self._save_overall_parity_256(
+                model, cfg, norm, out_dir, batch_size, num_workers,
+                a.max_samples_per_config, a.seed, rebuild_cache=a.rebuild_parity_cache)
+            return
+
+        data_root = a.data_root if a.data_root else cfg["data_root"]
         if not os.path.isabs(data_root):
             data_root = os.path.abspath(os.path.join(out_dir, "..", data_root))
 
         # Allow overriding the test subset in plot-only mode via CLI.
+        u_mag_scale = norm.get(
+            "u_mag_scale",
+            max(float(norm.get("u_x_max", 1e-12)), float(norm.get("u_y_max", 1e-12))))
         test_config_ids = self._parse_config_id_list(a.test_config_ids)
         if test_config_ids is None:
             test_config_ids = cfg.get("test_config_ids", None)
+        if a.pick_best_eval_config:
+            # Use every completed config under data_root (skip IDs not yet generated).
+            test_config_ids = None
+            test_first, test_last = 1, 10
+        else:
+            test_first = cfg["test_first_config"]
+            test_last = cfg["test_last_config"]
         test_ds = PhaseDispDataset(
-            data_root=data_root, first_config=cfg["test_first_config"],
-            last_config=cfg["test_last_config"], seq_len=cfg["seq_len"],
+            data_root=data_root, first_config=test_first,
+            last_config=test_last, seq_len=cfg["seq_len"],
             sensor_n=cfg["sensor_n"], cache_size=cfg.get("cache_size", 64),
-            config_ids=test_config_ids,
-            u_mag_scale=norm.get(
-                "u_mag_scale",
-                max(float(norm.get("u_x_max", 1e-12)), float(norm.get("u_y_max", 1e-12)))
-            ))
+            config_ids=test_config_ids, u_mag_scale=u_mag_scale)
         self._limit_plot_only_samples_per_config(test_ds, a.max_samples_per_config, a.seed)
         batch_size, num_workers = self._resolve_plot_only_loader_args(a, cfg)
+        train_loader = None
+        if not a.pick_best_eval_config:
+            train_config_ids = self._parse_config_id_list(a.train_config_ids)
+            if train_config_ids is None:
+                train_config_ids = cfg.get("train_config_ids", None)
+            train_ds = PhaseDispDataset(
+                data_root=data_root, first_config=cfg["train_first_config"],
+                last_config=cfg["train_last_config"], seq_len=cfg["seq_len"],
+                sensor_n=cfg["sensor_n"], cache_size=cfg.get("cache_size", 64),
+                config_ids=train_config_ids, u_mag_scale=u_mag_scale)
+            self._limit_plot_only_samples_per_config(train_ds, a.max_samples_per_config, a.seed)
+            train_loader = DataLoader(train_ds, batch_size=batch_size,
+                                      shuffle=False, num_workers=num_workers,
+                                      pin_memory=(self.device == "cuda"))
         test_loader = DataLoader(test_ds, batch_size=batch_size,
                                  shuffle=False, num_workers=num_workers,
                                  pin_memory=(self.device == "cuda"))
@@ -1110,9 +1405,35 @@ class PhaseDispTrainer:
         targets, predictions, u_step_scales = self._collect_test_predictions(model, test_loader)
         bounds = self._channel_bounds(targets)
         predictions = self._clip_to_bounds(predictions, bounds)
-        self._save_parity_plots(targets, predictions, u_step_scales, out_dir)
-        desired = a.eval_config_id if a.eval_config_id is not None else test_ds.config_ids[0]
-        self._save_field_comparisons(model, test_ds, desired, out_dir, bounds)
+        if not a.pick_best_eval_config:
+            train_targets, train_predictions, train_u_scales = self._collect_predictions(
+                model, train_loader, desc="Collecting train predictions for parity")
+            train_predictions = self._clip_to_bounds(train_predictions, bounds)
+            self._save_parity_plots(targets, predictions, u_step_scales, out_dir)
+        if a.pick_best_eval_config:
+            config_scores = self._score_configs_r2(model, test_ds, bounds)
+            for cid in sorted(config_scores):
+                s = config_scores[cid]
+                print(f"config {cid:03d}: R2 phi={s['phi']:.4f} ux={s['ux']:.4f} "
+                      f"uy={s['uy']:.4f} mean={s['mean']:.4f}")
+            desired = self._pick_best_config_id(config_scores)
+            print(f"Best config for field comparison (mean R2): {desired:03d}")
+            scores_json = {
+                "best_config_id": int(desired),
+                "scores": {
+                    str(cid): {k: float(v) for k, v in config_scores[cid].items()}
+                    for cid in config_scores
+                },
+            }
+            with open(os.path.join(out_dir, "best_512_config_r2.json"), "w") as f:
+                json.dump(scores_json, f, indent=2)
+        else:
+            desired = a.eval_config_id if a.eval_config_id is not None else test_ds.config_ids[0]
+        if not a.parity_overall_256_only:
+            self._save_field_comparisons(model, test_ds, desired, out_dir, bounds)
+        self._save_overall_parity_256(
+            model, cfg, norm, out_dir, batch_size, num_workers,
+            a.max_samples_per_config, a.seed, rebuild_cache=a.rebuild_parity_cache)
 
     @staticmethod
     def plot_losses(history, path):
@@ -1200,22 +1521,35 @@ class PhaseDispTrainer:
         plt.close(fig)
 
     @staticmethod
+    def _compute_r2(target, pred):
+        target = np.asarray(target, dtype=np.float64).reshape(-1)
+        pred = np.asarray(pred, dtype=np.float64).reshape(-1)
+        ss_res = float(np.sum((target - pred) ** 2))
+        ss_tot = float(np.sum((target - np.mean(target)) ** 2)) + 1e-12
+        return 1.0 - ss_res / ss_tot
+
+    @staticmethod
+    def _subsample_parity_xy(target, pred, max_points=250000, seed=123):
+        target = np.asarray(target).reshape(-1)
+        pred = np.asarray(pred).reshape(-1)
+        if target.size <= max_points:
+            return target, pred
+        rng = np.random.default_rng(seed)
+        idx = rng.choice(target.size, size=max_points, replace=False)
+        return target[idx], pred[idx]
+
+    @staticmethod
     def plot_parity(targets, predictions, channel, label, path):
         ensure_plot_style()
         target = targets[:, channel].reshape(-1)
         pred = predictions[:, channel].reshape(-1)
-        if target.size > 250000:
-            rng = np.random.default_rng(123)
-            idx = rng.choice(target.size, size=250000, replace=False)
-            target, pred = target[idx], pred[idx]
+        r2 = PhaseDispTrainer._compute_r2(target, pred)
+        target, pred = PhaseDispTrainer._subsample_parity_xy(target, pred)
         mn, mx = float(min(target.min(), pred.min())), float(max(target.max(), pred.max()))
         pad = 0.02 * (mx - mn) if mx > mn else 0.01
         lo, hi = mn - pad, mx + pad
-        ss_res = float(np.sum((target - pred) ** 2))
-        ss_tot = float(np.sum((target - np.mean(target)) ** 2)) + 1e-12
-        r2 = 1.0 - ss_res / ss_tot
         fig, ax = plt.subplots(figsize=(5.5, 5.5))
-        ax.scatter(target, pred, s=6, alpha=0.35, color="darkblue", rasterized=True,
+        ax.scatter(target, pred, s=6, alpha=0.1, color="darkblue", rasterized=True,
                    label=rf"$R^2={r2:.2f}$")
         ax.plot([lo, hi], [lo, hi], "r--", linewidth=2, label="Perfect")
         ax.set_xlabel(rf"Ground truth {label}", fontsize=15)
@@ -1225,6 +1559,44 @@ class PhaseDispTrainer:
         ax.tick_params(axis="both", labelsize=15)
         ax.grid(True, alpha=0.3)
         ax.legend(loc="upper left", fontsize=15)
+        fig.tight_layout()
+        fig.savefig(path, dpi=200)
+        plt.close(fig)
+
+    @staticmethod
+    def plot_parity_overall(train_splits, test_splits, path, max_points=250000):
+        """One figure with phi, u_x, u_y parity panels; train and test with R² in legend."""
+        ensure_plot_style()
+        panels = (
+            ("phi", r"$\phi$"),
+            ("ux", r"$u_x$ [mm]"),
+            ("uy", r"$u_y$ [mm]"),
+        )
+        fig, axes = plt.subplots(1, 3, figsize=(16.5, 5.5))
+        for ax, (key, label) in zip(axes, panels):
+            t_tr, p_tr = train_splits[key]
+            t_te, p_te = test_splits[key]
+            r2_tr = PhaseDispTrainer._compute_r2(t_tr, p_tr)
+            r2_te = PhaseDispTrainer._compute_r2(t_te, p_te)
+            t_tr_p, p_tr_p = PhaseDispTrainer._subsample_parity_xy(t_tr, p_tr, max_points)
+            t_te_p, p_te_p = PhaseDispTrainer._subsample_parity_xy(t_te, p_te, max_points)
+            mn = float(min(t_tr_p.min(), p_tr_p.min(), t_te_p.min(), p_te_p.min()))
+            mx = float(max(t_tr_p.max(), p_tr_p.max(), t_te_p.max(), p_te_p.max()))
+            pad = 0.02 * (mx - mn) if mx > mn else 0.01
+            lo, hi = mn - pad, mx + pad
+            ax.scatter(t_tr_p, p_tr_p, s=6, alpha=0.1, color="darkblue", rasterized=True,
+                       label=rf"Train $R^2={r2_tr:.2f}$")
+            ax.scatter(t_te_p, p_te_p, s=6, alpha=0.1, color="tab:red", rasterized=True,
+                       label=rf"Test $R^2={r2_te:.2f}$")
+            ax.plot([lo, hi], [lo, hi], "k--", linewidth=2, label="Perfect")
+            ax.set_xlabel(rf"Ground truth {label}", fontsize=15)
+            ax.set_ylabel(rf"Predicted {label}", fontsize=15)
+            ax.set_xlim(lo, hi)
+            ax.set_ylim(lo, hi)
+            ax.set_aspect("equal", adjustable="box")
+            ax.tick_params(axis="both", labelsize=15)
+            ax.grid(True, alpha=0.3)
+            ax.legend(loc="upper left", fontsize=15)
         fig.tight_layout()
         fig.savefig(path, dpi=200)
         plt.close(fig)
@@ -1293,9 +1665,37 @@ class PhaseDispTrainer:
         return arr
 
     @staticmethod
+    def _row_color_limits(truths, preds, row1_color, row2_color):
+        """Per-row symmetric color limits for field-comparison plots.
+
+        Each row uses ``±max(|values|)`` from its own data so both rows get equal
+        blue–white–red richness. Pair with ``TwoSlopeNorm`` in
+        :meth:`plot_field_comparison` to keep zero at white.
+
+        Modes:
+          - ``sym_truth``: row 1 from ground-truth magnitudes.
+          - ``sym_pred``: row 2 from predicted magnitudes.
+        """
+        truths = np.asarray(truths)
+        preds = np.asarray(preds)
+        if row1_color == "sym_truth":
+            vmin_top, vmax_top = PhaseDispTrainer._sym_range(truths)
+        else:
+            raise ValueError(f"Unknown row1_color={row1_color!r}")
+
+        if row2_color == "sym_pred":
+            vmin_bot, vmax_bot = PhaseDispTrainer._sym_range(preds)
+        else:
+            raise ValueError(f"Unknown row2_color={row2_color!r}")
+        return vmin_top, vmax_top, vmin_bot, vmax_bot
+
+    @staticmethod
     def plot_field_comparison(truths, preds, label, cbar_label, path,
                               vmin=None, vmax=None, cmap="seismic",
-                              remove_white_speckles=False):
+                              remove_white_speckles=False,
+                              row1_color=None, row2_color=None,
+                              row2_value_offset=0.0,
+                              row2_limits=None, row2_vcenter=None):
         ensure_plot_style()
         truths, preds = np.asarray(truths), np.asarray(preds)
         assert truths.shape == preds.shape, "truths and preds must have identical shapes"
@@ -1310,12 +1710,31 @@ class PhaseDispTrainer:
             interpolation = "nearest"
         n_cols = truths.shape[0]
         H, W = truths.shape[-2], truths.shape[-1]
-        if vmin is None:
-            vmin = float(min(truths.min(), preds.min()))
-        if vmax is None:
-            vmax = float(max(truths.max(), preds.max()))
-            if vmax <= vmin:
-                vmax = vmin + 1.0
+        per_row = row1_color is not None and row2_color is not None
+        if per_row:
+            vmin_top, vmax_top, vmin_bot, vmax_bot = PhaseDispTrainer._row_color_limits(
+                truths, preds, row1_color, row2_color)
+            if row2_limits is not None:
+                vmin_bot, vmax_bot = float(row2_limits[0]), float(row2_limits[1])
+        else:
+            if vmin is None:
+                vmin = float(min(truths.min(), preds.min()))
+            if vmax is None:
+                vmax = float(max(truths.max(), preds.max()))
+                if vmax <= vmin:
+                    vmax = vmin + 1.0
+            vmin_top = vmin_bot = vmin
+            vmax_top = vmax_bot = vmax
+
+        def _norm_for(vmin_, vmax_, vcenter=None):
+            vc = 0.0 if vcenter is None else float(vcenter)
+            if vmin_ < vc < vmax_:
+                return mcolors.TwoSlopeNorm(vmin=vmin_, vcenter=vc, vmax=vmax_)
+            return mcolors.Normalize(vmin=vmin_, vmax=vmax_)
+
+        norm_top = _norm_for(vmin_top, vmax_top) if per_row else None
+        norm_bot = (_norm_for(vmin_bot, vmax_bot, row2_vcenter) if per_row else None)
+        row2_offset = float(row2_value_offset)
         fig, axes = plt.subplots(2, n_cols, figsize=(2.2 * n_cols + 1.6, 4.6))
         fig.subplots_adjust(left=0.11, right=0.86, top=0.92, bottom=0.11,
                             wspace=0.05, hspace=0.04)
@@ -1324,12 +1743,21 @@ class PhaseDispTrainer:
         ims_top, ims_bot = [], []
         for j in range(n_cols):
             ax_t, ax_p = axes[0, j], axes[1, j]
-            ims_top.append(ax_t.imshow(truths[j], cmap=cmap, origin="lower",
-                                       vmin=vmin, vmax=vmax, aspect="equal", extent=(0, W, 0, H),
-                                       interpolation=interpolation))
-            ims_bot.append(ax_p.imshow(preds[j], cmap=cmap, origin="lower",
-                                       vmin=vmin, vmax=vmax, aspect="equal", extent=(0, W, 0, H),
-                                       interpolation=interpolation))
+            if per_row:
+                ims_top.append(ax_t.imshow(truths[j], cmap=cmap, origin="lower",
+                                           norm=norm_top, aspect="equal",
+                                           extent=(0, W, 0, H), interpolation=interpolation))
+                pred_row = preds[j] + row2_offset if row2_offset else preds[j]
+                ims_bot.append(ax_p.imshow(pred_row, cmap=cmap, origin="lower",
+                                           norm=norm_bot, aspect="equal",
+                                           extent=(0, W, 0, H), interpolation=interpolation))
+            else:
+                ims_top.append(ax_t.imshow(truths[j], cmap=cmap, origin="lower",
+                                           vmin=vmin_top, vmax=vmax_top, aspect="equal",
+                                           extent=(0, W, 0, H), interpolation=interpolation))
+                ims_bot.append(ax_p.imshow(preds[j], cmap=cmap, origin="lower",
+                                           vmin=vmin_bot, vmax=vmax_bot, aspect="equal",
+                                           extent=(0, W, 0, H), interpolation=interpolation))
         for j in range(n_cols):
             ax_t, ax_p = axes[0, j], axes[1, j]
             ax_t.set_xticks([0, W]); ax_p.set_xticks([0, W])
@@ -1369,7 +1797,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(
         description="Train three ConvGRU networks for phi, ux, and uy prediction."
     )
-    parser.add_argument("--data_root", type=str, default=None, help="Required for training. Ignored when --plot_only.")
+    parser.add_argument("--data_root", type=str, default=None, help="Required for training. In --plot_only, overrides train_config.json data_root when provided.")
     parser.add_argument("--output_dir", type=str, default="./results_convgru")
     parser.add_argument("--train_first_config", type=int, default=1)
     parser.add_argument("--train_last_config", type=int, default=50)
@@ -1425,6 +1853,12 @@ if __name__ == "__main__":
     parser.add_argument("--train_image_sizes", type=str, default="", help="Comma-separated even resolutions for multi-scale training, e.g. '128,256,512'.")
     parser.add_argument("--plot_only", action="store_true", help="Skip training; regenerate diagnostic plots from saved artifacts.")
     parser.add_argument("--eval_config_id", type=int, default=None, help="Test simulation config_id used for the field-comparison plots.")
+    parser.add_argument("--pick_best_eval_config", action="store_true",
+                        help="Score every config in the test set by mean R2 (phi, ux, uy) and plot the best.")
+    parser.add_argument("--parity_overall_256_only", action="store_true",
+                        help="In plot_only, regenerate only parity_plot_overall.png from saved 256 data_root.")
+    parser.add_argument("--rebuild_parity_cache", action="store_true",
+                        help="Re-run inference and refresh parity_overall_256_cache.npz (slow; default uses cache).")
     parser.add_argument("--max_samples_per_config", type=int, default=0,
                         help="Optional cap on number of test samples per config in plot_only mode (0 means use all).")
     args = parser.parse_args()

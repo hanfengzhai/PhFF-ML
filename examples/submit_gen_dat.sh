@@ -29,6 +29,7 @@
 #   SKIP_CONFIG_IDS=56         — comma-separated config IDs to skip even if missing phase_evolution.npz (default 56)
 #   REGENERATE_VIDEOS_FORCE=1  — rebuild all MP4s from npz (phase, disp, strain, stress, propagation, sensor |u| blur: 33×33 dots, 32×32 field)
 #   SIM_MAX_ATTEMPTS=8         — max simulation retries per config after failure (default 5)
+#   KEEP_VTU=1                 — do NOT delete *.vtu/*.pvd after npz/pth conversion (default 0: delete to save disk)
 
 set -e
 mkdir -p bash_logs
@@ -272,10 +273,15 @@ for config_dir in "${BASE_OUTPUT_DIR}"/config_*; do
     exit 1
   fi
 
-  # After npz/pth are generated, remove VTU/PVD to save space (npz/pth are used for plotting and training)
+  # After npz/pth are generated, remove VTU/PVD to save space (npz/pth are used for plotting and training).
+  # Override with KEEP_VTU=1 to retain VTUs (useful when the VTU->grid sampler may need re-running later).
   if [ -f "${config_dir}/phase_evolution.npz" ]; then
-    echo "[${config_name}] Removing VTU and PVD files (keeping npz/pth)."
-    rm -f "${config_dir}"/*.vtu "${config_dir}"/*.pvd
+    if [ "${KEEP_VTU:-0}" = "1" ]; then
+      echo "[${config_name}] KEEP_VTU=1 -> keeping VTU/PVD files alongside npz/pth."
+    else
+      echo "[${config_name}] Removing VTU and PVD files (keeping npz/pth). Set KEEP_VTU=1 to retain."
+      rm -f "${config_dir}"/*.vtu "${config_dir}"/*.pvd
+    fi
   fi
 
   echo "--------------------------------------------------------------------"

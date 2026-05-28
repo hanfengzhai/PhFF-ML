@@ -3,12 +3,19 @@ import numpy as np, os, sys, argparse, glob, re, shutil, time, subprocess
 from types import SimpleNamespace
 import matplotlib.pyplot as plt
 from matplotlib.tri import Triangulation
-from dolfin import *
-from mshr import *
 from tqdm import tqdm
 
 sys.path.append(os.path.join(os.path.dirname(__file__), '..'))
-from src.frac_mech_utils import PhaseFieldFracture2D
+try:
+    from dolfin import *  # noqa: F401, F403
+    from mshr import *  # noqa: F401, F403
+    _HAS_DOLFIN = True
+except ImportError:
+    _HAS_DOLFIN = False
+try:
+    from src.frac_mech_utils import PhaseFieldFracture2D
+except Exception:
+    PhaseFieldFracture2D = None
 try:
     import meshio
 except ImportError:
@@ -27,7 +34,12 @@ try:
     from scipy.ndimage import zoom
 except ImportError:
     zoom = None
-set_log_level(LogLevel.ERROR)
+try:
+    from scipy.ndimage import gaussian_filter as _ndi_gaussian_filter
+except ImportError:
+    _ndi_gaussian_filter = None
+if _HAS_DOLFIN:
+    set_log_level(LogLevel.ERROR)  # noqa: F405
 
 plotting_params = {"font.family": "serif", "font.serif": ["Libertinus Serif"],
                    "mathtext.fontset": "cm", "xtick.labelsize": 15, "ytick.labelsize": 15,
@@ -123,6 +135,26 @@ class RandomCrackGenerator:
                 break
             arr[mask] = neigh_median[mask]
         return arr
+
+    @classmethod
+    def _smooth_scalar_field_2d(cls, field, sigma):
+        """Per-frame Gaussian smoothing on a 2D field, with peak-magnitude rescaling.
+
+        The Gaussian fills the FEM-nodal sampling gaps along the smooth crack
+        interface band but also attenuates narrow saturated peaks. We restore the
+        original peak by scaling so the output's max-abs matches the input's
+        max-abs. No-op if scipy is missing or sigma <= 0.
+        """
+        arr = np.asarray(field, dtype=np.float32)
+        if arr.ndim != 2 or _ndi_gaussian_filter is None or float(sigma) <= 0.0:
+            return arr.copy()
+        smoothed = _ndi_gaussian_filter(arr, sigma=float(sigma)).astype(np.float32)
+        arr_peak = float(np.max(np.abs(arr)))
+        smooth_peak = float(np.max(np.abs(smoothed)))
+        if smooth_peak > 1e-12 and arr_peak > 1e-12:
+            smoothed *= (arr_peak / smooth_peak)
+            smoothed = np.clip(smoothed, -arr_peak, arr_peak)
+        return smoothed
 
     @staticmethod
     def create_crack_function(crack_params, crack_width):
@@ -300,18 +332,61 @@ class RandomCrackGenerator:
         return out
 
     @staticmethod
-    def read_vtu_to_grid(vtu_path, target_size=(256, 256), key=None, component=None):
-        """Read VTU file and return as 2D grid array. If key is None use first point_data key.
-        If component is not None, use that column (for vector/tensor data)."""
+    def _load_vtu_triangulation(vtu_path):
+        """Read a VTU once and return (Triangulation, point_data dict, (x_min, x_max, y_min, y_max)).
+
+        The triangulation is built from FEM vertices and triangle cells so the
+        triangle topology is reused across multiple field interpolations from
+        the same VTU (phi, displacement components, stress components, ...).
+        """
         if meshio is None:
             raise ImportError("meshio required to read VTU files")
         m = meshio.read(vtu_path)
         pts = m.points[:, :2]
         if not m.point_data:
             raise RuntimeError("No point_data in {}".format(vtu_path))
+        triangles = None
+        for cell_block in getattr(m, "cells", []) or []:
+            ctype = getattr(cell_block, "type", None)
+            cdata = getattr(cell_block, "data", None)
+            if ctype == "triangle" and cdata is not None and len(cdata) > 0:
+                triangles = np.asarray(cdata, dtype=np.int64)
+                break
+        if triangles is None:
+            raise RuntimeError("No triangle cells in {}".format(vtu_path))
+        triang = Triangulation(pts[:, 0], pts[:, 1], triangles=triangles)
+        extent = (float(pts[:, 0].min()), float(pts[:, 0].max()),
+                  float(pts[:, 1].min()), float(pts[:, 1].max()))
+        return triang, m.point_data, extent
+
+    @staticmethod
+    def _interpolate_field_to_grid(triang, values, extent, target_size, fill_value=0.0):
+        """Linearly interpolate scalar nodal `values` from a triangulation onto a uniform target grid.
+
+        Pixels outside the triangulation convex hull get `fill_value` (default 0).
+        Returns a `(target_h, target_w)` float32 array.
+        """
+        from matplotlib.tri import LinearTriInterpolator
+        target_h, target_w = int(target_size[0]), int(target_size[1])
+        x_min, x_max, y_min, y_max = extent
+        x_grid = np.linspace(x_min, x_max, target_w)
+        y_grid = np.linspace(y_min, y_max, target_h)
+        xi, yi = np.meshgrid(x_grid, y_grid)
+        interp = LinearTriInterpolator(triang, np.asarray(values, dtype=np.float64).ravel())
+        out = interp(xi, yi)
+        return np.asarray(out.filled(float(fill_value)), dtype=np.float32)
+
+    @classmethod
+    def read_vtu_to_grid(cls, vtu_path, target_size=(256, 256), key=None, component=None):
+        """Read a VTU and return a 2D grid via triangulation-based linear interpolation.
+
+        If `key` is None, the first scalar/2D point_data array is used. If `component`
+        is given, that column is selected from a 2D values array (vector/tensor data).
+        """
+        triang, point_data, extent = cls._load_vtu_triangulation(vtu_path)
         if key is None:
-            key = next(k for k, v in m.point_data.items() if v.ndim in (1, 2))
-        vals = m.point_data[key]
+            key = next(k for k, v in point_data.items() if v.ndim in (1, 2))
+        vals = point_data[key]
         if vals.ndim == 2:
             if component is not None:
                 vals = vals[:, component]
@@ -319,51 +394,35 @@ class RandomCrackGenerator:
                 vals = vals[:, 0] if vals.shape[1] == 1 else vals.ravel()
         else:
             vals = vals.ravel()
-        x_min, x_max = pts[:, 0].min(), pts[:, 0].max()
-        y_min, y_max = pts[:, 1].min(), pts[:, 1].max()
-        target_h, target_w = target_size
-        grid = np.zeros((target_h, target_w), dtype=np.float32)
-        x_range = x_max - x_min if x_max > x_min else 1.0
-        y_range = y_max - y_min if y_max > y_min else 1.0
-        x_scale = (target_w - 1) / x_range
-        y_scale = (target_h - 1) / y_range
-        for p, (x, y) in enumerate(pts):
-            x_idx = int(np.clip((x - x_min) * x_scale, 0, target_w - 1))
-            y_idx = int(np.clip((y - y_min) * y_scale, 0, target_h - 1))
-            grid[y_idx, x_idx] = vals[p]
-        return grid
+        return cls._interpolate_field_to_grid(triang, vals, extent, target_size)
 
-    @staticmethod
-    def read_vtu_vector_to_grids(vtu_path, target_size=(256, 256)):
-        """Read VTU with 2D vector point_data; return (grid_x, grid_y)."""
-        if meshio is None:
-            raise ImportError("meshio required to read VTU files")
-        m = meshio.read(vtu_path)
-        if not m.point_data:
-            raise RuntimeError("No point_data in {}".format(vtu_path))
-        key = next(k for k, v in m.point_data.items() if v.ndim == 2 and v.shape[1] >= 2)
-        g0 = RandomCrackGenerator.read_vtu_to_grid(vtu_path, target_size, key=key, component=0)
-        g1 = RandomCrackGenerator.read_vtu_to_grid(vtu_path, target_size, key=key, component=1)
+    @classmethod
+    def read_vtu_vector_to_grids(cls, vtu_path, target_size=(256, 256)):
+        """Read a VTU with 2D vector point_data and interpolate; return (grid_x, grid_y)."""
+        triang, point_data, extent = cls._load_vtu_triangulation(vtu_path)
+        key = next(k for k, v in point_data.items() if v.ndim == 2 and v.shape[1] >= 2)
+        vals = point_data[key]
+        g0 = cls._interpolate_field_to_grid(triang, vals[:, 0], extent, target_size)
+        g1 = cls._interpolate_field_to_grid(triang, vals[:, 1], extent, target_size)
         return g0, g1
 
-    @staticmethod
-    def read_vtu_tensor_to_grids(vtu_path, target_size=(256, 256)):
-        """Read VTU with 2x2 tensor point_data (4 or 9 components). Return (g00, g01, g10, g11).
-        FEniCS writes 2D tensors as 3x3 (9 components, row-major); the 2x2 block is indices 0,1,3,4."""
-        if meshio is None:
-            raise ImportError("meshio required to read VTU files")
-        m = meshio.read(vtu_path)
-        if not m.point_data:
-            raise RuntimeError("No point_data in {}".format(vtu_path))
-        key = next(k for k, v in m.point_data.items() if v.ndim == 2 and v.shape[1] >= 4)
-        ncomp = m.point_data[key].shape[1]
+    @classmethod
+    def read_vtu_tensor_to_grids(cls, vtu_path, target_size=(256, 256)):
+        """Read a VTU with 2x2 tensor point_data and interpolate; return (g00, g01, g10, g11).
+
+        FEniCS writes 2D tensors as 3x3 (9 components, row-major); the 2x2 block is
+        indices 0, 1, 3, 4. Older / VTU variants may write 4 components directly.
+        """
+        triang, point_data, extent = cls._load_vtu_triangulation(vtu_path)
+        key = next(k for k, v in point_data.items() if v.ndim == 2 and v.shape[1] >= 4)
+        vals = point_data[key]
+        ncomp = vals.shape[1]
         if ncomp >= 9:
-            # 3x3 row-major: (0,0),(0,1),(0,2),(1,0),(1,1),(1,2),(2,0),(2,1),(2,2) -> 2x2 = indices 0,1,3,4
             component_indices = (0, 1, 3, 4)
         else:
             component_indices = (0, 1, 2, 3)
-        grids = [RandomCrackGenerator.read_vtu_to_grid(vtu_path, target_size, key=key, component=c) for c in component_indices]
-        return grids
+        return [cls._interpolate_field_to_grid(triang, vals[:, c], extent, target_size)
+                for c in component_indices]
 
     @staticmethod
     def plot_phase_field_grid(grid_data, output_path, title='Phase Field', vmin=0.0, vmax=1.0, cmap='seismic', dpi=200):
@@ -1387,6 +1446,152 @@ class RandomCrackGenerator:
         tqdm.write("  Updated profile and saved {}.".format(os.path.join(config_output_dir, "{}.png".format(prefix))))
 
     @classmethod
+    def _backup_or_restore(cls, original_path, backup_suffix="_orig", force_restore=False):
+        """Ensure `<stem><backup_suffix><ext>` exists alongside `original_path`.
+
+        - If backup is absent, copy original -> backup (one-time snapshot).
+        - If backup exists and force_restore is True, restore original from backup.
+        Returns True if a usable original now exists.
+        """
+        if not os.path.isfile(original_path):
+            return False
+        stem, ext = os.path.splitext(original_path)
+        backup_path = stem + backup_suffix + ext
+        if not os.path.isfile(backup_path):
+            shutil.copy2(original_path, backup_path)
+            tqdm.write("  Backup created: {}".format(os.path.basename(backup_path)))
+        elif force_restore:
+            shutil.copy2(backup_path, original_path)
+            tqdm.write("  Restored from backup: {}".format(os.path.basename(backup_path)))
+        return True
+
+    @classmethod
+    def _despeckle_phase_array(cls, arr, *, sigma=1.5):
+        """Smooth each (H, W) frame of a (T, H, W) phase field via Gaussian filter.
+
+        The 512x512 phase field is sampled from FEM nodal values; this produces a
+        characteristic 0/non-zero alternation along the smooth interface band that
+        renders as heavy speckling under `seismic`. A small Gaussian (default
+        sigma=1.5) fills the gaps to recover the underlying smooth interface
+        without thickening real cracks meaningfully.
+        """
+        out = np.empty_like(arr, dtype=np.float32)
+        for t in range(arr.shape[0]):
+            out[t] = cls._smooth_scalar_field_2d(arr[t], sigma=sigma)
+        return out
+
+    @classmethod
+    def _despeckle_displacement_array(cls, arr, *, sigma=1.0):
+        """Smooth each (H, W) channel of a (T, 2, H, W) displacement array via Gaussian filter."""
+        out = np.empty_like(arr, dtype=np.float32)
+        for t in range(arr.shape[0]):
+            for c in range(arr.shape[1]):
+                out[t, c] = cls._smooth_scalar_field_2d(arr[t, c], sigma=sigma)
+        return out
+
+    @classmethod
+    def _despeckle_phase_npz(cls, npz_path, pth_path, force_restore):
+        """Backup-once, despeckle phase_field, rewrite npz/pth (pth saved as bare tensor)."""
+        if not cls._backup_or_restore(npz_path, force_restore=force_restore):
+            return
+        with np.load(npz_path) as z:
+            phase = np.asarray(z["phase_field"], dtype=np.float32)
+        cleaned = cls._despeckle_phase_array(phase)
+        np.savez_compressed(npz_path, phase_field=cleaned)
+        tqdm.write("  Rewrote {} (phase_field, T={})".format(os.path.basename(npz_path), cleaned.shape[0]))
+        if torch is not None and os.path.isfile(pth_path):
+            cls._backup_or_restore(pth_path, force_restore=force_restore)
+            torch.save(torch.from_numpy(cleaned), pth_path)
+            tqdm.write("  Rewrote {}".format(os.path.basename(pth_path)))
+
+    @classmethod
+    def _despeckle_phase_propagation_npz(cls, npz_path, pth_path, force_restore):
+        """Backup-once, despeckle phase_field, rewrite propagation npz/pth (pth saved as dict)."""
+        if not cls._backup_or_restore(npz_path, force_restore=force_restore):
+            return
+        with np.load(npz_path) as z:
+            phase = np.asarray(z["phase_field"], dtype=np.float32)
+        cleaned = cls._despeckle_phase_array(phase)
+        np.savez_compressed(npz_path, phase_field=cleaned)
+        tqdm.write("  Rewrote {} (phase_field, T={})".format(os.path.basename(npz_path), cleaned.shape[0]))
+        if torch is not None and os.path.isfile(pth_path):
+            cls._backup_or_restore(pth_path, force_restore=force_restore)
+            torch.save({"phase_field": torch.from_numpy(cleaned)}, pth_path)
+            tqdm.write("  Rewrote {}".format(os.path.basename(pth_path)))
+
+    @classmethod
+    def _despeckle_step_data_npz(cls, npz_path, pth_path, force_restore):
+        """Backup-once, despeckle phase_field and displacement in step_data, rewrite npz/pth."""
+        if not cls._backup_or_restore(npz_path, force_restore=force_restore):
+            return
+        cleaned = {}
+        with np.load(npz_path) as z:
+            keys = list(z.files)
+            for key in keys:
+                cleaned[key] = np.asarray(z[key])
+        if "phase_field" in cleaned:
+            cleaned["phase_field"] = cls._despeckle_phase_array(
+                cleaned["phase_field"].astype(np.float32))
+            tqdm.write("  Despeckled step_data phase_field (T={})".format(cleaned["phase_field"].shape[0]))
+        if "displacement" in cleaned:
+            disp = cleaned["displacement"].astype(np.float32)
+            if disp.ndim == 4 and disp.shape[1] == 2:
+                cleaned["displacement"] = cls._despeckle_displacement_array(disp)
+                tqdm.write("  Despeckled step_data displacement (T={}, components=2)".format(disp.shape[0]))
+            else:
+                cleaned["displacement"] = disp
+                tqdm.write("  Skipped displacement (unexpected shape {})".format(disp.shape))
+        np.savez_compressed(npz_path, **cleaned)
+        tqdm.write("  Rewrote {} (keys: {})".format(os.path.basename(npz_path), ", ".join(cleaned.keys())))
+        if torch is not None and os.path.isfile(pth_path):
+            cls._backup_or_restore(pth_path, force_restore=force_restore)
+            torch.save({k: torch.from_numpy(v) for k, v in cleaned.items()}, pth_path)
+            tqdm.write("  Rewrote {}".format(os.path.basename(pth_path)))
+
+    @classmethod
+    def _run_despeckle_ground_truth(cls, args):
+        """For each config_* under output_dir, despeckle phase_field and displacement on disk.
+
+        Always restores from ``*_orig.*`` backups (if present) before despeckling,
+        so re-running with updated despeckle logic is idempotent. The legacy
+        ``--despeckle_ground_truth_force`` flag is retained for compatibility and is a no-op.
+        """
+        base_output_dir = args.output_dir
+        force = True
+        config_dirs = []
+        if os.path.isdir(base_output_dir):
+            for name in sorted(os.listdir(base_output_dir)):
+                if re.match(r"^config_\d+$", name):
+                    config_dirs.append(os.path.join(base_output_dir, name))
+        if not config_dirs:
+            tqdm.write("No config_* directories under {}".format(base_output_dir))
+            return
+        tqdm.write("=" * 70)
+        tqdm.write("Smooth ground truth (Gaussian) under {}".format(base_output_dir))
+        tqdm.write("Backups use *_orig suffix; auto-restore-then-resmooth on every run.")
+        tqdm.write("=" * 70)
+        for output_dir in tqdm(config_dirs, desc="Despeckle"):
+            tqdm.write("\n  {}".format(output_dir))
+            cls._despeckle_step_data_npz(
+                os.path.join(output_dir, "step_data.npz"),
+                os.path.join(output_dir, "step_data.pth"),
+                force_restore=force,
+            )
+            cls._despeckle_phase_npz(
+                os.path.join(output_dir, "phase_evolution.npz"),
+                os.path.join(output_dir, "phase_evolution.pth"),
+                force_restore=force,
+            )
+            cls._despeckle_phase_propagation_npz(
+                os.path.join(output_dir, "phase_evolution_propagation.npz"),
+                os.path.join(output_dir, "phase_evolution_propagation.pth"),
+                force_restore=force,
+            )
+        tqdm.write("\n" + "=" * 70)
+        tqdm.write("Done.")
+        tqdm.write("=" * 70)
+
+    @classmethod
     def run(cls, args):
         """Main execution method."""
         cls._normalize_sensor_args(args)
@@ -1398,6 +1603,10 @@ class RandomCrackGenerator:
 
         if getattr(args, "regenerate_videos", False):
             cls._run_regenerate_videos(args)
+            return
+
+        if getattr(args, "despeckle_ground_truth", False):
+            cls._run_despeckle_ground_truth(args)
             return
 
         if getattr(args, "replace_failed_config", False):
@@ -1692,6 +1901,10 @@ if __name__ == "__main__":
                         help='Do not run simulations. From existing phase_evolution.npz and step_data.npz, ensure phase/displacement/propagation MP4s exist')
     parser.add_argument('--regenerate_videos_force', action='store_true', default=False,
                         help='With --regenerate_videos, rebuild all videos even if files already exist')
+    parser.add_argument('--despeckle_ground_truth', action='store_true', default=False,
+                        help='Do not run simulations. Despeckle phase_field + displacement arrays in phase_evolution.npz/.pth, step_data.npz/.pth, and phase_evolution_propagation.npz/.pth in place, with a one-time *_orig backup per config.')
+    parser.add_argument('--despeckle_ground_truth_force', action='store_true', default=False,
+                        help='With --despeckle_ground_truth, restore from *_orig backup before re-despeckling (idempotent re-run).')
     parser.add_argument('--interp_num_steps', type=int, default=10, help='Max number of propagation steps to include in video (default: 10)')
     parser.add_argument('--propagation_frame_duration', type=float, default=0.5,
                         help='Seconds per frame in propagation video (default: 0.5; 10 steps -> 5 s)')

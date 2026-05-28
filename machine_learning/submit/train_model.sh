@@ -42,3 +42,13 @@ python3 ml/train_convgru.py \
   --cache_size 64 \
   --eval_config_id 51 \
   --device cuda
+
+EVAL_512_DATA_ROOT="../examples/ResultsDir_random_cracks_512_dense10_24cracks"
+if [ -d "$EVAL_512_DATA_ROOT" ]; then
+  python3 ml/train_convgru.py \
+    --plot_only \
+    --output_dir ./results_convgru \
+    --data_root "$EVAL_512_DATA_ROOT" \
+    --pick_best_eval_config \
+    --device cuda
+fi
