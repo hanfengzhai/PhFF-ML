@@ -1,13 +1,7 @@
 """Shared 2D phase-field fracture preset runner for example scripts."""
-import os
-import sys
+from _bootstrap import ensure_paths
 
-_EXAMPLES_DIR = os.path.dirname(os.path.abspath(__file__))
-if _EXAMPLES_DIR not in sys.path:
-    sys.path.insert(0, _EXAMPLES_DIR)
-_REPO_ROOT = os.path.dirname(_EXAMPLES_DIR)
-if _REPO_ROOT not in sys.path:
-    sys.path.insert(0, _REPO_ROOT)
+ensure_paths()
 
 from dolfin import *  # noqa: F401, F403
 from mshr import *  # noqa: F401, F403

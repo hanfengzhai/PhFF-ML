@@ -1,14 +1,18 @@
-import argparse, glob, os, pickle, numpy as np, matplotlib
+import argparse, glob, os, sys, pickle, numpy as np, matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib import tri as mtri, colors, patches
 import meshio
 from tqdm import tqdm
 from scipy.ndimage import gaussian_filter
-import sys
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
-from src.data_processing import plotting_params
-plt.rcParams.update(plotting_params)
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
+from _bootstrap import ensure_paths
+
+ensure_paths()
+from src.plot_style import ensure_plot_style  # noqa: E402
+
+ensure_plot_style()
 
 PHASE_LEVELS = np.linspace(-0.1, 1.1, 60)
 PHASE_NORM_FRAC = colors.Normalize(vmin=-0.1, vmax=1.1)
@@ -231,7 +235,7 @@ class FractureDemo:
         if self.overwrite or not self.artifacts_exist():
             self.run_simulation(rows, cols)
         self.regenerate_plots()
-        print(f"Simulation artifacts and plots available in {self.output_dir}")
+        tqdm.write(f"Simulation artifacts and plots available in {self.output_dir}")
 
 def parse_args():
     p = argparse.ArgumentParser(description="Run or post-process a single fracture simulation.")

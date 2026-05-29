@@ -9,9 +9,15 @@
 #SBATCH --time=10-00:00:00
 set -euo pipefail
 
-WORKDIR="${SLURM_SUBMIT_DIR:-$(pwd)}"
-cd "${WORKDIR}"
-PROJECT_ROOT="${WORKDIR}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+EXAMPLES_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+REPO_ROOT="$(cd "${EXAMPLES_DIR}/.." && pwd)"
+
+if [ -n "${SLURM_SUBMIT_DIR:-}" ]; then
+  cd "${SLURM_SUBMIT_DIR}" || exit 1
+else
+  cd "${EXAMPLES_DIR}" || exit 1
+fi
 
 export OMP_NUM_THREADS="${SLURM_CPUS_PER_TASK:-4}"
 export OPENBLAS_NUM_THREADS=1
@@ -25,12 +31,12 @@ export OMPI_COMM_WORLD_SIZE=1
 export OMPI_COMM_WORLD_RANK=0
 export DOLFIN_NOPLOT=1
 
-OUTPUT_DIR="${PROJECT_ROOT}/single_fracture_output"
-DATA_SRC_DIR="${PROJECT_ROOT}/../data_geomat/data_sources"
+OUTPUT_DIR="${EXAMPLES_DIR}/single_fracture_output"
+DATA_SRC_DIR="${REPO_ROOT}/data_geomat/data_sources"
 mkdir -p "${OUTPUT_DIR}"
 
 echo "[info] Running single fracture simulation"
-python3 "${PROJECT_ROOT}/demo_fracture_sim.py" \
+python3 "${EXAMPLES_DIR}/run/demo_fracture_sim.py" \
   --output-dir "${OUTPUT_DIR}" \
   --data-src-dir "${DATA_SRC_DIR}"
 

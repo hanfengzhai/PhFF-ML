@@ -1,10 +1,13 @@
 import argparse, glob, os, sys, numpy as np
 import matplotlib.pyplot as plt
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from src.data_processing import plotting_params
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
+from _bootstrap import ensure_paths
 
-plt.rcParams.update(plotting_params)
+ensure_paths()
+from src.plot_style import ensure_plot_style  # noqa: E402
+
+ensure_plot_style()
 
 
 class ForceDispPlotter:

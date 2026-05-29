@@ -4,10 +4,10 @@ import os
 import pickle
 import sys
 
-_EXAMPLES_DIR = os.path.dirname(os.path.abspath(__file__))
-_REPO_ROOT = os.path.dirname(_EXAMPLES_DIR)
-if _REPO_ROOT not in sys.path:
-    sys.path.insert(0, _REPO_ROOT)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
+from _bootstrap import ensure_paths
+
+ensure_paths()
 
 from dolfin import *  # noqa: F401, F403
 from mshr import *  # noqa: F401, F403
@@ -30,8 +30,9 @@ class GeomatFractureRunner:
         self.WW = FunctionSpace(self.mesh, "DG", 0)
 
     def load_precrack(self):
+        from _bootstrap import repo_root
         pkl_path = os.path.join(
-            _REPO_ROOT, "data_geomat", "data_sources", "phase_dict2D.pkl")
+            repo_root(), "data_geomat", "data_sources", "phase_dict2D.pkl")
         with open(pkl_path, "rb") as handle:
             phase_dict = pickle.load(handle)
         phase_positions = phase_dict[1]

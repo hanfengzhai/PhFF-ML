@@ -6,11 +6,12 @@ from tqdm import tqdm
 try: import meshio
 except ImportError as exc: raise SystemExit("meshio is required to run data_gen_workflow.py") from exc
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.append(str(PROJECT_ROOT))
-from src.data_processing import plotting_params
-plt.rcParams.update(plotting_params)
+from src.plot_style import ensure_plot_style
+
+ensure_plot_style()
 
 class DataGenWorkflow:
     def __init__(self, args):
@@ -211,7 +212,7 @@ class DataGenWorkflow:
 def parse_args():
     parser = argparse.ArgumentParser(description="Visualize geomaterial data generation workflow.")
     parser.add_argument("--phase-dict", type=str, default=str(PROJECT_ROOT / "data_geomat" / "data_sources" / "phase_dict_2D.pkl"))
-    parser.add_argument("--dataset-root", type=str, default=str(Path(__file__).resolve().parent / "dataset_geomaterial_crops"))
+    parser.add_argument("--dataset-root", type=str, default=str(Path(__file__).resolve().parents[1] / "dataset_geomaterial_crops"))
     parser.add_argument("--output-dir", type=str, default=str("data_gen_figures"))
     parser.add_argument("--crop-size", type=int, default=100)
     parser.add_argument("--num-boxes", type=int, default=6)

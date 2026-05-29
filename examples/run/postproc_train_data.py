@@ -1,3 +1,7 @@
+"""Post-process phase_evolution npz/pth: truncate, replot frames, videos.
+
+Phase-field frame IO/plots: see ``fracture_gen.phase_plots`` (``PhasePlotIO``).
+"""
 import argparse
 import glob
 import os
@@ -6,9 +10,10 @@ import sys
 import numpy as np
 from tqdm import tqdm
 
-_EXAMPLES_DIR = os.path.dirname(os.path.abspath(__file__))
-if _EXAMPLES_DIR not in sys.path:
-    sys.path.insert(0, _EXAMPLES_DIR)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
+from _bootstrap import ensure_paths
+
+ensure_paths()
 
 try:
     import torch

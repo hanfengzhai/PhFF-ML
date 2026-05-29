@@ -1,15 +1,16 @@
-import sys, os, numpy as np
+import os
+import numpy as np
 import matplotlib.pyplot as plt
 from matplotlib.tri import Triangulation
-# from mpi4py import MPI | not used
 from dolfin import *
-from mshr   import *
-from tqdm   import tqdm
-from copy   import copy
+from mshr import *
+from tqdm import tqdm
+from copy import copy
 from dolfin import MPI as dfMPI
-set_log_level(50)
-sys.path.append(os.path.join(os.path.dirname(__file__), '..'))
+
 from src.fem_visualize_utils import init_color_object
+
+set_log_level(50)
 
 class PhaseFieldFracture2D:
     '''class to solve phase-field fracture mechanics problems'''

@@ -79,6 +79,11 @@ Refactor code to be shorter and clearer while preserving behavior.
       a=x, b=y, c=z)
   ```
 
+### 11) Tunable parameters (no buried magic numbers)
+- Keep all tunable parameters in one place: expose them via `argparse` in the entry point, or define them in the bash submit script that launches the job.
+- Avoid scattering hard-coded numbers throughout `src/` code, especially in logic we are extremely unlikely to revisit. Lift such values up to argparse/bash so they are discoverable and adjustable without editing library code.
+- Constants that are truly fixed (not meant to be tuned) may stay in `src/`, but name them clearly so they are not mistaken for tunable knobs.
+
 ## Refactoring workflow (required)
 1. Identify behavior-critical paths (I/O, math transforms, plotting outputs, CLI).
 2. Refactor for shorter/cleaner logic with no behavior changes.
@@ -93,4 +98,5 @@ Refactor code to be shorter and clearer while preserving behavior.
 - [ ] Paths use `os.path.join(...)`.
 - [ ] No trailing whitespace or malformed indentation.
 - [ ] Names are generic and reusable.
+- [ ] Tunable parameters consolidated in argparse or bash submit script; no buried magic numbers in `src/`.
 - [ ] Python logic under `src/` (or an equally clear library path); bash runners under `submit/` (or an equally clear jobs path).

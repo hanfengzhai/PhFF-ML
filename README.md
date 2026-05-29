@@ -16,7 +16,7 @@ can we recover the loading path and fracture history?
 
 | Folder | Purpose |
 |--------|---------|
-| `src/` | FEniCS phase-field fracture solver and shared utilities |
+| `src/` | Shared library: plot style, FEniCS fracture solver, geometry/FEM helpers — see [`src/README.md`](src/README.md) |
 | `examples/` | Demo simulations (slit cracks, holes, random pre-cracks, digital rocks) |
 | `data_geomat/` | Digital-rock microstructure pre-processing |
 | `machine_learning/` | CNN2D-ConvGRU surrogate for phase-field evolution — see [`machine_learning/README.md`](machine_learning/README.md) |
@@ -29,10 +29,10 @@ can we recover the loading path and fracture history?
 conda install -c conda-forge fenics mshr numpy matplotlib
 
 # 2. Run a demo phase-field simulation
-python3 examples/demo_fracture_sim.py
+python3 examples/run/demo_fracture_sim.py
 
 # 3. Generate a random-crack training set
-python3 examples/gen_random_cracks.py
+python3 examples/run/gen_random_cracks.py
 
 # 4. Train the ConvGRU surrogate (submit from machine_learning/)
 cd machine_learning && sbatch submit/train_model.sh

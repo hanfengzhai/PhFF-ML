@@ -8,11 +8,11 @@
 #SBATCH --cpus-per-task=1
 #SBATCH --time=100-00:00:00
 #
-# Submit from this directory (recommended):
-#   cd examples && sbatch submit_gen_dat.sh
-#   cd examples && sbatch submit_gen_dat.sh 57   # start at config_057
+# Submit (recommended):
+#   cd examples && sbatch submit/submit_gen_dat.sh
+#   cd examples && sbatch submit/submit_gen_dat.sh 57   # start at config_057
 # From repo root:
-#   sbatch examples/submit_gen_dat.sh
+#   sbatch examples/submit/submit_gen_dat.sh
 #
 # Optional environment (same line as sbatch or export before):
 #   NUM_CONFIGS=100            — number of random-crack configurations (default 100). Set before first run; must match profile if base dir already exists.
@@ -43,13 +43,15 @@ else
   cd "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || exit 1
 fi
 
-# Submit from repo root: gen_random_cracks.py lives in examples/
-if [ ! -f "gen_random_cracks.py" ] && [ -f "examples/gen_random_cracks.py" ]; then
+# Resolve cwd to examples/ (run/gen_random_cracks.py lives there)
+if [ -f "run/gen_random_cracks.py" ]; then
+  :
+elif [ -f "examples/run/gen_random_cracks.py" ]; then
   cd "examples" || exit 1
-fi
-
-if [ ! -f "gen_random_cracks.py" ]; then
-  echo "ERROR: gen_random_cracks.py not found in $(pwd). Run sbatch from the repo root or from examples/."
+elif [ -f "../run/gen_random_cracks.py" ]; then
+  cd ".." || exit 1
+else
+  echo "ERROR: run/gen_random_cracks.py not found in $(pwd). Run sbatch from repo root, examples/, or examples/submit/."
   exit 1
 fi
 
@@ -172,7 +174,7 @@ fi
 # Step 1: If base dir does not exist, create it and generate all initial configs (plot_only)
 if [ ! -d "${BASE_OUTPUT_DIR}" ]; then
   echo "Base directory '${BASE_OUTPUT_DIR}' not found. Generating ${NUM_CONFIGS} initial configurations (plot_only)..."
-  python3 gen_random_cracks.py \
+  python3 run/gen_random_cracks.py \
     --num_configs "${NUM_CONFIGS}" \
     --output_dir "${BASE_OUTPUT_DIR}" \
     "${GEN_EXTRA_ARGS[@]}" \
@@ -184,7 +186,7 @@ else
   # If profile exists but no config dirs (e.g. configs deleted), restore from profile without regenerating
   if [ -f "${BASE_OUTPUT_DIR}/initial_config_profile.npz" ] && ! compgen -G "${BASE_OUTPUT_DIR}"/config_* > /dev/null; then
     echo "Profile found and no config_* dirs. Restoring initial configurations from profile (reproducible)..."
-    python3 gen_random_cracks.py \
+    python3 run/gen_random_cracks.py \
       --load_profile \
       --output_dir "${BASE_OUTPUT_DIR}" \
       --plot_only
@@ -237,7 +239,7 @@ for config_dir in "${BASE_OUTPUT_DIR}"/config_*; do
     echo "[${config_name}] Simulation attempt ${attempt}/${SIM_MAX_ATTEMPTS} ..."
 
     set +e
-    python3 gen_random_cracks.py \
+    python3 run/gen_random_cracks.py \
       --output_dir "${BASE_OUTPUT_DIR}" \
       --load_profile \
       --config_id "${config_num}" \
@@ -259,7 +261,7 @@ for config_dir in "${BASE_OUTPUT_DIR}"/config_*; do
       exit 1
     fi
     echo "[${config_name}] Deleting failed config output and inserting a new random crack pattern for config_id ${config_num} ..."
-    python3 gen_random_cracks.py \
+    python3 run/gen_random_cracks.py \
       --output_dir "${BASE_OUTPUT_DIR}" \
       --replace_failed_config \
       --config_id "${config_num}" \
@@ -296,7 +298,7 @@ REGEN_EXTRA=()
 if [ "${REGENERATE_VIDEOS_FORCE:-0}" = "1" ]; then
   REGEN_EXTRA=(--regenerate_videos_force)
 fi
-python3 gen_random_cracks.py \
+python3 run/gen_random_cracks.py \
   --output_dir "${BASE_OUTPUT_DIR}" \
   --regenerate_videos \
   "${GEN_EXTRA_ARGS[@]}" \

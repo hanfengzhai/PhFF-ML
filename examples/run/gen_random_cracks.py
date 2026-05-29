@@ -2,9 +2,10 @@
 import os
 import sys
 
-_EXAMPLES_DIR = os.path.dirname(os.path.abspath(__file__))
-if _EXAMPLES_DIR not in sys.path:
-    sys.path.insert(0, _EXAMPLES_DIR)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
+from _bootstrap import ensure_paths
+
+ensure_paths()
 
 from fracture_gen import RandomCrackGenerator, parse_args
 
