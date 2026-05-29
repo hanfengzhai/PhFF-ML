@@ -9,7 +9,14 @@ Refactor code to be shorter and clearer while preserving behavior.
 
 ## Refactoring policy
 
-### 1) Code structure
+### 1) Repository layout (where files live)
+- **Python library and reusable logic** belongs under `src/` (repo root). Use subpackages there if needed (e.g. `src/ml/`), not scattered top-level `.py` files.
+- **Bash launchers** (SLURM, batch jobs, environment setup, one-command workflows) belong under `submit/` (or another equally obvious name such as `scripts/`, `jobs/`, `batch/`). A reader should tell from the directory name that the contents are shell runners, not application logic.
+- **Thin CLI entry points** at the repo root or under `examples/` are allowed when they only parse arguments and call into `src/`; move growing logic into `src/` during refactors.
+- Prefer the same pattern in subprojects when applicable (e.g. `machine_learning/ml/` for Python, `machine_learning/submit/` for bash), so Python and shell are never mixed in one folder without a clear reason.
+- When relocating files, preserve behavior: update imports, paths in submit scripts, and documentation in the same change.
+
+### 2) Code structure
 - Prefer class-based organization for multi-step workflows.
 - Use `@staticmethod` / `@classmethod` when instance state is not required.
 - Keep one blank line between method definitions.
@@ -17,7 +24,7 @@ Refactor code to be shorter and clearer while preserving behavior.
 - If a class becomes long or mixes multiple responsibilities, split it into multiple modules/classes with separate `__init__` constructors when possible.
 - Any module/class split must be behavior-preserving: no change to outputs, side effects, execution order, CLI behavior, or saved artifacts.
 
-### 2) Entry-point conventions
+### 3) Entry-point conventions
 - For runnable scripts, prefer direct execution block:
   ```python
   if __name__ == "__main__":
@@ -26,15 +33,15 @@ Refactor code to be shorter and clearer while preserving behavior.
 - Do not introduce `main()` wrappers unless there is a clear need.
 - For utility-only modules (e.g., `util_*.py`), omit `if __name__ == "__main__":`.
 
-### 3) Imports and dependencies
+### 4) Imports and dependencies
 - Minimize imports to only what is used.
 - Allow compact imports when readability is not harmed.
 
-### 4) Logging and progress bars
+### 5) Logging and progress bars
 - Use `tqdm` for long loops when feasible.
 - Inside `tqdm` loops, use `tqdm.write()` instead of `print()`.
 
-### 5) Plotting standards
+### 6) Plotting standards
 - If plotting is present, enforce:
   ```python
   plotting_params = {
@@ -51,20 +58,20 @@ Refactor code to be shorter and clearer while preserving behavior.
 - Use raw-string LaTeX math labels for symbols/units in matplotlib, e.g. `r"$m^3$"`, `r"$K$"`.
 - Remove decorative symbols/logos from plots unless explicitly requested.
 
-### 6) Paths and portability
+### 7) Paths and portability
 - Use `os.path.join(...)` for path composition.
 - Avoid hard-coded path separators and hard-coded absolute paths.
 
-### 7) Argparse stability
+### 8) Argparse stability
 - Avoid unnecessary changes to CLI arguments and defaults.
 - Preserve backward compatibility unless a breaking change is requested.
 
-### 8) Comments and readability
+### 9) Comments and readability
 - Keep comments minimal; only include comments that add necessary intent.
 - Remove trailing whitespace and whitespace-only lines.
 - Keep indentation consistent and left-aligned for wrapped signatures/arguments.
 
-### 9) Compact formatting preference
+### 10) Compact formatting preference
 - Prefer compact but readable multiline calls.
 - Use a closing parenthesis on the last argument line when readability remains good:
   ```python
@@ -86,3 +93,4 @@ Refactor code to be shorter and clearer while preserving behavior.
 - [ ] Paths use `os.path.join(...)`.
 - [ ] No trailing whitespace or malformed indentation.
 - [ ] Names are generic and reusable.
+- [ ] Python logic under `src/` (or an equally clear library path); bash runners under `submit/` (or an equally clear jobs path).
