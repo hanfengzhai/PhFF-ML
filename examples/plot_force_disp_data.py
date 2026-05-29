@@ -107,7 +107,7 @@ class ForceDispPlotter:
 
         outpath = ForceDispPlotter.output_path(args)
         plt.savefig(outpath, dpi=200)
-        print(f"Saved figure: {outpath}")
+        print("Saved figure: {}".format(outpath))
         if not args.noshow:
             plt.show()
 
