@@ -7,6 +7,14 @@ import matplotlib.pyplot as plt
 import numpy as np
 from tqdm import tqdm
 
+from .plot_style import (
+    CBAR_SHRINK,
+    GRID_CONTOUR_FIGSIZE,
+    grid_contour_extent,
+    save_grid_contour_figure,
+    style_grid_contour_axes,
+)
+
 from . import plot_style  # noqa: F401
 
 
@@ -18,21 +26,22 @@ class PhasePlotIO:
     @staticmethod
     def plot_phase_field_grid(
         grid_data, output_path, title="Phase Field", vmin=0.0, vmax=1.0,
-        cmap="seismic", dpi=200):
-        fig, ax = plt.subplots(figsize=(6, 6))
+        cmap="seismic", dpi=200, clean_plot=True):
+        data = np.asarray(grid_data, dtype=np.float64)
+        if clean_plot:
+            from fracture_gen.generator import RandomCrackGenerator
+            data = RandomCrackGenerator.prepare_scalar_field_for_plot(data).astype(np.float64)
+        fig, ax = plt.subplots(figsize=GRID_CONTOUR_FIGSIZE)
+        extent = grid_contour_extent(data.shape)
         im = ax.imshow(
-            grid_data, cmap=cmap, vmin=vmin, vmax=vmax, origin="lower",
-            aspect="equal", interpolation="bilinear")
-        cbar = plt.colorbar(im, ax=ax, shrink=0.8, pad=0.05)
+            data, cmap=cmap, vmin=vmin, vmax=vmax, origin="lower",
+            aspect="equal", interpolation="bilinear", extent=extent)
+        cbar = plt.colorbar(im, ax=ax, shrink=CBAR_SHRINK, pad=0.05)
         cbar.set_label(r"Phase field $\phi$", fontsize=15)
         cbar.ax.tick_params(labelsize=15)
-        ax.set_xlabel(r"$x$", fontsize=15)
-        ax.set_ylabel(r"$y$", fontsize=15)
-        ax.set_title(title, fontsize=15, pad=15)
-        ax.grid(True, alpha=0.15, linestyle="--", linewidth=0.25)
+        style_grid_contour_axes(ax, data.shape)
         plt.tight_layout()
-        plt.savefig(output_path, dpi=dpi, bbox_inches="tight", facecolor="white")
-        plt.close()
+        save_grid_contour_figure(fig, output_path, dpi=dpi, transparent=True)
 
     @staticmethod
     def create_video_from_frames(frames_dir, output_path, fps=10, imageio_mod=None):

@@ -16,6 +16,16 @@ from tqdm import tqdm
 from .deps import (
     F, PhaseFieldFracture2D, _HAS_DOLFIN, _ndi_gaussian_filter,
     imageio, meshio, torch, zoom)
+from .plot_style import (
+    CBAR_SHRINK,
+    DISPLACEMENT_MAG_CBAR_LABEL,
+    GRID_CONTOUR_FIGSIZE,
+    M_TO_MM,
+    grid_contour_extent,
+    save_grid_contour_figure,
+    style_grid_contour_axes,
+)
+
 from . import plot_style  # noqa: F401
 from .phase_plots import PhasePlotIO
 
@@ -107,6 +117,61 @@ class RandomCrackGenerator(PhasePlotIO):
             if not np.any(mask):
                 break
             arr[mask] = neigh_median[mask]
+        return arr
+
+    @staticmethod
+    def _neighbor_median_8(arr):
+        """8-connected neighborhood median (same stencil as despeckle)."""
+        p = np.pad(np.asarray(arr, dtype=np.float32), 1, mode="edge")
+        neighbors = np.stack([
+            p[:-2, :-2], p[:-2, 1:-1], p[:-2, 2:],
+            p[1:-1, :-2],               p[1:-1, 2:],
+            p[2:, :-2], p[2:, 1:-1], p[2:, 2:],
+        ], axis=0)
+        return np.median(neighbors, axis=0)
+
+    @classmethod
+    def _fill_extraction_holes(cls, field, sentinel=0.0, sentinel_tol=1e-10,
+                               neighbor_min_rel=0.02, max_hole_size=24):
+        """Fill isolated sentinel pixels (VTU grid holes) with neighbor median."""
+        arr = np.asarray(field, dtype=np.float32).copy()
+        if arr.ndim != 2:
+            return arr
+        if not np.isfinite(arr).all():
+            neigh = cls._neighbor_median_8(np.nan_to_num(arr, nan=float(sentinel)))
+            arr[~np.isfinite(arr)] = neigh[~np.isfinite(arr)]
+        span = float(np.max(arr) - np.min(arr))
+        if span <= 0.0:
+            return arr
+        neighbor_min = max(float(neighbor_min_rel) * span, 1e-12)
+        neigh_med = cls._neighbor_median_8(arr)
+        hole_candidate = (
+            (np.abs(arr - float(sentinel)) <= float(sentinel_tol))
+            & (np.abs(neigh_med - float(sentinel)) > neighbor_min)
+        )
+        hole_candidate[[0, -1], :] = False
+        hole_candidate[:, [0, -1]] = False
+        hole = cls._small_components_mask(
+            hole_candidate, max_size=max(int(max_hole_size), 1))
+        if np.any(hole):
+            arr[hole] = neigh_med[hole]
+        return arr
+
+    @classmethod
+    def prepare_scalar_field_for_plot(cls, field, fill_holes=True, despeckle=True,
+                                      hole_sentinel=0.0, despeckle_kwargs=None):
+        """Visualization-only cleanup: neighbor fill for extraction holes, then despeckle."""
+        arr = np.asarray(field, dtype=np.float32).copy()
+        if arr.ndim != 2:
+            return arr
+        if fill_holes:
+            arr = cls._fill_extraction_holes(arr, sentinel=hole_sentinel)
+        if despeckle:
+            kw = dict(sigma_factor=3.5, abs_floor_rel=0.008,
+                      max_component_size=12, n_passes=2)
+            if despeckle_kwargs:
+                kw.update(despeckle_kwargs)
+            arr = cls._despeckle_scalar_field(arr, **kw)
         return arr
 
     @classmethod
@@ -219,12 +284,12 @@ class RandomCrackGenerator(PhasePlotIO):
         contourf = ax.tricontourf(triang, phi_values, levels=levels, cmap=cmap, vmin=vmin, vmax=vmax, extend='both')
         contour = ax.tricontour(triang, phi_values, levels=levels[::5], colors='black', linewidths=0.3, alpha=0.2)
 
-        cbar = plt.colorbar(contourf, ax=ax, shrink=0.8, pad=0.05)
+        cbar = plt.colorbar(contourf, ax=ax, shrink=CBAR_SHRINK, pad=0.05)
         cbar.set_label(r'Phase field $\phi$', fontsize=15)
         cbar.ax.tick_params(labelsize=15)
 
-        ax.set_xlabel(r'$x$', fontsize=15)
-        ax.set_ylabel(r'$y$', fontsize=15)
+        ax.set_xlabel(GRID_AXIS_LABEL_X, fontsize=15)
+        ax.set_ylabel(GRID_AXIS_LABEL_Y, fontsize=15)
         ax.set_title(title, fontsize=15, pad=15)
         ax.set_aspect('equal')
         ax.grid(True, alpha=0.15, linestyle='--', linewidth=0.25)
@@ -425,8 +490,9 @@ class RandomCrackGenerator(PhasePlotIO):
             zorder=10,
         )
 
-    @staticmethod
+    @classmethod
     def plot_scalar_grid(
+        cls,
         grid_data,
         output_path,
         title="",
@@ -438,12 +504,18 @@ class RandomCrackGenerator(PhasePlotIO):
         nan_fill_value=None,
         sensor_overlay_n=None,
         sensor_overlay_skip_boundary=False,
+        clean_plot=True,
     ):
         """Plot a 2D scalar field. If nan_fill_value is set (e.g. 0.0), NaNs become that value (no gray mask). Otherwise NaN shown as gray.
         If sensor_overlay_n is set, draw white dots with black edges at sensor cell centers (origin lower, index space).
-        If sensor_overlay_skip_boundary, do not draw the outer ring of sensors (avoids sitting on field edges)."""
-        fig, ax = plt.subplots(figsize=(6, 6))
+        If sensor_overlay_skip_boundary, do not draw the outer ring of sensors (avoids sitting on field edges).
+        If clean_plot, fill extraction holes and despeckle before rendering."""
+        fig, ax = plt.subplots(figsize=GRID_CONTOUR_FIGSIZE)
         data = np.asarray(grid_data, dtype=np.float64)
+        if clean_plot:
+            sentinel = 0.0 if nan_fill_value is None else float(nan_fill_value)
+            data = cls.prepare_scalar_field_for_plot(
+                data, hole_sentinel=sentinel).astype(np.float64)
         if nan_fill_value is not None:
             data = np.nan_to_num(data, nan=float(nan_fill_value), posinf=float(nan_fill_value), neginf=float(nan_fill_value))
             plot_data = data
@@ -458,7 +530,10 @@ class RandomCrackGenerator(PhasePlotIO):
         cmap_obj = plt.get_cmap(cmap)
         if nan_fill_value is None:
             cmap_obj.set_bad(color="gray", alpha=0.6)
-        im = ax.imshow(plot_data, cmap=cmap_obj, vmin=vmin, vmax=vmax, origin='lower', aspect='equal', interpolation='bilinear')
+        extent = grid_contour_extent(data.shape)
+        im = ax.imshow(
+            plot_data, cmap=cmap_obj, vmin=vmin, vmax=vmax, origin='lower',
+            aspect='equal', interpolation='bilinear', extent=extent)
         if sensor_overlay_n is not None:
             Hg, Wg = int(data.shape[0]), int(data.shape[1])
             RandomCrackGenerator._draw_sensor_dot_overlay(
@@ -468,17 +543,13 @@ class RandomCrackGenerator(PhasePlotIO):
                 int(sensor_overlay_n),
                 skip_boundary_ring=sensor_overlay_skip_boundary,
             )
-        cbar = plt.colorbar(im, ax=ax, shrink=0.8, pad=0.05)
+        cbar = plt.colorbar(im, ax=ax, shrink=CBAR_SHRINK, pad=0.05)
         if cbar_label:
             cbar.set_label(cbar_label, fontsize=15)
         cbar.ax.tick_params(labelsize=15)
-        ax.set_xlabel(r'$x$', fontsize=15)
-        ax.set_ylabel(r'$y$', fontsize=15)
-        ax.set_title(title, fontsize=15, pad=15)
-        ax.grid(True, alpha=0.15, linestyle='--', linewidth=0.25)
+        style_grid_contour_axes(ax, data.shape)
         plt.tight_layout()
-        plt.savefig(output_path, dpi=dpi, bbox_inches='tight', facecolor='white')
-        plt.close()
+        save_grid_contour_figure(fig, output_path, dpi=dpi, transparent=True)
 
     @classmethod
     def generate_frame_plots(cls, output_dir, frames_dir='frames', dpi=200, target_size=(256, 256)):
@@ -741,7 +812,11 @@ class RandomCrackGenerator(PhasePlotIO):
         os.makedirs(frames_output_dir, exist_ok=True)
         for idx in range(arr.shape[0]):
             frame_path = os.path.join(frames_output_dir, f'frame_{idx:05d}.png')
-            cls.plot_phase_field_grid(arr[idx], frame_path, title=f'Phase field (propagation step {idx})', cmap='seismic', dpi=dpi)
+            field = cls.prepare_scalar_field_for_plot(arr[idx])
+            cls.plot_phase_field_grid(
+                field, frame_path, title=f'Phase field (propagation step {idx})', cmap='seismic', dpi=dpi,
+                clean_plot=False,
+            )
         return list(range(arr.shape[0]))
 
     @classmethod
@@ -906,8 +981,10 @@ class RandomCrackGenerator(PhasePlotIO):
         os.makedirs(frames_dir, exist_ok=True)
         for t in range(arr.shape[0]):
             frame_path = os.path.join(frames_dir, "frame_{:05d}.png".format(t))
+            field = cls.prepare_scalar_field_for_plot(arr[t])
             cls.plot_phase_field_grid(
-                arr[t], frame_path, title="Phase Field Evolution (Step {})".format(t), cmap="seismic", dpi=dpi
+                field, frame_path, title="Phase Field Evolution (Step {})".format(t), cmap="seismic", dpi=dpi,
+                clean_plot=False,
             )
         video_path = os.path.join(output_dir, "phase_evolution.mp4")
         if imageio is None:
@@ -938,9 +1015,9 @@ class RandomCrackGenerator(PhasePlotIO):
                 mag_raw = np.sqrt(u0_raw ** 2 + u1_raw ** 2).astype(np.float32)
                 mag = np.empty_like(mag_raw)
                 for t in range(T):
-                    mag[t] = cls._despeckle_scalar_field(mag_raw[t])
-                mag = np.nan_to_num(mag, nan=0.0, posinf=0.0, neginf=0.0)
-                # Fixed colorbar across all frames (global range over time + space)
+                    mag[t] = cls.prepare_scalar_field_for_plot(mag_raw[t], hole_sentinel=0.0)
+                mag = np.nan_to_num(mag, nan=0.0, posinf=0.0, neginf=0.0) * M_TO_MM
+                # Fixed colorbar across all frames (global range over time + space), mm
                 u_min = float(np.nanmin(mag[:T]))
                 u_max = float(np.nanmax(mag[:T]))
                 if not np.isfinite(u_min) or not np.isfinite(u_max):
@@ -955,14 +1032,16 @@ class RandomCrackGenerator(PhasePlotIO):
                         mag[t],
                         out_path,
                         title="Displacement magnitude (step {})".format(t),
-                        cbar_label=r"$|u|$",
+                        cbar_label=DISPLACEMENT_MAG_CBAR_LABEL,
                         cmap="viridis",
                         dpi=dpi,
                         vmin=u_min,
                         vmax=u_max,
                         nan_fill_value=0.0,
+                        clean_plot=False,
                     )
-                tqdm.write("  Displacement video colorbar fixed: |u| in [{:.6g}, {:.6g}]".format(u_min, u_max))
+                tqdm.write(
+                    "  Displacement video colorbar fixed: |u| [mm] in [{:.6g}, {:.6g}]".format(u_min, u_max))
                 video_path = os.path.join(output_dir, "displacement_evolution.mp4")
                 if imageio is not None and T > 0:
                     cls.create_video_from_frames(frames_dir, video_path, fps=fps)
@@ -1054,7 +1133,7 @@ class RandomCrackGenerator(PhasePlotIO):
 
     @classmethod
     def _generate_displacement_sensor_blurry_video(cls, output_dir, dpi=200, fps=10, field_n=None, overlay_n=None):
-        """Optional extra: blurry |u| from field_n×field_n down/up sample; white dots on overlay_n×overlay_n grid."""
+        """Optional extra: blurry |u| from field_n×field_n down/up sample (no sensor dot overlay)."""
         if field_n is None:
             field_n = cls.DISPLACEMENT_SENSOR_FIELD_N
         if overlay_n is None:
@@ -1078,38 +1157,38 @@ class RandomCrackGenerator(PhasePlotIO):
         u1 = np.nan_to_num(arr[:T, 1], nan=0.0, posinf=0.0, neginf=0.0)
         mag = np.sqrt(u0**2 + u1**2).astype(np.float32)
         mag = np.nan_to_num(mag, nan=0.0, posinf=0.0, neginf=0.0)
-        u_min = float(np.nanmin(mag[:T]))
-        u_max = float(np.nanmax(mag[:T]))
-        if not np.isfinite(u_min) or not np.isfinite(u_max):
-            u_min, u_max = 0.0, 1.0
-        elif u_max <= u_min:
-            u_max = u_min + 1.0
+        u_min_m = float(np.nanmin(mag[:T]))
+        u_max_m = float(np.nanmax(mag[:T]))
+        if not np.isfinite(u_min_m) or not np.isfinite(u_max_m):
+            u_min_m, u_max_m = 0.0, 1.0
+        elif u_max_m <= u_min_m:
+            u_max_m = u_min_m + 1.0
+        u_min = u_min_m * M_TO_MM
+        u_max = u_max_m * M_TO_MM
         base = cls._displacement_sensor_blurry_basename(field_n=field_n, overlay_n=overlay_n)
         frames_dir = os.path.join(output_dir, "frames_{}".format(base))
         os.makedirs(frames_dir, exist_ok=True)
-        n_interior = max(0, overlay_n - 2)
         for t in range(T):
-            blurry = cls._sensor_downsample_upsample_scalar_grid(mag[t], field_n)
+            mag_t = cls.prepare_scalar_field_for_plot(mag[t], hole_sentinel=0.0) * M_TO_MM
+            blurry = cls._sensor_downsample_upsample_scalar_grid(mag_t, field_n)
             out_path = os.path.join(frames_dir, "frame_{:05d}.png".format(t))
             cls.plot_scalar_grid(
                 blurry,
                 out_path,
                 title=r"$|u|$ (sensors), step {}".format(t),
-                cbar_label=r"$|u|$",
+                cbar_label=DISPLACEMENT_MAG_CBAR_LABEL,
                 cmap="viridis",
                 dpi=dpi,
                 vmin=u_min,
                 vmax=u_max,
                 nan_fill_value=0.0,
-                sensor_overlay_n=overlay_n,
-                sensor_overlay_skip_boundary=True,
+                clean_plot=False,
             )
         video_name = "{}_evolution.mp4".format(base)
         video_path = os.path.join(output_dir, video_name)
         tqdm.write(
-            "  Sensor blurry |u| ({}×{} interior dots on {} grid, {}×{} field): color scale [{:.6g}, {:.6g}]; -> {} / {}".format(
-                n_interior,
-                n_interior,
+            "  Sensor blurry |u| [mm] ({}×{} grid, {}×{} field): color scale [{:.6g}, {:.6g}]; -> {} / {}".format(
+                overlay_n,
                 overlay_n,
                 field_n,
                 field_n,

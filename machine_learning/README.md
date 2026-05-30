@@ -63,7 +63,7 @@ de-normalized using the saved per-step factors from `norm_cache_per_step.npz`.
 
 ```
 random_cracks simulator                CNN2D-ConvGRU trainer / evaluator
-(examples/gen_random_cracks.py)         (machine_learning/ml/...)
+(examples/run/gen_random_cracks.py)     (machine_learning/ml/...)
         │                                          │
         ▼                                          │
 examples/ResultsDir_random_cracks/                 │
@@ -87,22 +87,20 @@ examples/ResultsDir_random_cracks/                 │
 ```
 machine_learning/
 ├── README.md
-├── submit/
-│   └── train_model.sh        # SLURM-ready trainer entrypoint
-├── ml/
-│   ├── train_convgru.py      # Dataset, training loop, plot_only mode
+├── submit/                   # Bash entrypoints (run from machine_learning/)
+│   ├── train_model.sh
+│   ├── eval_model.sh
+│   └── plot_only_256_parity.sh   # Fast cached parity_plot_overall.png replot
+├── ml/                       # Python (PYTHONPATH=ml or python3 ml/...)
+│   ├── train_convgru.py      # Training loop, plot_only orchestration
+│   ├── dataset_phase_disp.py # PhaseDispDataset + displacement normalisation
+│   ├── plot_diagnostics.py   # Loss/parity/field comparison (uses ``src.plot_style``)
 │   ├── models/
-│   │   └── cnn2d_convgru.py  # CNN encoder → ConvGRU → CNN decoder
-│   └── to_be_del/            # Legacy scripts (not part of the active pipeline)
+│   │   └── cnn2d_convgru.py
+│   └── to_be_del/
+├── data_process/             # VTU / preprocessing helpers
 ├── results_convgru/          # Training outputs (created on first run)
-│   ├── models/best_convgru.pth
-│   ├── loss_plot.png
-│   ├── parity_plot_{phi,ux,uy}.png
-│   ├── field_comparison_{phi,ux,uy}_config_*.png
-│   ├── train_losses.json
-│   ├── train_config.json
-│   └── norm_cache.json
-└── bash_logs/                # SLURM stdout/stderr (created on first run)
+└── bash_logs/
 ```
 
 All shell scripts are written so that you submit / launch them **from the
@@ -125,8 +123,8 @@ launched, so all relative paths (`ml/`, `../examples/...`, `results_convgru/`,
 
 The trainer expects a directory of completed random-crack simulations under
 `examples/ResultsDir_random_cracks/config_XXX/`, each containing at least
-`step_data.npz` and `phase_evolution.npz`. See `examples/gen_random_cracks.py`
-and `examples/submit_gen_dat.sh` for the generator.
+`step_data.npz` and `phase_evolution.npz`. See `examples/run/gen_random_cracks.py`
+and `examples/submit/submit_gen_dat.sh` for the generator.
 
 By default the trainer uses configs `001..050` for training and `051..055` for
 testing — adjust via the CLI flags below if you generated a different range.
@@ -172,6 +170,14 @@ python3 ml/train_convgru.py \
     --output_dir ./results_convgru \
     --plot_only \
     --eval_config_id 51
+```
+
+To regenerate only the all-256-simulation overall parity figure from cache
+(train configs 1–75, test 76–100; uses `parity_overall_256_cache.npz`):
+
+```bash
+bash submit/plot_only_256_parity.sh
+# or: python3 ml/train_convgru.py --plot_only --parity_overall_256_only --output_dir ./results_convgru
 ```
 
 Predictions are clamped to their valid output ranges before plotting. Each

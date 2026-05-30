@@ -115,6 +115,7 @@ EOF
 - **`submit/submit_gen_dat.sh`** - SLURM random-crack dataset generation
 - **`run/gen_random_cracks.py`** - CLI for `fracture_gen/`
 - **`submit/demo_frac_sim.sh`** - Run 2D fracture demos
+- **`run/demo_slit_crack.py`** - SENT slit-crack phase-field demo (64-equivalent): F-u curve, phase/u_x/u_y snapshots, loading schematic (`submit/demo_slit_crack.sh`)
 - **`run/data_gen_workflow.py`** - Geomaterial crop visualization
 
 ---
