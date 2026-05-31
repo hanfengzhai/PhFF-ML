@@ -182,27 +182,193 @@ Failure is the central problem in materials science.
 
 \section{Introduction}\label{sec:introduction}
 
-Failure and fracture remain among the central unresolved challenges in solid mechanics because cracks provide a dominant pathway by which structures lose stiffness, strength, and ultimately functionality. The engineering importance of this problem spans structural alloys, ceramics, geomaterials, polymers, composites, thin films, and microelectronic as well as energy devices, where failure is often controlled not by the nominal strength of the bulk material but by the nucleation, growth, interaction, and instability of cracks. The modern foundations of fracture mechanics are usually traced to Griffith's energetic criterion for brittle fracture, which related crack growth to a competition between elastic energy release and the creation of new fracture surface \cite{griffith1921}. Irwin's stress-intensity-factor framework then generalized this viewpoint into the language of linear elastic fracture mechanics (LEFM), providing a local asymptotic description of the crack-tip field and a practical criterion for crack propagation in terms of the amplitude of the near-tip singularity \cite{irwin1957}. In parallel, Rice's $J$-integral extended the energetic treatment to nonlinear settings through a path-independent measure of crack driving force \cite{rice1968}, while Dugdale and Barenblatt introduced cohesive-zone concepts to account for finite-strength process zones and inelastic dissipation near crack tips \cite{dugdale1960,barenblatt1962}. Together, these developments established the theoretical vocabulary that still underpins contemporary computational fracture mechanics.
+Failure and fracture remain central unresolved challenges in solid mechanics because cracks provide a primary pathway through which structures lose stiffness, strength, and ultimately functionality.
+%
+The engineering importance of this problem spans structural alloys, ceramics, geomaterials, polymers, composites, thin films, microelectronics, and energy devices.
+%
+In these systems, failure is often governed not by the nominal strength of the bulk material, but by the nucleation, growth, interaction, and instability of cracks.
+%
+The modern foundations of fracture mechanics are usually traced to Griffith's energetic criterion for brittle fracture, which related crack growth to the competition between elastic energy release and the creation of new fracture surfaces \cite{griffith1921}.
+%
+Irwin's stress-intensity-factor framework later generalized this viewpoint within linear elastic fracture mechanics (LEFM), providing a local asymptotic description of crack-tip fields and a practical propagation criterion based on the amplitude of the near-tip singularity \cite{irwin1957}.
+%
+In parallel, Rice's $J$-integral extended the energetic treatment to nonlinear settings through a path-independent measure of crack driving force \cite{rice1968}.
+%
+Dugdale and Barenblatt further introduced cohesive-zone concepts to account for finite-strength process zones and inelastic dissipation near crack tips \cite{dugdale1960,barenblatt1962}.
+%
+Together, these developments established the theoretical vocabulary that continues to underpin contemporary computational fracture mechanics.
 
-At the same time, the long history of fracture mechanics has also made clear why predictive fracture simulation is intrinsically difficult. Crack evolution is not merely a boundary-value problem with a fixed geometry; it is a free-discontinuity problem in which the geometry itself is part of the unknown. The local crack-tip fields are strongly coupled to global loading and constraint, crack paths can kink, branch, arrest, or coalesce, and small-scale constitutive or microstructural effects can materially alter macroscopic crack trajectories and failure loads. These difficulties become even more pronounced in dynamic and heterogeneous settings, where instabilities, rate effects, and material disorder may make crack motion highly nonlinear and history dependent \cite{rice1968,spatschek2011,bouchbinder2014}. As a result, a successful computational fracture method must not only resolve the local driving forces for crack advance, but also robustly represent evolving crack topology under changing geometry, boundary conditions, and material response.
 
-A broad spectrum of computational approaches has therefore been developed across scales. At the atomistic end, molecular dynamics (MD) can represent bond breaking and local defect activity directly, making it valuable for probing crack-tip mechanisms and the role of chemistry or lattice structure in fracture \cite{weber2025}. Coarse-grained and atomistic-to-continuum strategies such as quasicontinuum methods extend the accessible size range by reducing the number of fully resolved degrees of freedom, but they remain costly and are still most effective when the region of strong nonlinearity is spatially localized \cite{tadmor1996,shenoy1999}. At the continuum scale, finite element methods (FEM) are the dominant tool for engineering analysis. Classical remeshing-based crack propagation methods track a discrete crack surface explicitly, but repeated mesh updates, projection errors, and crack-path bookkeeping can become cumbersome when topologies are complex. Cohesive-zone formulations circumvent some of these issues by inserting traction--separation relations on interfaces or cohesive elements, but they usually require either a prescribed crack path or a large set of potential failure interfaces, and the results can be sensitive to the chosen cohesive law \cite{xu1994}. Extended finite element methods (XFEM) alleviate repeated remeshing by enriching the approximation space so that discontinuities can pass through elements, yet enrichment management, crack-intersection logic, and numerical integration remain nontrivial, particularly for evolving three-dimensional fracture networks \cite{moes1999}. These limitations are a major reason why diffuse-interface approaches, and especially phase-field fracture, have attracted sustained attention.
+At the same time, the long history of fracture mechanics has made clear why predictive fracture simulation is intrinsically difficult.
+%
+Crack evolution is not simply a boundary-value problem with fixed geometry, but a free-discontinuity problem in which the geometry itself is part of the unknown.
+%
+Local crack-tip fields are strongly coupled to global loading and constraint.
+%
+Crack paths may kink, branch, arrest, or coalesce, while small-scale constitutive and microstructural effects can substantially alter macroscopic crack trajectories and failure loads.
+%
+These challenges become even more pronounced in dynamic and heterogeneous settings, where instabilities, rate effects, and material disorder can make crack motion highly nonlinear and history dependent \cite{rice1968,spatschek2011,bouchbinder2014}.
+%
+As a result, a successful computational fracture method must resolve the local driving forces for crack advance while also robustly representing evolving crack topology under changing geometry, boundary conditions, and material response.
 
-The phase-field approach to fracture is now well established as one of the most versatile continuum frameworks for simulating crack nucleation and propagation. In its modern variational form, it may be viewed as a regularized approximation of Griffith fracture, in which a sharp crack set is replaced by a smooth scalar field that transitions continuously between intact and fully broken material states \cite{francfort1998,bourdin2000,bourdin2008}. The regularization introduces an internal length scale that controls the width of the diffusive crack band and renders the free-discontinuity problem amenable to standard finite element discretization. In practical terms, the total energy of the body is written as the sum of degraded elastic energy and a crack-surface density functional, and the governing equations follow from stationarity of this regularized energy, together with suitable irreversibility constraints to prevent crack healing \cite{bourdin2007,miehe2010a,miehe2010b}. This formulation converts crack evolution into the coupled solution of displacement and phase-field variables on a fixed mesh, thereby avoiding explicit crack tracking while remaining grounded in a clear energetic principle.
 
-This regularized, variational structure explains several of the method's most widely cited advantages. Because cracks are represented implicitly by a continuous field rather than an explicitly parameterized discontinuity, the phase-field method naturally accommodates topological changes such as branching, merging, and crack coalescence \cite{karma2004,spatschek2011}. It is also comparatively straightforward to implement on complex geometries and in higher dimensions because the underlying discretization remains on a fixed computational mesh \cite{miehe2010a,ambati2015}. Just as importantly, the energy-based formulation provides a systematic route to coupling fracture with additional physics. Over the last decade, phase-field frameworks have been extended to hydraulic fracture in porous media, hydrogen-assisted cracking, fatigue, anisotropy, and other coupled settings, illustrating the flexibility of the variational approach for multiphysics fracture problems \cite{lee2017,martinez2018,carrara2019fatigue}. For these reasons, phase-field fracture is widely regarded as one of the most general-purpose computational tools currently available for simulating complex crack patterns in solids.
+A broad spectrum of computational approaches has therefore been developed across scales.
+%
+At the atomistic end, molecular dynamics (MD) can directly represent bond breaking and local defect activity, making it valuable for probing crack-tip mechanisms and the effects of chemistry or lattice structure on fracture \cite{weber2025}.
+%
+Coarse-grained and atomistic-to-continuum strategies, such as quasicontinuum methods, extend the accessible length scales by reducing the number of fully resolved degrees of freedom.
+%
+However, these methods remain computationally costly and are still most effective when the region of strong nonlinearity is spatially localized \cite{tadmor1996,shenoy1999}.
+%
+At the continuum scale, finite element methods (FEM) remain the dominant tool for engineering analysis.
+%
+Classical remeshing-based crack-propagation methods explicitly track a discrete crack surface, but repeated mesh updates, projection errors, and crack-path bookkeeping can become cumbersome when the topology is complex.
+%
+Cohesive-zone formulations avoid some of these difficulties by introducing traction--separation relations along interfaces or cohesive elements.
+%
+However, they often require either a prescribed crack path or a large set of potential failure interfaces, and the results can be sensitive to the chosen cohesive law \cite{xu1994}.
+%
+Extended finite element methods (XFEM) reduce the need for repeated remeshing by enriching the approximation space so that discontinuities can pass through elements.
+%
+Nevertheless, enrichment management, crack-intersection logic, and numerical integration remain nontrivial, especially for evolving three-dimensional fracture networks \cite{moes1999}.
+%
+These limitations are a major reason why diffuse-interface approaches, especially phase-field fracture, have attracted sustained attention.
 
-Nevertheless, the same features that make phase-field fracture attractive also create substantial computational burdens. First, the regularization length must be resolved adequately by the mesh in order to obtain quantitatively meaningful fracture predictions; in practice, this demands fine discretization near the crack band and quickly leads to very large systems, especially in three dimensions or for long crack paths \cite{ambati2015,bourdin2007}. Second, crack growth is path dependent and usually enforced as an irreversible process, which introduces constrained optimization or variational-inequality structure and necessitates repeated nonlinear solves over many load or time increments \cite{miehe2010a,gerasimov2019}. Third, the results can be sensitive to modeling choices such as the degradation function, tension--compression split, crack-density functional, and the relation between regularization length, critical stress, and fracture toughness, particularly when crack nucleation rather than propagation from a long pre-existing flaw is important \cite{tanne2018,sargado2017,kumar2020}. These issues do not undermine the method's conceptual strength, but they do mean that repeated high-fidelity phase-field simulation is often prohibitively expensive for parameter sweeps, uncertainty quantification, inverse identification, design exploration, or real-time deployment.
 
-A particularly active area of recent work has therefore focused on improving the efficiency, robustness, and physical calibration of phase-field fracture. Adaptive mesh refinement has been used to concentrate degrees of freedom near evolving crack bands while retaining coarse resolution elsewhere, substantially reducing cost relative to uniform refinement \cite{heister2018}. Hybrid and operator-split formulations have been developed to improve robustness and mitigate unphysical damage growth in compression while preserving much of the efficiency of staggered solution strategies \cite{ambati2015,miehe2010a}. New degradation-function families and related cohesive or strength-aware variants have been proposed to improve the preservation of linear-elastic behavior before fracture, enhance the prediction of critical loads, and reduce sensitivity to the regularization length \cite{sargado2017,tanne2018,kumar2020}. On the solver side, over-relaxed alternate minimization, Newton-type accelerations, and quasi-Newton monolithic schemes with adaptive load stepping have delivered sizeable speedups for difficult fracture computations \cite{farrell2017,kristensen2020}. Collectively, these developments have expanded the usable range of phase-field models, but they have not removed the basic fact that time-dependent, high-resolution fracture simulation remains computationally intensive.
+Phase-field fracture has become one of the most versatile continuum frameworks for modeling crack nucleation and propagation.
+%
+In its modern variational form, the method can be understood as a regularized approximation of Griffith fracture, where the sharp crack set is replaced by a smooth scalar damage-like field that continuously interpolates between intact and fully broken material states \cite{francfort1998,bourdin2000,bourdin2008}.
+%
+This regularization introduces an internal length scale that sets the width of the diffuse crack band and makes the underlying free-discontinuity problem compatible with standard finite element discretization.
+%
+In practice, the total energy is expressed as the sum of a degraded elastic energy contribution and a crack-surface density functional.
+%
+The governing equations are then obtained from stationarity of this regularized energy, supplemented by irreversibility constraints that prevent unphysical crack healing \cite{bourdin2007,miehe2010a,miehe2010b}.
+%
+Through this formulation, crack growth is recast as a coupled problem in the displacement and phase-field variables on a fixed mesh.
+%
+This avoids explicit crack tracking while retaining a clear energetic connection to Griffith-type fracture mechanics.
 
-This persistent cost has motivated increasing interest in data-driven surrogates for computational mechanics. Broadly speaking, the goal is not necessarily to replace physics, but to learn efficient approximations of expensive solution operators, reduced manifolds, or update maps from high-fidelity simulations. In computational mechanics and scientific computing more generally, autoencoder-based nonlinear model reduction has been used to compress high-dimensional state fields onto low-dimensional manifolds \cite{lee2020}; physics-informed neural networks (PINNs) have provided a way to incorporate governing equations directly into training objectives \cite{raissi2019}; and convolutional encoder--decoder models have been used for field prediction and autoregressive evolution in spatially distributed dynamical systems \cite{geneva2020}. On mesh-based discretizations, graph neural networks (GNNs) have emerged as a powerful alternative because they can operate directly on unstructured connectivity and learn surrogate dynamics on meshes \cite{pfaff2021}. Closely related applications already appear in computational mechanics and neighboring fields, including semi-physics-informed field prediction for multiphase flow \cite{zhai2022}, graph-based surrogates for polycrystal plasticity \cite{zhai2025}, and variational or operator-learning approaches to brittle-fracture prediction \cite{goswami2022}. Taken together, these studies suggest that learned surrogates can capture structured mappings between geometry, loading, state fields, and response histories when the training data are sufficiently informative and the architecture respects the spatial structure of the problem.
 
-The present work is motivated by the observation that phase-field fracture outputs are naturally amenable to such structured learning. Although the underlying simulations are performed with FEM, the primary quantities of interest in many applications---the crack phase field and displacement components---can be represented as spatial fields sampled on a regular image-like lattice after post-processing or interpolation. Once viewed in this way, a time-dependent fracture simulation becomes a spatiotemporal forecasting problem: given a sequence of past field snapshots, predict the next fracture and displacement fields. This perspective is appealing because convolutional neural networks are expressly designed to exploit local spatial correlations, translational weight sharing, and hierarchical feature extraction in grid-based data \cite{lecun1998}. For temporal evolution, convolutional recurrent architectures preserve spatial layout while propagating hidden states through time, making them better suited to field sequences than recurrent models that first flatten the spatial domain. ConvLSTM established this principle clearly in spatiotemporal sequence forecasting \cite{shi2015}, and ConvGRU provided a related gated recurrent formulation with convolutional state transitions and reduced parameter count for video representation learning \cite{ballas2016}. These architectures are therefore a natural candidate for learning the temporally evolving, spatially localized progression of cracks and displacement fields.
+This regularized variational structure also explains many of the advantages commonly associated with phase-field fracture.
+%
+Because cracks are represented implicitly through a continuous field rather than as explicitly parameterized discontinuities, the method can naturally handle topological changes such as branching, merging, and coalescence \cite{karma2004,spatschek2011}.
+%
+The same feature also makes the method relatively easy to apply to complex geometries and higher-dimensional problems, since crack evolution can be computed on a fixed mesh without explicit crack tracking \cite{miehe2010a,ambati2015}.
+%
+Another important advantage is that the energy-based formulation provides a systematic way to couple fracture with additional physical processes.
+%
+Over the past decade, phase-field models have been extended to hydraulic fracture in porous media, hydrogen-assisted cracking, fatigue, anisotropic fracture, and other coupled problems, demonstrating the flexibility of the variational framework for multiphysics fracture simulations \cite{lee2017,martinez2018,carrara2019fatigue}.
+%
+These capabilities have made phase-field fracture one of the most general-purpose continuum tools for simulating complex crack patterns in solids.
 
-In this work, we therefore propose a CNN2D--ConvGRU surrogate for time-dependent phase-field fracture simulations. The central idea is to encode each simulation frame---comprising the phase field and displacement fields---with two-dimensional convolutions that extract multiscale spatial features, and then to evolve those latent spatial features through time using a ConvGRU module that retains temporal memory while preserving spatial organization. Framed this way, the surrogate is asked to learn neither a purely static constitutive mapping nor an unstructured regression from parameters to outputs, but rather the dynamical update law of a regularized fracture process. The intended advantages are threefold: first, to recast phase-field fracture as a structured image-like forecasting problem that can leverage mature architectures from image and video modeling; second, to construct a surrogate that predicts full evolving fields rather than only scalar observables; and third, to reduce the cost of repeated time-dependent fracture prediction sufficiently to make larger sweeps, faster deployment, and simulation scale-up more practical. A schematic of the surrogate workflow may be referenced later in the Methods section (e.g., Fig.~\ref{fig:input_output} and Fig.~\ref{fig:model_architecture}).
 
-The remainder of this paper is organized as follows. Section~\ref{sec:methods} presents the computational fracture mechanics framework and the machine-learning architecture used in this work. Section~\ref{sec:results} reports training and validation results for the proposed CNN2D--ConvGRU surrogate. Sections~\ref{sec:deployment} and~\ref{sec:scaling} examine the deployment of the trained network as a surrogate model for phase-field fracture evolution and discuss its use for larger-scale simulations. Section~\ref{sec:conclusions} concludes with the main findings and directions for future work.
+Despite these advantages, the features that give phase-field fracture its flexibility also lead to significant computational cost.
+%
+First, the regularization length scale must be sufficiently resolved by the mesh to obtain quantitatively reliable fracture predictions.
+%
+In practice, this requirement often leads to very fine discretizations around the diffuse crack band and, consequently, to large nonlinear systems, especially in three-dimensional problems or simulations involving long crack paths \cite{ambati2015,bourdin2007}.
+%
+Second, crack evolution is inherently path dependent and is usually constrained to be irreversible.
+%
+This introduces constrained optimization or variational-inequality structure and requires repeated nonlinear solves over many load or time increments \cite{miehe2010a,gerasimov2019}.
+%
+Third, phase-field predictions can depend strongly on modeling choices, including the degradation function, the tension--compression split, the crack-density functional, and the relation among regularization length, critical stress, and fracture toughness.
+%
+This sensitivity is especially important when fracture is governed by crack nucleation rather than propagation from a long pre-existing flaw \cite{tanne2018,sargado2017,kumar2020}.
+%
+These limitations do not diminish the conceptual appeal of the method.
+%
+However, they make repeated high-fidelity phase-field simulations prohibitively expensive for parameter sweeps, uncertainty quantification, inverse identification, design exploration, and real-time deployment.
+
+
+For this reason, recent work on phase-field fracture has increasingly focused on improving computational efficiency, numerical robustness, and physical calibration.
+%
+Adaptive mesh refinement addresses part of the cost by concentrating degrees of freedom near evolving crack bands while maintaining coarser resolution in regions far from fracture \cite{heister2018}.
+%
+This can substantially reduce the computational burden compared with uniform refinement.
+%
+Hybrid and operator-split formulations have also been introduced to improve robustness and limit unphysical damage growth under compression, while retaining much of the efficiency of staggered solution schemes \cite{ambati2015,miehe2010a}.
+%
+In parallel, new degradation functions and cohesive or strength-aware phase-field variants have been proposed to better preserve the linear-elastic response before fracture, improve critical-load predictions, and reduce sensitivity to the regularization length \cite{sargado2017,tanne2018,kumar2020}.
+%
+Progress has also been made at the solver level.
+%
+Over-relaxed alternate minimization, Newton-type acceleration, and quasi-Newton monolithic schemes with adaptive load stepping have produced substantial speedups for challenging fracture simulations \cite{farrell2017,kristensen2020}.
+%
+Together, these developments have expanded the practical range of phase-field fracture models.
+%
+However, they do not eliminate the central computational bottleneck: time-dependent, high-resolution fracture simulation remains expensive, especially when many repeated simulations are required.
+
+This persistent computational cost has motivated growing interest in data-driven surrogates for computational mechanics.
+%
+The goal of these methods is not necessarily to replace physical modeling, but to learn efficient approximations of expensive solution operators, reduced state manifolds, or time-update maps from high-fidelity simulations.
+%
+In computational mechanics and scientific computing, autoencoder-based nonlinear model reduction has been used to project high-dimensional state fields onto compact latent manifolds \cite{lee2020}.
+%
+Physics-informed neural networks (PINNs) provide another route by embedding governing equations and constraints directly into the training objective \cite{raissi2019}.
+%
+Convolutional encoder--decoder architectures have also been used for field prediction and autoregressive evolution in spatially distributed dynamical systems \cite{geneva2020}.
+%
+For mesh-based problems, graph neural networks (GNNs) offer a particularly natural framework because they operate directly on unstructured connectivity and can learn surrogate dynamics on discretized domains \cite{pfaff2021}.
+%
+Related ideas have already appeared in computational mechanics and neighboring fields, including semi-physics-informed field prediction for multiphase flow \cite{zhai2022}, graph-based surrogates for polycrystal plasticity \cite{zhai2025}, and variational or operator-learning approaches for brittle-fracture prediction \cite{goswami2022}.
+%
+Together, these studies suggest that learned surrogates can capture structured mappings among geometry, loading, state fields, and response histories, provided that the training data are sufficiently informative and the architecture respects the spatial structure of the underlying problem.
+
+
+The present work is motivated by the fact that phase-field fracture outputs have a natural structure for data-driven learning.
+%
+Although the governing simulations are performed with FEM, the main quantities of interest, including the crack phase field and displacement components, can be post-processed or interpolated onto regular image-like grids.
+%
+Under this representation, a time-dependent fracture simulation can be viewed as a spatiotemporal forecasting problem: given a sequence of previous field snapshots, the task is to predict the next crack and displacement fields.
+%
+This viewpoint is attractive because convolutional neural networks are designed to exploit local spatial correlations, translational weight sharing, and hierarchical feature extraction in grid-based data \cite{lecun1998}.
+%
+For temporal dynamics, convolutional recurrent architectures are especially suitable because they preserve the spatial layout of the fields while evolving hidden states through time.
+%
+This avoids the loss of spatial structure that can occur when recurrent models require the domain to be flattened before time propagation.
+%
+ConvLSTM demonstrated this idea in spatiotemporal sequence forecasting by replacing fully connected state transitions with convolutional operations \cite{shi2015}.
+%
+ConvGRU provides a closely related gated recurrent formulation with convolutional state transitions and a reduced parameter count, making it effective for video representation learning and other field-sequence problems \cite{ballas2016}.
+%
+These architectures are therefore well suited for learning the temporally evolving and spatially localized progression of cracks and displacement fields.
+
+
+In this work, we propose a CNN2D--ConvGRU surrogate for time-dependent phase-field fracture simulations.
+%
+The main idea is to treat each simulation frame, consisting of the phase field and displacement components, as a multichannel spatial field.
+%
+Two-dimensional convolutional layers are first used to extract multiscale spatial features from each frame.
+%
+These latent feature fields are then advanced through time with a ConvGRU module, which retains temporal memory while preserving the spatial organization of the fracture process.
+%
+In this formulation, the surrogate does not learn a static constitutive relation or a direct regression from input parameters to final outputs.
+%
+Instead, it learns an approximate dynamical update map for the regularized fracture evolution.
+%
+This framing offers three main advantages.
+%
+First, it recasts phase-field fracture as a structured image-like forecasting problem, allowing the model to leverage mature architectures from image and video modeling.
+%
+Second, it enables prediction of full evolving phase-field and displacement fields, rather than only scalar quantities such as failure load or crack length.
+%
+Third, it reduces the cost of repeated time-dependent fracture prediction, making parameter sweeps, faster deployment, and larger-scale simulation studies more practical.
+%
+A schematic of the surrogate workflow is provided later in the Methods section, for example in Fig.~\ref{fig:input_output} and Fig.~\ref{fig:model_architecture}.
+
+
+The remainder of this paper is organized as follows.
+%
+Section~\ref{sec:methods} introduces the computational fracture mechanics framework and the machine-learning architecture used in this study.
+%
+Section~\ref{sec:results} presents the training and validation results for the proposed CNN2D--ConvGRU surrogate.
+%
+Sections~\ref{sec:deployment} and~\ref{sec:scaling} evaluate the deployment of the trained network as a surrogate for phase-field fracture evolution and examine its use in larger-scale simulations.
+%
+Finally, Section~\ref{sec:conclusions} summarizes the main findings and discusses directions for future work.
+
 
 \section{Methods}\label{sec:methods}
 
@@ -276,7 +442,54 @@ Loading is applied as monotonic uniaxial tension. The bottom edge is fully clamp
     \label{eq:reaction}
 \end{equation}
 %
-and terminate the simulation once the load has dropped below a small fraction of its peak for a sustained number of steps, by which point the specimen has lost its load-carrying capacity. Unless otherwise stated we use $G_c=0.5$, $\ell=10^{-2}$, $\lambda=\mu=10^{6}$, displacement ratio $u_r=5\times10^{-3}$, and an initial increment $\Delta t=5\times10^{-2}$. Figure~\ref{fig:schematic_Fu} summarizes the benchmark geometry, loading protocol, and the resulting force--displacement response from \eqref{eq:reaction}.
+and terminate the simulation once the reaction force satisfies $F_y<100$ for ten consecutive converged load steps, by which point the specimen has lost its load-carrying capacity. Table~\ref{tab:pf_sim} summarizes the phase-field simulation and training-ensemble parameters used throughout this study. Figure~\ref{fig:schematic_Fu} summarizes the benchmark geometry, loading protocol, and the resulting force--displacement response from \eqref{eq:reaction}.
+
+\begin{table}[htbp]
+    \centering
+    \caption{Phase-field fracture simulation and training-ensemble parameters for the FEniCS reference solver.}
+    \label{tab:pf_sim}
+    \begin{tabular}{lll}
+        \toprule
+        Group & Parameter & Value \\
+        \midrule
+        \multirow{4}{*}{\makecell[l]{Geometry \&\\ discretization}}
+          & Domain $\Omega$ & $[-0.5,0.5]^2$ \\
+          & FEM spaces & CG1 for $\mathbf{u}$, $\phi$ (FEniCS) \\
+          & Mesh resolution & $300$ cells per dimension \\
+          & Precrack band width & $2.5\times$ cell size ($\approx 8.3\times10^{-3}$) \\
+        \midrule
+        \multirow{6}{*}{\makecell[l]{Material \&\\ model}}
+          & Critical fracture energy $G_c$ & $0.5$ \\
+          & Regularization length $\ell$ & $10^{-2}$ \\
+          & Lam\'e parameters $\lambda$, $\mu$ & $10^{6}$ \\
+          & Degradation function & $g(\phi)=(1-\phi)^2$ \\
+          & Elastic energy split & Tension-type (\eqref{eq:psi_split}) \\
+          & Irreversibility & History field $H$ (\eqref{eq:history}) \\
+        \midrule
+        \multirow{4}{*}{\makecell[l]{Loading \&\\ BCs}}
+          & Bottom edge & $\mathbf{u}=\mathbf{0}$ \\
+          & Top edge & $u_y=t\,u_r$, traction-free otherwise \\
+          & Displacement ratio $u_r$ & $5\times10^{-3}$ \\
+          & Pre-existing cracks & $\phi=1$ on seeded subdomains \\
+        \midrule
+        \multirow{4}{*}{\makecell[l]{Solver \&\\ stepping}}
+          & Scheme & Staggered alternate minimization \\
+          & Staggered tolerance & $10^{-3}$ ($L^2$ on $\mathbf{u}$, $\phi$) \\
+          & Initial pseudo-time step $\Delta t$ & $5\times10^{-2}$ (adaptive reduction) \\
+          & Maximum pseudo-time & $0.5$ \\
+        \midrule
+        Termination
+          & Stop criterion & $F_y<100$ for $10$ consecutive converged steps \\
+        \midrule
+        \multirow{5}{*}{\makecell[l]{Training\\ ensemble}}
+          & Configurations & $100$ random crack patterns \\
+          & Cracks per configuration & $5$--$10$ (uniform random) \\
+          & Crack length & Uniform on $[0.2,0.4]$ \\
+          & Boundary clearance & $\ge 0.05$ from domain edges \\
+          & Exported raster grids & $256\times256$ (train/test); $512\times512$ (scale-up) \\
+        \bottomrule
+    \end{tabular}
+\end{table}
 
 \begin{figure}[htbp]
     \centering
@@ -294,9 +507,9 @@ and terminate the simulation once the load has dropped below a small fraction of
     \label{fig:schematic_Fu}
 \end{figure}
 
-To build a diverse training corpus, we generate an ensemble of fracture trajectories by randomizing the initial crack population. For each configuration, between five and ten pre-cracks are seeded at random positions and orientations within the domain, with lengths drawn uniformly from $[0.2,0.4]$ and a small clearance enforced from the domain boundaries. Each configuration is simulated independently with the staggered phase-field solver described above on a triangular mesh of $300$ cells per dimension, producing a full spatiotemporal history of crack nucleation, propagation, branching, and coalescence under increasing tension.
+To build a diverse training corpus, we generate an ensemble of fracture trajectories by randomizing the initial crack population according to the ensemble settings in Table~\ref{tab:pf_sim}. Each configuration is simulated independently with the staggered phase-field solver described above, producing a full spatiotemporal history of crack nucleation, propagation, branching, and coalescence under increasing tension.
 
-The finite element fields are exported at every converged load step and interpolated from the unstructured mesh onto a uniform Cartesian grid, yielding image-like tensors that are directly amenable to convolutional learning. The reference dataset is rasterized at $256\times256$ resolution, and a separate set of configurations is rasterized at $512\times512$ to probe spatial generalization. Each trajectory is stored as a stack of channels comprising the phase field $\phi$ of shape $(T,H,W)$ and the displacement components $(u_x,u_y)$ of shape $(T,2,H,W)$, where $T$ denotes the number of retained time steps; we keep the final portion of each history, in which the fracture dynamics are most active. The resulting ensemble of configurations is partitioned into disjoint training and held-out test sets, so that the surrogate is always evaluated on crack patterns it has never seen during optimization. Figure~\ref{fig:fields} shows representative snapshots of the stored $\phi$, $u_x$, and $u_y$ channels.
+The finite element fields are exported at every converged load step and interpolated from the unstructured mesh onto a uniform Cartesian grid, yielding image-like tensors that are directly amenable to convolutional learning. Each trajectory is stored as a stack of channels comprising the phase field $\phi$ of shape $(T,H,W)$ and the displacement components $(u_x,u_y)$ of shape $(T,2,H,W)$, where $T$ denotes the number of retained time steps; we keep the final portion of each history, in which the fracture dynamics are most active. The resulting ensemble of configurations is partitioned into disjoint training and held-out test sets, so that the surrogate is always evaluated on crack patterns it has never seen during optimization. Figure~\ref{fig:fields} shows representative snapshots of the stored $\phi$, $u_x$, and $u_y$ channels.
 
 
 
