@@ -387,3 +387,44 @@ class PlotDiagnostics:
         fig.savefig(path, dpi=200)
         plt.close(fig)
 
+    @staticmethod
+    def plot_damage_ratio_evolution(series, path, cmap_name="coolwarm"):
+        """Damage-ratio-vs-time for several test simulations.
+
+        ``series`` is a list of dicts, one per simulation, each with keys
+        ``config_id`` (int), ``steps`` (1D), ``gt_ratio`` (1D), ``pred_ratio`` (1D).
+        Ground truth is drawn as a thin solid line; prediction as a thicker dashed
+        line in the same per-simulation colour drawn from the ``coolwarm`` map.
+        """
+        ensure_plot_style()
+        if not series:
+            return
+        n = len(series)
+        cmap = plt.get_cmap(cmap_name)
+        colors = [cmap(i / max(n - 1, 1)) for i in range(n)]
+        fig, ax = plt.subplots(figsize=(7.5, 5.5))
+        for color, s in zip(colors, series):
+            steps = np.asarray(s["steps"], dtype=float)
+            ax.plot(steps, 100.0 * np.asarray(s["gt_ratio"], dtype=float),
+                    color=color, linestyle="-", linewidth=1.6, alpha=0.95)
+            ax.plot(steps, 100.0 * np.asarray(s["pred_ratio"], dtype=float),
+                    color=color, linestyle="--", linewidth=3.0, alpha=0.95)
+        gt_proxy = plt.Line2D([], [], color="0.2", linestyle="-", linewidth=1.6,
+                              label="Ground truth")
+        pred_proxy = plt.Line2D([], [], color="0.2", linestyle="--", linewidth=3.0,
+                                label="Prediction")
+        ax.legend(handles=[gt_proxy, pred_proxy], fontsize=15, loc="upper right")
+        ax.set_xlabel("Time step", fontsize=15)
+        ax.set_ylabel(r"Damage ratio  $\eta$ [%]", fontsize=15)
+        ax.tick_params(axis="both", labelsize=15)
+        ax.grid(True, alpha=0.3)
+        # Discrete colorbar: one band per simulation, exactly matching line colours.
+        listed = mcolors.ListedColormap(colors)
+        norm = mcolors.BoundaryNorm(np.arange(n + 1) - 0.5, listed.N)
+        sm = plt.cm.ScalarMappable(cmap=listed, norm=norm)
+        sm.set_array([])
+        cbar = fig.colorbar(sm, ax=ax)
+        cbar.set_ticks([])
+        cbar.set_label("Test simulations", fontsize=15)
+        fig.savefig(path, dpi=400, bbox_inches="tight")
+        plt.close(fig)

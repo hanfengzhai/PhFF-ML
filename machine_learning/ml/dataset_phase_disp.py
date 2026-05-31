@@ -153,8 +153,22 @@ class PhaseDispDataset(Dataset):
     def __len__(self):
         return len(self.samples)
 
+    def config_num_steps(self, cfg_idx):
+        """Number of available simulation steps T for a given config index."""
+        phase, _, _, _, _ = self._load_config(self.config_dirs[cfg_idx])
+        return int(phase.shape[0])
+
     def __getitem__(self, idx):
         cfg_idx, k = self.samples[idx]
+        return self.build_sample(cfg_idx, k)
+
+    def build_sample(self, cfg_idx, k):
+        """Build a single (x_phi, x_disp, y, u_step_scale) sample for an arbitrary (cfg_idx, k).
+
+        Mirrors the layout produced by ``__getitem__`` but does not require the
+        (cfg_idx, k) pair to be present in ``self.samples`` (used to roll the full
+        time series for evolution diagnostics even when samples are subsampled).
+        """
         phase, sparse_mag, u_norm, sparse_u_norm, u_step_max = self._load_config(self.config_dirs[cfg_idx])
         H, W = phase.shape[-2], phase.shape[-1]
         x_phi = np.zeros((self.seq_len + 1, 2, H, W), dtype=np.float32)
