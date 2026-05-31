@@ -39,6 +39,7 @@
 \usepackage{color}
 \usepackage{booktabs}   % nicer \toprule etc.
 \usepackage{makecell} 
+\usepackage{multirow}   % grouped row labels in tables
 % \nocite{*}
 \definecolor{gray}{rgb}{0.5,0.5,0.5}
 \lstset{
@@ -356,13 +357,105 @@ The damage and displacement fields are predicted by three independent but identi
     \label{eq:convgru}
 \end{align}
 %
-where $\ast$ denotes 2D convolution, $\odot$ the Hadamard product, $\sigma$ the logistic sigmoid, and $\mathbf{z}_t$, $\mathbf{r}_t$ are the update and reset gates. After the final step of the window, a transpose-convolution decoder maps the hidden state back to a single-channel prediction at the original resolution. Because the model contains only convolutional and recurrent operators with no resolution-dependent weights, the same trained parameters can be applied at any input size; we exploit this by training at $256\times256$ and deploying directly at $512\times512$.
+where $\ast$ denotes $3\times3$ 2D convolution, $\odot$ the Hadamard product, $\sigma$ the logistic sigmoid, and $\mathbf{z}_t$, $\mathbf{r}_t$ are the update and reset gates. Concretely, the encoder is a three-layer convolutional stack $\mathrm{Conv}(C_{\mathrm{in}}\!\to\!32)\to\mathrm{Conv}_{s2}(32\!\to\!C_h)\to\mathrm{Conv}(C_h\!\to\!C_h)$ in which a single stride-two convolution halves the spatial resolution; every convolution is followed by group normalization (8 groups) and a ReLU activation. The recurrent state has $C_h=32$ hidden channels and is carried by a $3\times3$ ConvGRU cell. After the final step of the window, a transpose-convolution decoder $\mathrm{ConvT}_{s2}(C_h\!\to\!32)\to\mathrm{Conv}(32\!\to\!16)\to\mathrm{Conv}(16\!\to\!1)$ upsamples the hidden state back to a single-channel prediction at the original resolution. The phase-field network ingests two input channels (the sparse displacement magnitude and the shifted phase $\phi'$), whereas each displacement network ingests three channels ($u_x$, $u_y$, and $\phi'$); all three networks emit a single output channel. Because the model contains only convolutional and recurrent operators with no resolution-dependent weights, the same trained parameters can be applied at any input size; we exploit this by training at $256\times256$ and deploying directly at $512\times512$. The architecture and input/output layout are summarized in Table~\ref{tab:ml_arch}.
+
+\begin{table}[htbp]
+    \centering
+    \caption{CNN2D--ConvGRU surrogate architecture and input/output layout. The same fully convolutional weights are shared across resolutions.}
+    \label{tab:ml_arch}
+    \begin{tabular}{ll}
+        \toprule
+        Component & Setting \\
+        \midrule
+        Networks & 3 independent CNN2D--ConvGRU (for $\phi$, $u_x$, $u_y$) \\
+        Input window length $L$ & 10 past steps ($+$ current sparse step) \\
+        Sensor grid & $32\times32$ (bilinear down/up-sample) \\
+        Native training resolution & $256\times256$ \\
+        $\phi$-network input / output channels & $2$ ($|u|_{\mathrm{sparse}}$, $\phi'$) / $1$ \\
+        $u_x,u_y$-network input / output channels & $3$ ($u_x$, $u_y$, $\phi'$) / $1$ \\
+        Encoder & $\mathrm{Conv}(C_{\mathrm{in}}{\to}32)\,{\to}\,\mathrm{Conv}_{s2}(32{\to}32)\,{\to}\,\mathrm{Conv}(32{\to}32)$ \\
+        Hidden channels $C_h$ & 32 \\
+        ConvGRU kernel & $3\times3$ \\
+        Decoder & $\mathrm{ConvT}_{s2}(32{\to}32)\,{\to}\,\mathrm{Conv}(32{\to}16)\,{\to}\,\mathrm{Conv}(16{\to}1)$ \\
+        Normalization / activation & GroupNorm (8 groups) / ReLU \\
+        \bottomrule
+    \end{tabular}
+\end{table}
 
 \paragraph{Fracture enforcement and loss.}
-Physical consistency between the predicted damage and displacement is imposed by deriving a solid mask from the predicted phase field, $\phi'<1.5$, and forcing the displacement prediction to the neutral midpoint value inside the fully damaged region. The phase-field network is trained with a mean-squared error on $\phi'$, while the displacement networks minimize a mask-weighted mean-squared error that emphasizes the intact material and the crack interface, augmented by a penalty enforcing the neutral value within cracks and an optional Navier--Lam\'e residual that softly imposes static equilibrium of the predicted displacement in the intact region.
+Physical consistency between the predicted damage and displacement is imposed by deriving spatial masks from the phase field. With threshold $\tau=1.5$ (the midpoint of the shifted range), softness $\beta$, and interface band $b$, we define a soft solid mask, an interface mask, and a fracture mask,
+%
+\begin{equation}
+    s(\phi') = \sigma\!\left(\frac{\tau-\phi'}{\beta}\right),\qquad
+    w_{\mathrm{int}}(\phi') = \exp\!\left(-\frac{|\phi'-\tau|}{b}\right),\qquad
+    f(\phi') = 1 - s(\phi') .
+    \label{eq:masks}
+\end{equation}
+%
+The displacement prediction is forced toward the neutral midpoint value $\bar u = 1.5$ inside the damaged region through $\hat{u}\leftarrow s\,\hat{u} + \bar u\,(1-s)$, so that cracks carry no spurious displacement. The phase-field network is trained with a plain mean-squared error on $\phi'$,
+%
+\begin{equation}
+    \mathcal{L}_\phi = \big\lVert \hat{\phi}' - \phi' \big\rVert_2^2 ,
+    \label{eq:loss_phi}
+\end{equation}
+%
+while the displacement networks minimize a mask-weighted objective that emphasizes the intact material and the crack interface, penalizes nonzero displacement inside cracks, and optionally enforces static equilibrium,
+%
+\begin{equation}
+    \mathcal{L}_u
+    = \frac{\sum (s + \gamma_{\mathrm{int}}\,w_{\mathrm{int}})\,\lVert \hat{\mathbf u}-\mathbf u\rVert^2}{2\sum (s + \gamma_{\mathrm{int}}\,w_{\mathrm{int}})}
+    + \gamma_{\mathrm{frac}}\,\big\langle f\,(\hat{\mathbf u}-\bar u)^2 \big\rangle
+    + \lambda_{\mathrm{phys}}\,\mathcal{R}_{\mathrm{eq}} ,
+    \label{eq:loss_u}
+\end{equation}
+%
+where $\gamma_{\mathrm{int}}$ is the interface weight, $\gamma_{\mathrm{frac}}$ the fracture-zero weight, $\langle\cdot\rangle$ a spatial mean, and $\mathcal{R}_{\mathrm{eq}}=\langle \lVert \nabla\!\cdot\boldsymbol{\sigma}(\hat{\mathbf u})\rVert^2\rangle$ is the masked Navier--Lam\'e equilibrium residual evaluated on the intact region with finite-difference derivatives. The residual reuses the same elastic constants $\lambda,\mu$ as the finite element solver. In the reported model the optional physics residual and the Fourier-neural-operator refiner are available but disabled ($\lambda_{\mathrm{phys}}=0$); the hyperparameter values are listed in Table~\ref{tab:ml_train}.
 
 \paragraph{Optimization and deployment.}
-The networks are optimized with Adam at a learning rate of $10^{-3}$, using separate optimizers for the phase-field and displacement branches that can be updated jointly or in a staggered phase-then-displacement schedule. Training proceeds for up to $100$ epochs, and the checkpoint minimizing the combined phase and displacement test error is retained. At deployment, the trained surrogate is rolled out autoregressively from a short initial history, and the predicted fields are compared against the finite element reference both pointwise and through a global damage-ratio diagnostic that tracks the damaged area fraction over pseudo-time.
+The two branches are optimized independently with separate Adam optimizers at learning rate $10^{-3}$, following a staggered schedule that first trains the phase-field network ($30$ epochs), then the displacement networks ($60$ epochs), and finally fine-tunes both together ($10$ epochs), for $100$ epochs in total. At the end of each epoch the model is evaluated on the held-out configurations, and the checkpoint minimizing the combined phase and displacement test error, $\mathcal{L}_\phi^{\mathrm{test}}+\mathcal{L}_u^{\mathrm{test}}$, is retained. At deployment, the trained surrogate is rolled out autoregressively from a short initial history, and the predicted fields are compared against the finite element reference both pointwise and through a global damage-ratio diagnostic that tracks the damaged area fraction over pseudo-time. The complete set of training and loss hyperparameters is given in Table~\ref{tab:ml_train}.
+
+\begin{table}[htbp]
+    \centering
+    \caption{Training, loss, and normalization hyperparameters for the reported CNN2D--ConvGRU surrogate. Optional components (FNO refiner, Navier--Lam\'e physics residual) are supported by the framework but disabled in this model.}
+    \label{tab:ml_train}
+    \begin{tabular}{lll}
+        \toprule
+        Group & Hyperparameter & Value \\
+        \midrule
+        \multirow{4}{*}{Optimization}
+          & Optimizer & Adam \\
+          & Learning rate & $10^{-3}$ \\
+          & Weight decay & $0$ \\
+          & Batch size & $2$ \\
+        \midrule
+        \multirow{4}{*}{Schedule}
+          & Total epochs & $100$ \\
+          & Mode & $\phi$-then-displacement \\
+          & Stage epochs ($\phi$ / disp / fine-tune) & $30$ / $60$ / $10$ \\
+          & Random seed & $123$ \\
+        \midrule
+        \multirow{8}{*}{\makecell[l]{Masks \&\\ loss}}
+          & Mask type & sigmoid \\
+          & Threshold $\tau$ & $1.5$ \\
+          & Softness $\beta$ & $0.05$ \\
+          & Interface band $b$ & $0.05$ \\
+          & Interface weight $\gamma_{\mathrm{int}}$ & $3.0$ \\
+          & Fracture-zero weight $\gamma_{\mathrm{frac}}$ & $0.1$ \\
+          & Physics weight $\lambda_{\mathrm{phys}}$ & $0$ (disabled) \\
+          & FNO refiner & off \\
+        \midrule
+        \multirow{4}{*}{Normalization}
+          & Phase shift & $1.0$ \\
+          & Displacement midpoint / half-range & $1.5$ / $0.5$ \\
+          & $|u|$ input scale & $50.0$ \\
+          & Global $|u|$ scale $u_{\max}$ & $6.12\times10^{-2}$ \\
+        \midrule
+        \multirow{2}{*}{Data split}
+          & Training configurations & $1$--$75$ \\
+          & Test configurations & $76$--$100$ \\
+        \bottomrule
+    \end{tabular}
+\end{table}
 
 \begin{figure}[htbp]
     \centering
