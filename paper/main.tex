@@ -582,11 +582,11 @@ At each pseudo-time increment the model receives $\mathcal{T}$, predicts $\hat\p
 \begin{figure}[htbp]
     \centering
     \includegraphics[width=.75\linewidth]{figures/ml/field_comparison_phi_config_076.png}
-    \caption{Phase-field damage $\phi$: finite element reference, CNN2D--ConvGRU prediction, and pointwise error map for a test-set case at the training-grid resolution. Crack paths and diffuse damage zones are captured with limited spurious smearing outside the fracture band. Fields are shown on the $1\,\mathrm{m}\times1\,\mathrm{m}$ domain at one converged load step (per-frame applied-displacement increment $\Delta u_y\approx5\,\mu\mathrm{m}$; total ramp $u_y\le2.5\,\mathrm{mm}$).}
+    \caption{Phase-field damage $\phi$ for a test-set case at the training-grid resolution, shown at three increasing load steps (columns: early, intermediate, and near-terminal moments of the loading history): top row, finite element reference; bottom row, CNN2D--ConvGRU prediction. Crack paths and diffuse damage zones are captured with limited spurious smearing outside the fracture band. Fields are on the $1\,\mathrm{m}\times1\,\mathrm{m}$ domain, and the applied top displacement advances by $\Delta u_y\approx5\,\mu\mathrm{m}$ per converged frame along the $u_y\le2.5\,\mathrm{mm}$ ramp.}
     \label{fig:phi_pred}
 \end{figure}
 
-Figure~\ref{fig:phi_pred} compares the reference phase field, the surrogate prediction, and the pointwise error map at a representative load step during active crack growth, corresponding to an applied top displacement within the $0$--$2.5\,\mathrm{mm}$ ramp (per-frame increment $\Delta u_y=\Delta t\,u_r\approx5\,\mu\mathrm{m}$).
+Figure~\ref{fig:phi_pred} compares the reference phase field (top row) with the surrogate prediction (bottom row) at three different moments during active crack growth, sampled at increasing applied top displacements within the $0$--$2.5\,\mathrm{mm}$ ramp (per-frame increment $\Delta u_y=\Delta t\,u_r\approx5\,\mu\mathrm{m}$).
 %
 The surrogate reproduces the main crack branches and the diffuse bands whose width is set by the regularization length $\ell$ in Table~\ref{tab:pf_sim}.
 %
@@ -604,12 +604,12 @@ Spurious damage outside the fracture corridors is limited, consistent with the d
         \includegraphics[width=\linewidth]{figures/ml/field_comparison_uy_config_076.png}
         \label{fig:uy_pred}\caption{}
     \end{subfigure}
-    \caption{Displacement fields for the test-set case at $256\times256$: panel~(a) $u_x$ and panel~(b) $u_y$ (reference, surrogate, and error). Largest discrepancies occur near propagating tips and along gradients in softened zones ahead of the damage front. Displacements are in mm on the $1\,\mathrm{m}\times1\,\mathrm{m}$ domain, and each converged frame corresponds to an applied-displacement increment $\Delta u_y\approx5\,\mu\mathrm{m}$.}
+    \caption{Displacement fields for the test-set case at $256\times256$: panel~(a) $u_x$ and panel~(b) $u_y$; within each panel the top row is the finite element reference and the bottom row the surrogate prediction, shown at three increasing load steps (early, intermediate, and near-terminal moments). Largest discrepancies occur near propagating tips and along gradients in softened zones ahead of the damage front. Displacements are in mm on the $1\,\mathrm{m}\times1\,\mathrm{m}$ domain, and the applied top displacement advances by $\Delta u_y\approx5\,\mu\mathrm{m}$ per converged frame.}
     \label{fig:disp_pred}
 \end{figure}
 
 
-Panel~(a) and~(b) of Fig.~\ref{fig:disp_pred} show the corresponding horizontal and vertical displacement fields.
+Panel~(a) and~(b) of Fig.~\ref{fig:disp_pred} show the corresponding horizontal and vertical displacement fields at the same three load steps (top row reference, bottom row surrogate).
 %
 The largest pointwise errors concentrate near propagating crack tips and along steep displacement gradients in the softened zones ahead of the damage front, where the tension-dominated elastic response in Eq.~\eqref{eq:psi_split} couples strongly to the evolving $(1-\phi)^2$ degradation in Eq.~\eqref{eq:weak_u}.
 %
@@ -618,7 +618,16 @@ Away from the fracture masks $f(\phi')$ in Eq.~\eqref{eq:masks}, the predicted d
 Inside fully damaged regions the post-processed fields satisfy the neutral displacement level $\bar u$ enforced by the solid mask $s(\phi')$, so the surrogate does not introduce spurious load transfer across open cracks.
 
 
-Figure~\ref{fig:damage_ratio} reports the domain-averaged damaged volume fraction (global damage ratio) versus pseudo-time for the full autoregressive rollout of the same test-set case at the native $256\times256$ grid; Figs.~\ref{fig:phi_pred} and~\ref{fig:disp_pred} show a single instant along that trajectory. Each load step advances the applied top displacement by $\Delta u_y\approx5\,\mu\mathrm{m}$ toward the terminal $u_y\approx2.5\,\mathrm{mm}$.
+We summarize the global progression of fracture through the damage ratio $\eta$, defined on the raster grid as the ratio of damaged to intact area,
+\begin{equation}
+\eta(t)=\frac{N_{\mathrm{dam}}(t)}{N_{\mathrm{int}}(t)},\qquad
+N_{\mathrm{dam}}(t)=\#\{\mathbf{x}\in\Omega:\phi(\mathbf{x},t)\ge\phi_{\mathrm{th}}\},\quad
+N_{\mathrm{int}}(t)=\#\{\mathbf{x}\in\Omega:\phi(\mathbf{x},t)<\phi_{\mathrm{th}}\},
+\label{eq:damage_ratio}
+\end{equation}
+where a grid point is counted as damaged once its phase field exceeds the threshold $\phi_{\mathrm{th}}=0.5$, and $\eta$ is reported as a percentage.
+%
+Figure~\ref{fig:damage_ratio} reports $\eta$ from Eq.~\eqref{eq:damage_ratio} versus pseudo-time for the full autoregressive rollout of the same test-set case at the native $256\times256$ grid; Figs.~\ref{fig:phi_pred} and~\ref{fig:disp_pred} show three instants along that trajectory. Each load step advances the applied top displacement by $\Delta u_y\approx5\,\mu\mathrm{m}$ toward the terminal $u_y\approx2.5\,\mathrm{mm}$.
 %
 The surrogate trajectory follows the finite element curve through early nucleation and coalescence, then gradually departs as loading proceeds toward the terminal regime governed by the $F_y<100$ stop criterion in Table~\ref{tab:pf_sim}.
 %
@@ -627,7 +636,7 @@ This late-time drift is consistent with the history-dependent nature of the refe
 \begin{figure}[htbp]
     \centering
     \includegraphics[width=.5\linewidth]{figures/damage_ratio_evolution.png}
-    \caption{Evolution of the domain-averaged damaged volume fraction versus pseudo-time (load step; each step advances the applied displacement by $\Delta u_y=\Delta t\,u_r\approx5\,\mu\mathrm{m}$, ramping to $u_y\approx2.5\,\mathrm{mm}$) for the full autoregressive rollout of the test-set case at $256\times256$. The surrogate tracks the finite element reference through nucleation, growth, and coalescence; late-time divergence indicates accumulated rollout error.}
+    \caption{Evolution of the damage ratio $\eta$ (Eq.~\eqref{eq:damage_ratio}, reported in \%) versus pseudo-time (load step; each step advances the applied displacement by $\Delta u_y=\Delta t\,u_r\approx5\,\mu\mathrm{m}$, ramping to $u_y\approx2.5\,\mathrm{mm}$) for the full autoregressive rollout of the test-set case at $256\times256$. The surrogate tracks the finite element reference through nucleation, growth, and coalescence; late-time divergence indicates accumulated rollout error.}
     \label{fig:damage_ratio}
 \end{figure}
 
@@ -642,11 +651,11 @@ This test therefore isolates spatial scalability from crack-pattern generalizati
 \begin{figure}[htbp]
     \centering
     \includegraphics[width=.75\linewidth]{figures/field_comparison_phi_config_007.png}
-    \caption{Phase-field $\phi$ on an upscaled domain for a representative training-ensemble case: reference finite element solution versus autoregressive rollout of the trained surrogate without retraining on the finer grid. The physical domain is unchanged ($1\,\mathrm{m}\times1\,\mathrm{m}$); only the raster is refined from $256^2$ to $512^2$ (pixel size $\approx3.9\to1.95\,\mathrm{mm}$), driven by the same $u_y\le2.5\,\mathrm{mm}$ ramp ($\Delta u_y\approx5\,\mu\mathrm{m}$ per frame).}
+    \caption{Phase-field $\phi$ on an upscaled domain for a representative training-ensemble case, shown at three increasing load steps (columns: early, intermediate, and near-terminal moments): top row, finite element reference; bottom row, autoregressive rollout of the trained surrogate without retraining on the finer grid. The physical domain is unchanged ($1\,\mathrm{m}\times1\,\mathrm{m}$); only the raster is refined from $256^2$ to $512^2$ (pixel size $\approx3.9\to1.95\,\mathrm{mm}$), driven by the same $u_y\le2.5\,\mathrm{mm}$ ramp ($\Delta u_y\approx5\,\mu\mathrm{m}$ per frame).}
     \label{fig:phi_pred_512}
 \end{figure}
 
-Figs.~\ref{fig:phi_pred_512} and~\ref{fig:disp_pred_512} compare finite element references with autoregressive surrogate rollouts on the upscaled grid at a comparable stage of the loading history.
+Figs.~\ref{fig:phi_pred_512} and~\ref{fig:disp_pred_512} compare finite element references (top rows) with autoregressive surrogate rollouts (bottom rows) on the upscaled grid at three increasing load steps spanning the loading history.
 %
 The damage topology and displacement fields remain aligned with the reference at the finer resolution, although errors near tips and along interacting crack segments are slightly amplified relative to the $256\times256$ deployment in Section~\ref{sec:deployment}, as expected from error accumulation over many autoregressive steps on a longer spatial index set.
 
@@ -662,7 +671,7 @@ The damage topology and displacement fields remain aligned with the reference at
         \includegraphics[width=\linewidth]{figures/field_comparison_uy_config_007_513.png}
         \label{fig:uy_pred_512}\caption{}
     \end{subfigure}
-    \caption{Displacement fields on the upscaled $512\times512$ domain for a representative training-ensemble case: panel~(a) $u_x$ and panel~(b) $u_y$ (reference and surrogate), illustrating spatial scalability of the learned dynamics beyond the training resolution. Physical size is fixed at $1\,\mathrm{m}\times1\,\mathrm{m}$ (raster pixel $\approx1.95\,\mathrm{mm}$ at $512^2$); displacements are in mm.}
+    \caption{Displacement fields on the upscaled $512\times512$ domain for a representative training-ensemble case: panel~(a) $u_x$ and panel~(b) $u_y$; within each panel the top row is the finite element reference and the bottom row the surrogate, shown at three increasing load steps (early, intermediate, and near-terminal moments), illustrating spatial scalability of the learned dynamics beyond the training resolution. Physical size is fixed at $1\,\mathrm{m}\times1\,\mathrm{m}$ (raster pixel $\approx1.95\,\mathrm{mm}$ at $512^2$); displacements are in mm.}
     \label{fig:disp_pred_512}
 \end{figure}
 
@@ -685,7 +694,7 @@ The motivation is computational: high-fidelity phase-field finite element trajec
 %
 Replacing repeated staggered updates with learned one-step inference amortizes that cost across parameter studies, design exploration, and real-time screening, consistent with broader data-driven model reduction for mechanics \cite{lee2020,geneva2020}.
 
-At the upscaled resolution, damage $\phi$ and the domain-level damage ratio are reproduced more closely than the displacement components.
+At the upscaled resolution, damage $\phi$ and the global damage ratio $\eta$ (Eq.~\eqref{eq:damage_ratio}) are reproduced more closely than the displacement components.
 %
 Panel~(a) and~(b) of Fig.~\ref{fig:disp_pred_512} show larger pointwise $u_x$ and $u_y$ errors than in the $256\times256$ test-set deployment in Section~\ref{sec:deployment}, even though bulk trends, crack topology, and the early part of the load path remain well captured.
 %
