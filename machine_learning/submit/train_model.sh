@@ -15,7 +15,7 @@ python3 ml/train_convgru.py \
   --train_first_config 1 \
   --train_last_config 50 \
   --test_first_config 51 \
-  --test_last_config 70 \
+  --test_last_config 55 \
   --seq_len 10 \
   --sensor_n 32 \
   --hidden_channels 32 \

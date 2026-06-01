@@ -669,7 +669,7 @@ class PhaseDispTrainer(PlotDiagnostics):
 
     def _save_overall_parity_256(self, model, cfg, norm, out_dir, batch_size, num_workers,
                                  max_samples_per_config, seed, rebuild_cache=False):
-        """Overall parity for all 256-resolution sims (train 1–75 + test 76–100), never CLI data_root."""
+        """Overall parity for all 256-resolution sims (train 1–50 + test 51–55), never CLI data_root."""
         meta = self._parity_overall_256_cache_meta(cfg, norm, out_dir, max_samples_per_config, seed)
         if not rebuild_cache:
             cached = self._load_parity_overall_256_cache(out_dir, meta)

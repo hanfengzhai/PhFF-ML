@@ -173,7 +173,7 @@ python3 ml/train_convgru.py \
 ```
 
 To regenerate only the all-256-simulation overall parity figure from cache
-(train configs 1–75, test 76–100; uses `parity_overall_256_cache.npz`):
+(train configs 1–50, test 51–55; uses `parity_overall_256_cache.npz`):
 
 ```bash
 bash submit/plot_only_256_parity.sh

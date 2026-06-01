@@ -1,5 +1,5 @@
 #!/bin/bash
-# Fast replot of parity_plot_overall.png from parity_overall_256_cache.npz (train 1–75, test 76–100).
+# Fast replot of parity_plot_overall.png from parity_overall_256_cache.npz (train 1–50, test 51–55).
 # Run from machine_learning/:  bash submit/plot_only_256_parity.sh
 # Add --rebuild_parity_cache to refresh the NPZ (slow).
 
