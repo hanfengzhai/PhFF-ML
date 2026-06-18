@@ -46,15 +46,17 @@ encode each frame, propagate features through a convolutional GRU, and decode th
 next full-resolution field. Fields are shifted/normalized to $[1,2]$ via
 $\phi'=\phi+1$ and per-step displacement scaling. Training minimizes
 
-$$\mathcal{L}_\phi = \lVert \hat{\phi}' - \phi' \rVert_2^2 \qquad \mathcal{L}_u = w_s \lVert \hat{\mathbf{u}} - \mathbf{u} \rVert^2 + \gamma_{\mathrm{frac}} \langle f(\phi') (\hat{\mathbf{u}} - \bar{u})^2 \rangle$$
+$$\mathcal{L}_\phi = \lVert \hat{\phi}' - \phi' \rVert_2^2$$
+
+$$\mathcal{L}_u = w_s \lVert \hat{\mathbf{u}} - \mathbf{u} \rVert^2 + \gamma_{\mathrm{frac}} \langle f(\phi') (\hat{\mathbf{u}} - \bar{u})^2 \rangle$$
 
 with soft masks derived from $\phi'$ so open cracks carry no spurious
-displacement. At deployment, predictions are rolled out **autoregressively**:
-each $(\hat{\phi}_{k+1},\hat{\mathbf{u}}_{k+1})$ feeds $\mathcal{T}_{k+1}$ for
-the next load step without calling the variational solver. Global fracture
-progress is tracked by the damage ratio
+displacement. At deployment, predictions are rolled out autoregressively.
+Each predicted $\hat{\phi}_{k+1}$ and $\hat{\mathbf{u}}_{k+1}$ update the
+history $\mathcal{T}_{k+1}$ for the next load step without calling the
+variational solver. Global fracture progress is tracked by the damage ratio
 
-$$\eta(t)=\frac{\sum_{\mathbf{x}\in\Omega}\phi(\mathbf{x},t)}{\sum_{\mathbf{x}\in\Omega}\bigl(1-\phi(\mathbf{x},t)\bigr)}$$
+$$\eta(t) = \frac{\sum_{\mathbf{x} \in \Omega} \phi(\mathbf{x}, t)}{\sum_{\mathbf{x} \in \Omega} (1 - \phi(\mathbf{x}, t))}$$
 
 The networks are fully convolutional (same weights at $256\times256$ and
 $512\times512$) and trained in stages on FEniCS ensembles
