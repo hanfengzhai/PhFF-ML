@@ -51,4 +51,27 @@ if [ -d "$EVAL_512_DATA_ROOT" ]; then
     --data_root "$EVAL_512_DATA_ROOT" \
     --pick_best_eval_config \
     --device cuda
+
+  python3 ml/train_convgru.py \
+    --plot_only \
+    --damage_ratio_only \
+    --output_dir ./results_convgru \
+    --data_root "$EVAL_512_DATA_ROOT" \
+    --test_first_config 1 \
+    --test_last_config 10 \
+    --damage_ratio_n_configs 10 \
+    --damage_ratio_tag 512 \
+    --plot_sensor_n 64 \
+    --device cuda
+
+  python3 ml/train_convgru.py \
+    --plot_only \
+    --evolution_video_only \
+    --output_dir ./results_convgru \
+    --data_root "$EVAL_512_DATA_ROOT" \
+    --test_first_config 1 \
+    --test_last_config 10 \
+    --plot_sensor_n 64 \
+    --evolution_video_tag 512 \
+    --device cuda
 fi

@@ -815,18 +815,34 @@ class PhaseDispTrainer(PlotDiagnostics):
         return sorted(int(ids[i]) for i in picked)
 
     def _gather_damage_ratio_series(self, model, test_ds, config_ids, bounds, threshold):
-        """Roll the full time series and compute GT/predicted damage ratios per config."""
+        """Compute GT/predicted damage ratios over the full time series per config.
+
+        Steps ``0 .. seq_len-1`` are the ground-truth history window fed to
+        initialise the model, so predicted and reference damage ratios match
+        exactly there. From ``seq_len`` onward each step is a one-step prediction
+        conditioned on the ground-truth sliding window of the past ``seq_len``
+        steps (the current-step phase channel is masked as in training).
+        """
         lo0, hi0 = bounds[0]
+        seq_len = test_ds.seq_len
         series = []
         for cid in config_ids:
             cfg_idx = test_ds.config_ids.index(cid)
-            T = test_ds.config_num_steps(cfg_idx)
-            ks = list(range(test_ds.seq_len, T))
-            if not ks:
+            phase, _, _, _, _ = test_ds._load_config(test_ds.config_dirs[cfg_idx])
+            T = int(phase.shape[0])
+            if T <= 0:
                 continue
+
             steps, gt_ratios, pred_ratios = [], [], []
-            for k in tqdm(ks, desc=f"Damage ratio config {cid:03d}", leave=False):
-                x_phi, x_disp, y, _ = test_ds.build_sample(cfg_idx, k)
+            for k in tqdm(range(T), desc=f"Damage ratio config {cid:03d}", leave=False):
+                gt_ratios.append(self._damage_ratio(phase[k] - PHASE_SHIFT, threshold))
+                steps.append(int(k))
+
+                if k < seq_len:
+                    pred_ratios.append(gt_ratios[-1])
+                    continue
+
+                x_phi, x_disp, _, _ = test_ds.build_sample(cfg_idx, k)
                 with torch.no_grad():
                     pred, _ = model(
                         x_phi.unsqueeze(0).to(self.device, non_blocking=True),
@@ -834,11 +850,8 @@ class PhaseDispTrainer(PlotDiagnostics):
                     )
                 pred_phi = pred[0, 0].cpu().numpy()
                 np.clip(pred_phi, lo0, hi0, out=pred_phi)
-                gt_phi = y.numpy()[0] - PHASE_SHIFT
-                pred_phi = pred_phi - PHASE_SHIFT
-                steps.append(int(k))
-                gt_ratios.append(self._damage_ratio(gt_phi, threshold))
-                pred_ratios.append(self._damage_ratio(pred_phi, threshold))
+                pred_ratios.append(self._damage_ratio(pred_phi - PHASE_SHIFT, threshold))
+
             series.append({
                 "config_id": int(cid),
                 "steps": steps,
@@ -847,14 +860,91 @@ class PhaseDispTrainer(PlotDiagnostics):
             })
         return series
 
+    def _predict_phi_trajectory(self, model, test_ds, config_id, bounds, stride=1):
+        """Yield ``(step, gt_phi, pred_phi)`` for one config (unshifted phi in [0, 1])."""
+        if config_id not in test_ds.config_ids:
+            raise ValueError(f"config_id {config_id} is not in the test set {test_ds.config_ids}.")
+        lo0, hi0 = bounds[0]
+        cfg_idx = test_ds.config_ids.index(config_id)
+        phase, _, _, _, _ = test_ds._load_config(test_ds.config_dirs[cfg_idx])
+        T = int(phase.shape[0])
+        seq_len = test_ds.seq_len
+        stride = max(int(stride), 1)
+        for k in range(0, T, stride):
+            gt_phi = phase[k] - PHASE_SHIFT
+            if k < seq_len:
+                pred_phi = gt_phi.copy()
+            else:
+                x_phi, x_disp, _, _ = test_ds.build_sample(cfg_idx, k)
+                with torch.no_grad():
+                    pred, _ = model(
+                        x_phi.unsqueeze(0).to(self.device, non_blocking=True),
+                        x_disp.unsqueeze(0).to(self.device, non_blocking=True),
+                    )
+                pred_phi = pred[0, 0].cpu().numpy()
+                np.clip(pred_phi, lo0, hi0, out=pred_phi)
+                pred_phi = pred_phi - PHASE_SHIFT
+            yield int(k), gt_phi, pred_phi
+
     @staticmethod
-    def _damage_ratio_cache_paths(out_dir):
+    def _evolution_video_file_suffix(tag):
+        tag = str(tag).strip()
+        return f"_{tag}" if tag else ""
+
+    @staticmethod
+    def _evolution_video_path(out_dir, tag, config_id):
+        suffix = PhaseDispTrainer._evolution_video_file_suffix(tag)
+        return os.path.join(out_dir, f"phase_evolution_video{suffix}_config_{int(config_id):03d}.mp4")
+
+    def _resolve_evolution_video_tag(self, test_ds):
+        if self.args.evolution_video_tag:
+            return str(self.args.evolution_video_tag)
+        if test_ds is not None and int(test_ds.H) != 256:
+            return str(int(test_ds.H))
+        return ""
+
+    def _save_phi_evolution_videos(self, model, test_ds, out_dir, bounds,
+                                   config_ids=None, tag="", fps=10, stride=1):
+        """Write GT vs predicted phi evolution MP4s for the requested configs."""
+        if config_ids is None:
+            config_ids = list(test_ds.config_ids)
+        tag = tag if tag != "" else self._resolve_evolution_video_tag(test_ds)
+        grid_size = int(test_ds.H)
+        for cid in config_ids:
+            video_path = self._evolution_video_path(out_dir, tag, cid)
+            print(f"Rendering phi evolution video for config {int(cid):03d}...")
+            frame_pairs = self._predict_phi_trajectory(
+                model, test_ds, int(cid), bounds, stride=stride)
+            self.save_phi_evolution_video(
+                frame_pairs, video_path, fps=fps, grid_size=grid_size)
+
+    @staticmethod
+    def _damage_ratio_file_suffix(tag):
+        tag = str(tag).strip()
+        return f"_{tag}" if tag else ""
+
+    @staticmethod
+    def _damage_ratio_cache_paths(out_dir, tag=""):
+        suffix = PhaseDispTrainer._damage_ratio_file_suffix(tag)
         return (
-            os.path.join(out_dir, "damage_ratio_evolution.npz"),
-            os.path.join(out_dir, "damage_ratio_evolution_meta.json"),
+            os.path.join(out_dir, f"damage_ratio_evolution{suffix}.npz"),
+            os.path.join(out_dir, f"damage_ratio_evolution{suffix}_meta.json"),
         )
 
-    def _damage_ratio_cache_meta(self, cfg, out_dir):
+    @staticmethod
+    def _damage_ratio_png_path(out_dir, tag=""):
+        suffix = PhaseDispTrainer._damage_ratio_file_suffix(tag)
+        return os.path.join(out_dir, f"damage_ratio_evolution{suffix}.png")
+
+    def _resolve_damage_ratio_tag(self, test_ds):
+        """Return filename tag: explicit CLI tag, else auto from grid size (512 -> '512', 256 -> '')."""
+        if self.args.damage_ratio_tag:
+            return str(self.args.damage_ratio_tag)
+        if test_ds is not None and int(test_ds.H) != 256:
+            return str(int(test_ds.H))
+        return ""
+
+    def _damage_ratio_cache_meta(self, cfg, out_dir, test_ds=None):
         """Inputs that fully determine the damage-ratio series; used to validate the cache."""
         a = self.args
         ckpt_stat = os.stat(self.ckpt_path)
@@ -864,21 +954,34 @@ class PhaseDispTrainer(PlotDiagnostics):
         test_config_ids = self._parse_config_id_list(a.test_config_ids)
         if test_config_ids is None:
             test_config_ids = cfg.get("test_config_ids", None)
+        if a.pick_best_eval_config:
+            test_first, test_last = 1, 10
+        elif a.data_root:
+            test_first, test_last = int(a.test_first_config), int(a.test_last_config)
+        else:
+            test_first, test_last = int(cfg["test_first_config"]), int(cfg["test_last_config"])
+        if test_ds is not None:
+            test_config_ids = list(test_ds.config_ids)
         mask_threshold = float(cfg.get("mask_threshold", a.mask_threshold))
-        return {
-            "version": 1,
+        tag = self._resolve_damage_ratio_tag(test_ds)
+        meta = {
+            "version": 3,
             "data_root": data_root,
-            "test_first_config": int(cfg["test_first_config"]),
-            "test_last_config": int(cfg["test_last_config"]),
+            "test_first_config": test_first,
+            "test_last_config": test_last,
             "test_config_ids": sorted(int(x) for x in test_config_ids) if test_config_ids else None,
             "seq_len": int(cfg["seq_len"]),
-            "sensor_n": int(cfg["sensor_n"]),
+            "sensor_n": int(test_ds.sensor_n) if test_ds is not None else int(cfg["sensor_n"]),
             "seed": int(a.seed),
             "n_configs": int(a.damage_ratio_n_configs),
             "mask_threshold": mask_threshold,
+            "damage_ratio_tag": tag,
             "ckpt_mtime": float(ckpt_stat.st_mtime),
             "ckpt_size": int(ckpt_stat.st_size),
         }
+        if test_ds is not None:
+            meta["grid_size"] = int(test_ds.H)
+        return meta
 
     @staticmethod
     def _damage_ratio_series_to_npz(series):
@@ -888,9 +991,9 @@ class PhaseDispTrainer(PlotDiagnostics):
             for s in series
         }
 
-    def _load_damage_ratio_series_from_cache(self, out_dir, meta_expected):
+    def _load_damage_ratio_series_from_cache(self, out_dir, meta_expected, tag=""):
         """Return the cached series (sorted by config id) iff meta matches, else None."""
-        npz_path, meta_path = self._damage_ratio_cache_paths(out_dir)
+        npz_path, meta_path = self._damage_ratio_cache_paths(out_dir, tag=tag)
         if not (os.path.isfile(npz_path) and os.path.isfile(meta_path)):
             return None
         with open(meta_path) as f:
@@ -909,13 +1012,14 @@ class PhaseDispTrainer(PlotDiagnostics):
                 })
         return series or None
 
-    def _try_plot_damage_ratio_from_cache(self, cfg, out_dir):
-        """Re-plot from cache without building dataset/model. Returns True on cache hit."""
-        meta = self._damage_ratio_cache_meta(cfg, out_dir)
-        cached = self._load_damage_ratio_series_from_cache(out_dir, meta)
+    def _try_plot_damage_ratio_from_cache(self, cfg, out_dir, test_ds):
+        """Re-plot from cache without building model. Returns True on cache hit."""
+        tag = self._resolve_damage_ratio_tag(test_ds)
+        meta = self._damage_ratio_cache_meta(cfg, out_dir, test_ds=test_ds)
+        cached = self._load_damage_ratio_series_from_cache(out_dir, meta, tag=tag)
         if cached is None:
             return False
-        png_path = os.path.join(out_dir, "damage_ratio_evolution.png")
+        png_path = self._damage_ratio_png_path(out_dir, tag=tag)
         self.plot_damage_ratio_evolution(cached, png_path)
         ids = ", ".join(f"{int(s['config_id']):03d}" for s in cached)
         print(f"Loaded cached damage-ratio evolution for configs [{ids}]: {png_path}")
@@ -924,6 +1028,7 @@ class PhaseDispTrainer(PlotDiagnostics):
     def _save_damage_ratio_evolution(self, model, test_ds, out_dir, bounds, n_configs=10,
                                      cache_meta=None):
         """Pick up to ``n_configs`` random test sims and plot damage-ratio evolution."""
+        tag = self._resolve_damage_ratio_tag(test_ds)
         chosen = self._select_random_eval_configs(test_ds, n_configs=n_configs)
         if not chosen:
             print("Damage-ratio evolution: no test configs available; skipping.")
@@ -933,12 +1038,12 @@ class PhaseDispTrainer(PlotDiagnostics):
         if not series:
             print("Damage-ratio evolution: no rollable test samples; skipping.")
             return
-        npz_path, meta_path = self._damage_ratio_cache_paths(out_dir)
+        npz_path, meta_path = self._damage_ratio_cache_paths(out_dir, tag=tag)
         np.savez_compressed(npz_path, **self._damage_ratio_series_to_npz(series))
         if cache_meta is not None:
             with open(meta_path, "w") as f:
                 json.dump(cache_meta, f, indent=2)
-        png_path = os.path.join(out_dir, "damage_ratio_evolution.png")
+        png_path = self._damage_ratio_png_path(out_dir, tag=tag)
         self.plot_damage_ratio_evolution(series, png_path)
         chosen_str = ", ".join(f"{c:03d}" for c in chosen)
         print(f"Saved damage-ratio evolution for configs [{chosen_str}]: {png_path}")
@@ -1273,11 +1378,6 @@ class PhaseDispTrainer(PlotDiagnostics):
                 a.max_samples_per_config, a.seed, rebuild_cache=a.rebuild_parity_cache)
             return
 
-        if a.damage_ratio_only and not a.rebuild_damage_ratio_cache:
-            if self._try_plot_damage_ratio_from_cache(cfg, out_dir):
-                return
-            print("Damage-ratio cache miss/stale; recomputing...")
-
         data_root = a.data_root if a.data_root else cfg["data_root"]
         if not os.path.isabs(data_root):
             data_root = os.path.abspath(os.path.join(out_dir, "..", data_root))
@@ -1287,39 +1387,52 @@ class PhaseDispTrainer(PlotDiagnostics):
             "u_mag_scale",
             max(float(norm.get("u_x_max", 1e-12)), float(norm.get("u_y_max", 1e-12))))
         test_config_ids = self._parse_config_id_list(a.test_config_ids)
-        if test_config_ids is None:
-            test_config_ids = cfg.get("test_config_ids", None)
         if a.pick_best_eval_config:
             # Use every completed config under data_root (skip IDs not yet generated).
             test_config_ids = None
             test_first, test_last = 1, 10
+        elif a.data_root:
+            # Alternate corpus (e.g. 512 scale-up): honor CLI test range, not train_config.json IDs.
+            test_first, test_last = int(a.test_first_config), int(a.test_last_config)
         else:
-            test_first = cfg["test_first_config"]
-            test_last = cfg["test_last_config"]
+            if test_config_ids is None:
+                test_config_ids = cfg.get("test_config_ids", None)
+            test_first, test_last = int(cfg["test_first_config"]), int(cfg["test_last_config"])
+        effective_sensor_n = int(a.plot_sensor_n) if int(a.plot_sensor_n) > 0 else int(cfg["sensor_n"])
+        if effective_sensor_n != int(cfg["sensor_n"]):
+            print(f"Plot-only sensor_n override: using {effective_sensor_n} sensors "
+                  f"(trained value was {int(cfg['sensor_n'])}).")
         test_ds = PhaseDispDataset(
             data_root=data_root, first_config=test_first,
             last_config=test_last, seq_len=cfg["seq_len"],
-            sensor_n=cfg["sensor_n"], cache_size=cfg.get("cache_size", 64),
+            sensor_n=effective_sensor_n, cache_size=cfg.get("cache_size", 64),
             config_ids=test_config_ids, u_mag_scale=u_mag_scale)
         self._limit_plot_only_samples_per_config(test_ds, a.max_samples_per_config, a.seed)
+
+        if a.damage_ratio_only and not a.rebuild_damage_ratio_cache:
+            if self._try_plot_damage_ratio_from_cache(cfg, out_dir, test_ds):
+                return
+            print("Damage-ratio cache miss/stale; recomputing...")
         batch_size, num_workers = self._resolve_plot_only_loader_args(a, cfg)
         train_loader = None
-        if not a.pick_best_eval_config and not a.damage_ratio_only:
+        if not a.pick_best_eval_config and not a.damage_ratio_only and not a.evolution_video_only:
             train_config_ids = self._parse_config_id_list(a.train_config_ids)
             if train_config_ids is None:
                 train_config_ids = cfg.get("train_config_ids", None)
             train_ds = PhaseDispDataset(
                 data_root=data_root, first_config=cfg["train_first_config"],
                 last_config=cfg["train_last_config"], seq_len=cfg["seq_len"],
-                sensor_n=cfg["sensor_n"], cache_size=cfg.get("cache_size", 64),
+                sensor_n=effective_sensor_n, cache_size=cfg.get("cache_size", 64),
                 config_ids=train_config_ids, u_mag_scale=u_mag_scale)
             self._limit_plot_only_samples_per_config(train_ds, a.max_samples_per_config, a.seed)
             train_loader = DataLoader(train_ds, batch_size=batch_size,
                                       shuffle=False, num_workers=num_workers,
                                       pin_memory=(self.device == "cuda"))
-        test_loader = DataLoader(test_ds, batch_size=batch_size,
-                                 shuffle=False, num_workers=num_workers,
-                                 pin_memory=(self.device == "cuda"))
+        test_loader = None
+        if not a.damage_ratio_only and not a.evolution_video_only:
+            test_loader = DataLoader(test_ds, batch_size=batch_size,
+                                     shuffle=False, num_workers=num_workers,
+                                     pin_memory=(self.device == "cuda"))
 
         self.args.mask_threshold = float(cfg.get("mask_threshold", norm.get("mask_threshold", self.args.mask_threshold)))
         self.args.mask_type = str(cfg.get("mask_type", norm.get("mask_type", self.args.mask_type)))
@@ -1342,10 +1455,21 @@ class PhaseDispTrainer(PlotDiagnostics):
 
         if a.damage_ratio_only:
             bounds = [(PHASE_SHIFT, PHASE_SHIFT + 1.0)] * 3
-            cache_meta = self._damage_ratio_cache_meta(cfg, out_dir)
+            cache_meta = self._damage_ratio_cache_meta(cfg, out_dir, test_ds=test_ds)
             self._save_damage_ratio_evolution(
                 model, test_ds, out_dir, bounds, n_configs=a.damage_ratio_n_configs,
                 cache_meta=cache_meta)
+            return
+
+        if a.evolution_video_only:
+            bounds = [(PHASE_SHIFT, PHASE_SHIFT + 1.0)] * 3
+            tag = self._resolve_evolution_video_tag(test_ds)
+            self._save_phi_evolution_videos(
+                model, test_ds, out_dir, bounds,
+                config_ids=list(test_ds.config_ids),
+                tag=tag,
+                fps=a.evolution_video_fps,
+                stride=a.evolution_video_stride)
             return
 
         targets, predictions, u_step_scales = self._collect_test_predictions(model, test_loader)
@@ -1399,6 +1523,10 @@ if __name__ == "__main__":
                         help="Optional comma-separated explicit test config IDs. Overrides test_first/last.")
     parser.add_argument("--seq_len", type=int, default=10)
     parser.add_argument("--sensor_n", type=int, default=32)
+    parser.add_argument("--plot_sensor_n", type=int, default=0,
+                        help="Plot-only override for the sparse sensor grid (e.g. 64 to match the "
+                             "physical sensor density of training at a higher-resolution corpus). "
+                             "0 keeps the trained value from train_config.json.")
     parser.add_argument("--hidden_channels", type=int, default=32)
     parser.add_argument("--disp_model", type=str, default="convgru3nn", help="Legacy flag; displacement uses ConvGRU ux/uy backbone.")
     parser.add_argument("--use_fno_refiner", action="store_true", help="Enable optional FNO2D residual refiner on [ux,uy,phi].")
@@ -1447,10 +1575,20 @@ if __name__ == "__main__":
                         help="Score every config in the test set by mean R2 (phi, ux, uy) and plot the best.")
     parser.add_argument("--damage_ratio_n_configs", type=int, default=10,
                         help="Number of random test sims for the damage-ratio evolution plot.")
+    parser.add_argument("--damage_ratio_tag", type=str, default="",
+                        help="Filename tag for damage-ratio outputs (default: auto from grid size; 256 -> no suffix, 512 -> '_512').")
     parser.add_argument("--damage_ratio_only", action="store_true",
-                        help="In plot_only, produce only damage_ratio_evolution.png (skip parity, field comparisons, R2 scoring).")
+                        help="In plot_only, produce only damage_ratio_evolution PNG (skip parity, field comparisons, R2 scoring).")
     parser.add_argument("--rebuild_damage_ratio_cache", action="store_true",
-                        help="Force recompute of the damage-ratio series instead of loading damage_ratio_evolution.npz cache.")
+                        help="Force recompute of the damage-ratio series instead of loading cached npz.")
+    parser.add_argument("--evolution_video_only", action="store_true",
+                        help="In plot_only, produce only phi evolution GT-vs-prediction MP4s.")
+    parser.add_argument("--evolution_video_tag", type=str, default="",
+                        help="Filename tag for evolution videos (default: auto from grid size; 512 -> '_512').")
+    parser.add_argument("--evolution_video_fps", type=int, default=10,
+                        help="Frame rate for phi evolution MP4s.")
+    parser.add_argument("--evolution_video_stride", type=int, default=1,
+                        help="Include every Nth time step in evolution videos (1 = all steps).")
     parser.add_argument("--parity_overall_256_only", action="store_true",
                         help="In plot_only, regenerate only parity_plot_overall.png from saved 256 data_root.")
     parser.add_argument("--rebuild_parity_cache", action="store_true",

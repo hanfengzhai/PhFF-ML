@@ -11,6 +11,11 @@ import numpy as np
 
 from dataset_phase_disp import PHASE_SHIFT
 
+try:
+    import imageio
+except ImportError:
+    imageio = None
+
 _SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 _REPO_ROOT = os.path.abspath(os.path.join(_SCRIPT_DIR, "..", ".."))
 if _REPO_ROOT not in sys.path:
@@ -428,3 +433,72 @@ class PlotDiagnostics:
         cbar.set_label("Test simulations", fontsize=15)
         fig.savefig(path, dpi=400, bbox_inches="tight")
         plt.close(fig)
+
+    @staticmethod
+    def _render_phi_comparison_frame(step, gt_phi, pred_phi, grid_size, dpi=120):
+        """Render one side-by-side GT | Pred phi frame as an RGB uint8 array."""
+        gt_phi = np.asarray(gt_phi, dtype=np.float32)
+        pred_phi = np.asarray(pred_phi, dtype=np.float32)
+        H, W = gt_phi.shape[-2], gt_phi.shape[-1]
+        fig, axes = plt.subplots(1, 2, figsize=(8.4, 4.2), dpi=dpi)
+        fig.subplots_adjust(left=0.06, right=0.90, top=0.88, bottom=0.12, wspace=0.08)
+        norm = mcolors.Normalize(vmin=0.0, vmax=1.0)
+        extent = (0, W, 0, H)
+        titles = (r"Ground truth $\phi$", r"Predicted $\phi$")
+        ims = []
+        for ax, field, title in zip(axes, (gt_phi, pred_phi), titles):
+            ims.append(ax.imshow(field, cmap="seismic", origin="lower", norm=norm,
+                                 aspect="equal", extent=extent, interpolation="nearest"))
+            ax.set_title(title, fontsize=13)
+            ax.set_xlabel(r"$\mathbb{N}_x$", fontsize=12)
+            ax.set_ylabel(r"$\mathbb{N}_y$", fontsize=12)
+            ax.set_xticks([0, W])
+            ax.set_yticks([0, H])
+        cax = fig.add_axes([0.92, 0.18, 0.018, 0.64])
+        cbar = fig.colorbar(ims[-1], cax=cax)
+        cbar.set_label(r"$\phi$ [-]", fontsize=12)
+        fig.suptitle(f"Step {int(step)}  ($\\mathbb{{N}}={int(grid_size)}$)", fontsize=14, y=0.98)
+        fig.canvas.draw()
+        rgba = np.asarray(fig.canvas.buffer_rgba(), dtype=np.uint8)
+        frame = rgba[:, :, :3].copy()
+        plt.close(fig)
+        return frame
+
+    @staticmethod
+    def save_phi_evolution_video(frame_pairs, path, fps=10, grid_size=512):
+        """Write an MP4 comparing ground-truth and predicted phi over time.
+
+        ``frame_pairs`` is an iterable of ``(step, gt_phi, pred_phi)`` with
+        unshifted phi in [0, 1] and shape ``(H, W)``.  Frames are rendered
+        one at a time to keep memory use flat.
+        """
+        if imageio is None:
+            print("imageio not available; skipping evolution video.")
+            return False
+        os.makedirs(os.path.dirname(os.path.abspath(path)) or ".", exist_ok=True)
+        writer = imageio.get_writer(path, fps=int(fps), macro_block_size=1)
+        n_frames = 0
+        try:
+            for step, gt_phi, pred_phi in frame_pairs:
+                frame = PlotDiagnostics._render_phi_comparison_frame(
+                    step, gt_phi, pred_phi, grid_size=grid_size)
+                writer.append_data(frame)
+                n_frames += 1
+        finally:
+            writer.close()
+        if n_frames == 0:
+            print(f"No frames written; skipping empty video: {path}")
+            return False
+        print(f"Saved phi evolution video ({n_frames} frames): {path}")
+        return True
+
+    @staticmethod
+    def save_phi_evolution_video_from_arrays(gt_frames, pred_frames, path, fps=10, grid_size=512):
+        """Convenience wrapper when full (T, H, W) arrays are already available."""
+        gt_frames = np.asarray(gt_frames, dtype=np.float32)
+        pred_frames = np.asarray(pred_frames, dtype=np.float32)
+        if gt_frames.shape != pred_frames.shape:
+            raise ValueError("gt_frames and pred_frames must have identical shapes")
+        pairs = ((k, gt_frames[k], pred_frames[k]) for k in range(gt_frames.shape[0]))
+        return PlotDiagnostics.save_phi_evolution_video(
+            pairs, path, fps=fps, grid_size=grid_size)
