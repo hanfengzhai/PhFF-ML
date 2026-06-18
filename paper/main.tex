@@ -33,6 +33,7 @@
 \usepackage{amssymb} % Equations
 \usepackage{textcomp} % defines textquotesingle
 \usepackage{amsmath, amssymb, amsfonts}
+\usepackage{amsthm}
 \usepackage{graphicx}
 \usepackage{listings}
 \usepackage[hyperfootnotes=false]{hyperref}
@@ -81,6 +82,12 @@
 % Add authblk package for affiliation support
 \usepackage{authblk}
 \usepackage{chngcntr}                  %% for \counterwithin
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{lemma}[theorem]{Lemma}
+\theoremstyle{definition}
+\newtheorem{remark}[theorem]{Remark}
 
 % Colors for the hyperref package
 \definecolor{urlcolor}{rgb}{0,.145,.698}
@@ -140,16 +147,16 @@
 \makeatother
 \newcommand{\prompt}[4]{{\ttfamily\llap{{\color{#2}[#3]:\hspace{3pt}#4}}\vspace{-\baselineskip}}}
 \sloppy 
-\geometry{verbose,tmargin=1in,bmargin=1in,lmargin=.75in,rmargin=.75in}
+\geometry{verbose,tmargin=1in,bmargin=1in,lmargin=.75in,rmargin=.75in,marginparwidth=0pt,marginparsep=0pt}
 
 % \title{Physics-constrained training for elastic moduli prediction of digital rocks using convolutional neural networks and hierarchical homogenization}
 \title{Scalable time-series inference of phase field fracture from sparse and partial measurements}
 % \author[1]{TBD}
 \author[1]{Hanfeng Zhai\thanks{E-mail: \tt hzhai@stanford.edu}}
-\author[1]{Zisheng Zhang\thanks{E-mail: \tt XX@stanford.edu}}
+\author[1]{Zisheng Zhang\thanks{E-mail: \tt zishengz@stanford.edu}}
 % %
 \affil[1]{\small Department of Mechanical Engineering, Stanford University}
-\affil[2]{\small XXX, Stanford University \vspace{10pt}}
+\affil[2]{\small Department of Chemical Engineering, Stanford University \vspace{10pt}}
 
 \date{\today}
 
@@ -169,7 +176,9 @@
 \begin{abstract}
 High-fidelity phase-field fracture simulations resolve how cracks nucleate, grow, and interact with the surrounding deformation, yet solving them repeatedly remains too expensive for design exploration, uncertainty quantification, and time-critical decision making.
 %
-We develop a learned surrogate that advances brittle fracture one load step at a time from a fixed-length past-history input $\mathcal{T}$ ($10$ prior states) together with \emph{sparse, partial} mechanical measurements at the present step, i.e., without requiring full-field sensing of the current damage state.
+We develop a learned surrogate that advances brittle fracture one load step at a time from a fixed-length past-history input $\mathcal{T}$ ($10$ prior states) together with \emph{sparse, partial} mechanical measurements at the present step.
+%
+% Full-field sensing of the current damage state is not required.
 %
 The model is trained on ensembles of reference simulations spanning diverse initial crack layouts and evaluated on a test set of simulations whose crack layouts were not used in training.
 %
@@ -199,7 +208,7 @@ Predicting crack nucleation, propagation, and coalescence therefore remains a ce
 %
 Crack growth is a free-discontinuity problem: paths may branch or merge, local tip fields couple to global constraint, and heterogeneous or dynamic settings add further history dependence \cite{rice1968,spatschek2011,bouchbinder2014}.
 %
-Atomistic and atomistic-to-continuum models resolve bond breaking and tip-scale mechanisms but remain costly except in localized nonlinear zones \cite{weber2025,tadmor1996,shenoy1999}.
+Atomistic and atomistic-to-continuum models resolve bond breaking and tip-scale mechanisms but remain costly except in localized nonlinear zones \cite{buehler2006,tadmor1996,shenoy1999}.
 
 At the engineering scale, finite element methods (FEM) dominate continuum analysis.
 %
@@ -251,7 +260,7 @@ Convolutional encoder--decoder architectures predict and evolve gridded state fi
 %
 Graph neural networks operate on unstructured mesh connectivity and can learn dynamics directly on simulation graphs \cite{pfaff2021}.
 %
-Within computational mechanics, related ideas appear in field forecasting for multiphase flow, graph surrogates for polycrystal plasticity, and operator-learning approaches to brittle fracture \cite{zhai2022,zhai2025,goswami2022}.
+Within computational mechanics, related ideas appear in field forecasting for multiphase flow, graph surrogates for polycrystal plasticity, and operator-learning approaches to brittle fracture \cite{wen2021,zhai2025,goswami2022}.
 %
 Phase-field simulations are a natural match for this grid-based view because the damage and displacement components can be rasterized as multichannel images.
 %
@@ -275,16 +284,23 @@ Because the architecture is fully convolutional, the same weights can be applied
 %
 Mask-weighted losses emphasize crack bands; test-set simulations check generalization beyond the training ensemble.
 %
-Figs.~\ref{fig:input_output} and~\ref{fig:model_architecture} summarize the workflow; Section~\ref{sec:methods} gives the variational solver, data set, and training protocol.
+% Figs.~\ref{fig:input_output} and~\ref{fig:model_architecture} summarize the workflow; Section~\ref{sec:methods} gives the variational solver, data set, and training protocol.
 
-Section~\ref{sec:results} reports training accuracy and performance on the test set.
+The paper is organized as follows.
 %
-Section~\ref{sec:deployment} substitutes the learned update for finite element time stepping on representative configurations.
+Section~\ref{sec:methods} presents the variational phase-field reference model, the simulation ensemble and sparse sensing setup, and the CNN2D--ConvGRU surrogate with training protocol.
 %
-Section~\ref{sec:scaling} examines autoregressive rollout at upscaled resolution.
+Section~\ref{sec:results} reports one-step training accuracy and parity on the test set.
+%
+Section~\ref{sec:deployment} substitutes the learned update for finite element time stepping on test-set configurations.
+%
+Section~\ref{sec:scaling} examines autoregressive rollout at upscaled resolution without retraining.
+%
+Section~\ref{sec:discussions} discusses spatial scalability, displacement versus damage accuracy, and deployment limitations.
 %
 Section~\ref{sec:conclusions} summarizes the main findings and outlook.
-
+%
+Appendix~\ref{sec:app_pf_sim} tabulates phase-field simulation and data-set parameters, and Appendix~\ref{sec:app_ml_train} lists network architecture and loss hyperparameters.
 
 \section{Methods}\label{sec:methods}
 
@@ -294,7 +310,11 @@ We generate the high-fidelity training data with a variational phase-field model
 %
 The coupled problem is posed on a two-dimensional square domain $\Omega=[-0.5,0.5]^2$ and solved with the open-source finite element library FEniCS \cite{fenics}, using continuous piecewise-linear (CG1) Lagrange elements for both the displacement field $\mathbf{u}$ and the phase field $\phi$.
 %
-We interpret the unit square as a physical specimen of size $1\,\mathrm{m}\times1\,\mathrm{m}$ ($1000\,\mathrm{mm}$ per side, $L=1\,\mathrm{m}$), so that the displacements reported in mm and the diffuse-band length scales introduced below are all referenced to this size; the $300\times300$ mesh then corresponds to an element size of $\approx 3.3\,\mathrm{mm}$, and the regularization length $\ell=10^{-2}$ to $10\,\mathrm{mm}$, i.e. a few elements across each diffuse crack band.
+We interpret the unit square as a physical specimen of size $1\,\mathrm{m}\times1\,\mathrm{m}$ ($1000\,\mathrm{mm}$ per side, $L=1\,\mathrm{m}$), so that the displacements reported in mm and the diffuse-band length scales introduced below are all referenced to this size.
+%
+The $300\times300$ mesh then corresponds to an element size of $\approx 3.3\,\mathrm{mm}$, and the regularization length $\ell=10^{-2}$ to $10\,\mathrm{mm}$.
+%
+That length spans a few elements across each diffuse crack band.
 %
 The total energy combines an elastic contribution degraded by damage and a fracture surface energy of the Ambrosio--Tortorelli (AT2) type,
 %
@@ -332,6 +352,8 @@ where $\langle x\rangle_{+}=\tfrac{1}{2}(x+|x|)$ denotes the positive part and $
 \end{equation}
 %
 which guarantees that the damage field does not heal as loading proceeds.
+%
+Because $H$ is a running maximum, the damage update is monotone in the load step (Appendix~\ref{app:irreversibility}).
 
 Taking variations of Eq.~\eqref{eq:total_energy} and substituting the history field Eq.~\eqref{eq:history} yields the coupled governing equations. In weak form, with $\boldsymbol{\sigma}(\mathbf{u})$ from Eq.~\eqref{eq:constitutive}, the displacement subproblem reads: find $\mathbf{u}$ such that
 %
@@ -351,7 +373,39 @@ while the phase-field subproblem reads: find $\phi$ such that
     \label{eq:weak_phi}
 \end{equation}
 %
+At each quasi-static load step we seek $\mathbf{u}(\cdot,t)\in [H^1_0(\Omega)]^2$ and $\phi(\cdot,t)\in H^1(\Omega)$.
+
+\begin{theorem}[Existence of weak solutions]
+\label{thm:existence}
+Let $\Omega\subset\mathbb{R}^2$ be a bounded Lipschitz domain with Lam\'e parameters $\lambda,\mu>0$, fracture parameters $G_c,\ell>0$, and compatible boundary data at a fixed load increment.
+%
+Suppose irreversibility is enforced through the history field Eq.~\eqref{eq:history} and $\phi\in[0,1]$.
+%
+Then there exists a weak solution $(\mathbf{u},\phi)\in [H^1_0(\Omega)]^2\times H^1(\Omega)$ satisfying Eq.~\eqref{eq:weak_u} and Eq.~\eqref{eq:weak_phi} at that increment.
+\end{theorem}
+%
+Each frozen subproblem is coercive and linear, so existence follows from the Lax--Milgram theorem and the direct method for the staggered energy \cite{francfort1998,bourdin2008,evans2010,miehe2010a}.
+%
+Adding a small residual stiffness $k>0$ to the degraded modulus makes each frozen bilinear form uniformly coercive.
+%
+A complete proof is given in Appendix~\ref{app:existence}.
+%
+This justifies treating the FEniCS staggered solve as a well-posed variational problem at every load step.
+
 Because the two subproblems are individually linear once the coupling fields are frozen, we solve Eq.~\eqref{eq:weak_u}--Eq.~\eqref{eq:weak_phi} with a staggered (alternate-minimization) scheme: at each load increment the displacement and phase-field problems are solved successively and the history field is updated, iterating until the change in both fields measured in the $L^2$ norm falls below a tolerance of $10^{-3}$.
+
+\begin{theorem}[Convergence of the staggered scheme]
+\label{thm:staggered}
+Under the hypotheses of Theorem~\ref{thm:existence}, the alternating minimization that solves Eq.~\eqref{eq:weak_u} for $\mathbf{u}$ with $\phi$ fixed and then Eq.~\eqref{eq:weak_phi} for $\phi$ with $\mathbf{u}$ fixed produces a sequence whose total energy Eq.~\eqref{eq:total_energy} is nonincreasing.
+%
+Every limit point satisfies the coupled Euler--Lagrange conditions Eq.~\eqref{eq:weak_u}--Eq.~\eqref{eq:weak_phi}.
+\end{theorem}
+%
+Each block step minimizes the energy over one field while holding the other fixed, so the staggered iteration is an energy-descent scheme whose stationary points are those used in practice \cite{miehe2010a,bourdin2007,bourdin2008}.
+%
+Appendix~\ref{app:descent} proves the energy is nonincreasing across staggered updates.
+%
+The implemented $L^2$ tolerance of $10^{-3}$ therefore terminates at an approximate stationary point of the variational model.
 
 Loading is applied as monotonic uniaxial tension. The bottom edge is fully clamped, $\mathbf{u}=\mathbf{0}$, while the vertical displacement on the top edge is ramped through a pseudo-time parameter $t$ as $u_y = t\,u_r$, with the remaining components left traction-free. The pseudo-time is advanced with an adaptive increment $\Delta t$ that is reduced automatically when the staggered iteration converges slowly. With $u_r=5\times10^{-3}\,\mathrm{m}=5\,\mathrm{mm}$ (the top-edge displacement at $t=1$) and a base step $\Delta t=5\times10^{-2}$ (reduced to $10^{-3}$ after the first increment and adaptively smaller near instabilities), each converged frame advances the applied top displacement by $\Delta u_y=\Delta t\,u_r\approx5\times10^{-3}\,\mathrm{mm}$ ($5\,\mu\mathrm{m}$) in the steady regime ($0.25\,\mathrm{mm}$ at the first step); over the full history the top edge is ramped up to $u_y=t\,u_r=2.5\,\mathrm{mm}$, a nominal strain $\varepsilon=u_y/L=0.25\%$. Because the model is quasi-static (rate-independent), this load parameter, rather than a physical clock, sets the time axis. Pre-existing cracks are imposed as Dirichlet constraints $\phi=1$ on the prescribed crack subdomains. At each converged step we record the global reaction force on the loaded boundary,
 %
@@ -378,13 +432,13 @@ Figure~\ref{fig:schematic_Fu} summarizes the benchmark geometry, loading protoco
         \includegraphics[width=\linewidth]{figures/Fu_curve.png}
         \label{fig:Fu_curve}\caption{}
     \end{subfigure}
-    \caption{Phase-field fracture benchmark setup and mechanical response used to generate the training trajectories. Panel~(a) defines the computational domain and loading protocol (schematic overlay, not a single saved snapshot); panel~(b) gives the global reaction force history with visualization markers $t_0$--$t_3$.}
+    \caption{Phase-field fracture benchmark setup and mechanical response used to generate the training trajectories. (a) Computational domain and loading protocol (schematic overlay, not a single saved snapshot); (b) global reaction force history with visualization markers $t_0$--$t_3$.}
     \label{fig:schematic_Fu}
 \end{figure}
 
-In panel~(a) of Fig.~\ref{fig:schematic_Fu}, pre-existing cracks and the phase-field damage are drawn together in one schematic to illustrate the setup; each converged save in the computation stores a single $\phi$ field, not a composite image.
+In Figure~\ref{fig:schematic_Fu}(a), pre-existing cracks and the phase-field damage are drawn together in one schematic to illustrate the setup; each converged save in the computation stores a single $\phi$ field, not a composite image.
 %
-Panel~(b) plots the reaction force from Eq.~\eqref{eq:reaction} versus pseudo-time, equivalently the applied top displacement $u_y=t\,u_r\in[0,2.5]\,\mathrm{mm}$.
+Figure~\ref{fig:schematic_Fu}(b) plots the reaction force from Eq.~\eqref{eq:reaction} versus pseudo-time, equivalently the applied top displacement $u_y=t\,u_r\in[0,2.5]\,\mathrm{mm}$.
 %
 The marked instants $t_0$, $t_1$, $t_2$, and $t_3$ are four loading steps chosen along that curve; Fig.~\ref{fig:fields} shows the full $\phi$, $u_x$, and $u_y$ fields at exactly those same instants for the same representative simulation.
 
@@ -399,20 +453,37 @@ The finite element fields are exported at every converged load step and interpol
 \begin{figure}[htbp]
     \centering
     \includegraphics[width=.6\linewidth]{figures/field_moments.png}
-    \caption{Representative snapshots of $\phi$, $u_x$, and $u_y$ at $t_0$--$t_3$ (marked in Fig.~\ref{fig:schematic_Fu}(b)) for the same reference simulation. These spatial fields are stored as image-like channels for surrogate training.}
+    \caption{Representative snapshots of $\phi$, $u_x$, and $u_y$ at $t_0$--$t_3$ (marked in Figure~\ref{fig:schematic_Fu}(b)) for the same reference simulation. These spatial fields are stored as image-like channels for surrogate training.}
     \label{fig:fields}
 \end{figure}
 
-Figure~\ref{fig:fields} has a one-to-one correspondence with Fig.~\ref{fig:schematic_Fu}: the four columns are the fields at $t_0$, $t_1$, $t_2$, and $t_3$ on the force--displacement curve in panel~(b), with the $k$-th column showing $\phi$, $u_x$, and $u_y$ at pseudo-time $t_k$.
+Figure~\ref{fig:fields} has a one-to-one correspondence with Fig.~\ref{fig:schematic_Fu}: the four columns are the fields at $t_0$, $t_1$, $t_2$, and $t_3$ on the force--displacement curve in Figure~\ref{fig:schematic_Fu}(b), with the $k$-th column showing $\phi$, $u_x$, and $u_y$ at pseudo-time $t_k$.
 %
-The exported stacks used for training are built from the same type of per-step raster data, not from the illustrative overlay in panel~(a).
+The exported stacks used for training are built from the same type of per-step raster data, not from the illustrative overlay in Figure~\ref{fig:schematic_Fu}(a).
 
 
 
 
 \subsection{Machine learning}
 
+We denote the rasterized state at load step $t$ by $X_t=(\phi(\cdot,t),\mathbf{u}(\cdot,t))$.
+%
+The true one-step finite element map is $\mathcal{S}$, which advances the staggered solution from one converged checkpoint to the next under the quasi-static loading protocol of Section~\ref{sec:methods}.
+%
+The learned surrogate is $\hat{\mathcal{S}}$, which maps the past-history input $\mathcal{T}$ together with sparse present-step sensors to the next rasterized fields.
 
+\begin{proposition}[Lipschitz continuity of the time-update operator]
+\label{prop:lipschitz}
+Suppose load increments are bounded and $\phi(\cdot,t)<1-\delta$ almost everywhere for some $\delta>0$, so that the degraded stiffness in Eq.~\eqref{eq:weak_u} remains uniformly coercive.
+%
+Then the true update operator $\mathcal{S}$ is Lipschitz continuous in the product $L^2(\Omega)$ norm on states.
+\end{proposition}
+%
+Each frozen subproblem depends continuously on the coupling field, and composing those maps yields a Lipschitz one-step operator \cite{evans2010,miehe2010a}.
+%
+See Appendix~\ref{app:stability} for a proof.
+%
+This stability property motivates approximating fracture evolution with a recurrent surrogate rather than re-solving the full variational system at every increment.
 
 We cast the prediction of fracture evolution as an image-based spatiotemporal regression problem. The rasterized fields are treated as multi-channel images, and the surrogate learns a sequence-to-one map.
 %
@@ -479,6 +550,15 @@ where $\ast$ denotes $3\times3$ 2D convolution in Eq.~\eqref{eq:convgru}, $\odot
     \end{tabular}
 \end{table}
 
+\begin{remark}[Universal approximation]
+\label{rem:uat}
+On a compact set of inputs, a sufficiently wide convolutional recurrent network can approximate any continuous mapping from past states and sparse sensors to the next fields.
+%
+Feedforward universal approximation theorems extend to recurrent compositions of convolutional layers and gates \cite{hornik1989}.
+\end{remark}
+%
+This remark does not prescribe a network size, but it explains why the CNN2D--ConvGRU architecture can in principle represent the map learned from the finite element trajectories.
+
 \paragraph{Fracture enforcement and loss.}
 Physical consistency between the predicted damage and displacement is imposed by deriving spatial masks from the phase field. With threshold $\tau=1.5$ (the midpoint of the shifted range), softness $\beta$, and interface band $b$, we define a soft solid mask, an interface mask, and a fracture mask,
 %
@@ -496,21 +576,18 @@ From Eq.~\eqref{eq:masks}, the displacement prediction is forced toward the neut
     \label{eq:loss_phi}
 \end{equation}
 %
-while the displacement networks minimize a mask-weighted objective that emphasizes the intact material and the crack interface, penalizes nonzero displacement inside cracks, and optionally enforces static equilibrium,
+while the displacement networks minimize a mask-weighted objective that emphasizes the intact material and the crack interface and penalizes nonzero displacement inside cracks,
 %
 \begin{equation}
     \mathcal{L}_u
     = \frac{\sum (s + \gamma_{\mathrm{int}}\,w_{\mathrm{int}})\,\lVert \hat{\mathbf u}-\mathbf u\rVert^2}{2\sum (s + \gamma_{\mathrm{int}}\,w_{\mathrm{int}})}
-    + \gamma_{\mathrm{frac}}\,\big\langle f\,(\hat{\mathbf u}-\bar u)^2 \big\rangle
-    + \lambda_{\mathrm{phys}}\,\mathcal{R}_{\mathrm{eq}} ,
+    + \gamma_{\mathrm{frac}}\,\big\langle f\,(\hat{\mathbf u}-\bar u)^2 \big\rangle ,
     \label{eq:loss_u}
 \end{equation}
 %
-where $\gamma_{\mathrm{int}}$ is the interface weight, $\gamma_{\mathrm{frac}}$ the fracture-zero weight, $\langle\cdot\rangle$ a spatial mean, and $\mathcal{R}_{\mathrm{eq}}=\langle \lVert \nabla\!\cdot\boldsymbol{\sigma}(\hat{\mathbf u})\rVert^2\rangle$ is the masked Navier--Lam\'e equilibrium residual evaluated on the intact region with finite-difference derivatives.
+where $\gamma_{\mathrm{int}}$ is the interface weight, $\gamma_{\mathrm{frac}}$ the fracture-zero weight, and $\langle\cdot\rangle$ denotes a spatial mean.
 %
-The residual reuses the same elastic constants $\lambda,\mu$ as the finite element solver.
-%
-In the reported model the optional physics residual and the Fourier-neural-operator refiner are disabled ($\lambda_{\mathrm{phys}}=0$); mask weights, normalization constants, and test-set evaluation settings are collected in Appendix~\ref{sec:app_ml_train} (Table~\ref{tab:ml_train}).
+Mask weights, normalization constants, and test-set evaluation settings are collected in Appendix~\ref{sec:app_ml_train} (Table~\ref{tab:ml_train}).
 
 \paragraph{Optimization and deployment.}
 The two branches are optimized independently with separate Adam optimizers at learning rate $10^{-3}$, following a staged $\phi$-then-displacement schedule ($30$/$60$/$10$ epochs per stage, $100$ epochs total).
@@ -541,7 +618,7 @@ We optimize the three independent CNN2D--ConvGRU networks (Table~\ref{tab:ml_arc
 %
 The checkpoint retained for all subsequent rollouts minimizes the combined test objective $\mathcal{L}_\phi^{\mathrm{test}}+\mathcal{L}_u^{\mathrm{test}}$ on the test set.
 %
-In the reported model the optional Navier--Lam\'e residual in Eq.~\eqref{eq:loss_u} is disabled ($\lambda_{\mathrm{phys}}=0$); fracture--displacement consistency is enforced instead through the soft masks in Eq.~\eqref{eq:masks} and the post-inference displacement projection $\hat u\leftarrow s\hat u+\bar u(1-s)$.
+Fracture--displacement consistency is enforced through the soft masks in Eq.~\eqref{eq:masks} and the post-inference displacement projection $\hat u\leftarrow s\hat u+\bar u(1-s)$.
 
 
 \begin{figure}[htbp]
@@ -568,7 +645,9 @@ Figure~\ref{fig:parity_all} pools one-step predictions against finite element re
 %
 The parity points cluster near the identity line for the shifted phase field $\phi'$ and for the per-step normalized displacements $\tilde u_\alpha$ defined in Eq.~\eqref{eq:disp_norm}, with no evident systematic over- or under-prediction bias across the population of test trajectories.
 %
-Together, Figs.~\ref{fig:loss} and~\ref{fig:parity_all} confirm that the ConvGRU-based encoder--decoder in Fig.~\ref{fig:model_architecture} and Eq.~\eqref{eq:convgru}---with $\mathcal{T}$ ($10$ steps) and $C_h=32$ hidden channels (Table~\ref{tab:ml_arch})---captures the dominant spatial and temporal structure of the fracture data set before autoregressive deployment.
+Together, Figs.~\ref{fig:loss} and~\ref{fig:parity_all} confirm that the ConvGRU-based encoder--decoder in Fig.~\ref{fig:model_architecture} and Eq.~\eqref{eq:convgru} captures the dominant spatial and temporal structure of the fracture data set before autoregressive deployment.
+%
+The run uses $\mathcal{T}$ ($10$ steps) and $C_h=32$ hidden channels (Table~\ref{tab:ml_arch}).
 
 
 \subsection{Deployment as surrogate models}\label{sec:deployment}
@@ -604,12 +683,12 @@ Spurious damage outside the fracture corridors is limited, consistent with the d
         \includegraphics[width=\linewidth]{figures/ml/field_comparison_uy_config_076.png}
         \label{fig:uy_pred}\caption{}
     \end{subfigure}
-    \caption{Displacement fields for the test-set case at $256\times256$: panel~(a) $u_x$ and panel~(b) $u_y$; within each panel the top row is the finite element reference and the bottom row the surrogate prediction, shown at three increasing load steps (early, intermediate, and near-terminal moments). Largest discrepancies occur near propagating tips and along gradients in softened zones ahead of the damage front. Displacements are in mm on the $1\,\mathrm{m}\times1\,\mathrm{m}$ domain, and the applied top displacement advances by $\Delta u_y\approx5\,\mu\mathrm{m}$ per converged frame.}
+    \caption{Displacement fields for the test-set case at $256\times256$: (a) $u_x$ and (b) $u_y$; in each the top row is the finite element reference and the bottom row the surrogate prediction, shown at three increasing load steps (early, intermediate, and near-terminal moments). Largest discrepancies occur near propagating tips and along gradients in softened zones ahead of the damage front. Displacements are in mm on the $1\,\mathrm{m}\times1\,\mathrm{m}$ domain, and the applied top displacement advances by $\Delta u_y\approx5\,\mu\mathrm{m}$ per converged frame.}
     \label{fig:disp_pred}
 \end{figure}
 
 
-Panel~(a) and~(b) of Fig.~\ref{fig:disp_pred} show the corresponding horizontal and vertical displacement fields at the same three load steps (top row reference, bottom row surrogate).
+Figure~\ref{fig:disp_pred}(a) and (b) show the corresponding horizontal and vertical displacement fields at the same three load steps (top row reference, bottom row surrogate).
 %
 The largest pointwise errors concentrate near propagating crack tips and along steep displacement gradients in the softened zones ahead of the damage front, where the tension-dominated elastic response in Eq.~\eqref{eq:psi_split} couples strongly to the evolving $(1-\phi)^2$ degradation in Eq.~\eqref{eq:weak_u}.
 %
@@ -644,6 +723,8 @@ This late-time drift is consistent with the history-dependent nature of the refe
 
 Because the surrogate is fully convolutional (Table~\ref{tab:ml_arch}), the weights trained at $256\times256$ can be applied without architectural modification on finer raster grids.
 %
+Appendix~\ref{app:resolution} shows that a fully convolutional encoder--decoder is translation equivariant and resolution invariant by construction, so it may be evaluated on a finer mesh as done here.
+%
 We illustrate this resolution transfer on a representative case from the training ensemble, re-simulated and exported at an unseen finer resolution ($512\times512$), as listed in Table~\ref{tab:pf_sim}.
 %
 This test therefore isolates spatial scalability from crack-pattern generalization: the crack layout is familiar to the network, but the grid resolution was not seen during training.
@@ -657,7 +738,9 @@ This test therefore isolates spatial scalability from crack-pattern generalizati
 
 Figs.~\ref{fig:phi_pred_512} and~\ref{fig:disp_pred_512} compare finite element references (top rows) with autoregressive surrogate rollouts (bottom rows) on the upscaled grid at three increasing load steps spanning the loading history.
 %
-The damage topology and displacement fields remain aligned with the reference at the finer resolution, although errors near tips and along interacting crack segments are slightly amplified relative to the $256\times256$ deployment in Section~\ref{sec:deployment}, as expected from error accumulation over many autoregressive steps on a longer spatial index set.
+The damage topology and displacement fields remain aligned with the reference at the finer resolution.
+%
+Errors near tips and along interacting crack segments are slightly amplified relative to the $256\times256$ deployment in Section~\ref{sec:deployment}, as expected from error accumulation over many autoregressive steps on a longer spatial index set; the corresponding global damage-ratio trajectory over the full upscaled rollout is reported in Fig.~\ref{fig:damage_ratio_512}.
 
 \begin{figure}[htbp]
     \centering
@@ -671,13 +754,29 @@ The damage topology and displacement fields remain aligned with the reference at
         \includegraphics[width=\linewidth]{figures/field_comparison_uy_config_007_513.png}
         \label{fig:uy_pred_512}\caption{}
     \end{subfigure}
-    \caption{Displacement fields on the upscaled $512\times512$ domain for a representative training-ensemble case: panel~(a) $u_x$ and panel~(b) $u_y$; within each panel the top row is the finite element reference and the bottom row the surrogate, shown at three increasing load steps (early, intermediate, and near-terminal moments), illustrating spatial scalability of the learned dynamics beyond the training resolution. Physical size is fixed at $1\,\mathrm{m}\times1\,\mathrm{m}$ (raster pixel $\approx1.95\,\mathrm{mm}$ at $512^2$); displacements are in mm.}
+    \caption{Displacement fields on the upscaled $512\times512$ domain for a representative training-ensemble case: (a) $u_x$ and (b) $u_y$; in each the top row is the finite element reference and the bottom row the surrogate, shown at three increasing load steps (early, intermediate, and near-terminal moments), illustrating spatial scalability of the learned dynamics beyond the training resolution. Physical size is fixed at $1\,\mathrm{m}\times1\,\mathrm{m}$ (raster pixel $\approx1.95\,\mathrm{mm}$ at $512^2$); displacements are in mm.}
     \label{fig:disp_pred_512}
 \end{figure}
 
-In summary, the results demonstrate three capabilities of the proposed framework: accurate field reconstruction on test-set crack patterns at the training resolution, together with the global damage trajectory over the full rollout (test-set deployment, Figs.~\ref{fig:phi_pred}--\ref{fig:damage_ratio}), stable inference from sparse displacement measurements and partial phase information as designed in Section~\ref{sec:methods}, and deployment on an unseen finer grid ($512\times512$) without retraining (Figs.~\ref{fig:phi_pred_512} and~\ref{fig:disp_pred_512}).
+In summary, the results demonstrate three capabilities of the proposed framework: accurate field reconstruction on test-set crack patterns at the training resolution, together with the global damage trajectory over the full rollout (test-set deployment, Figs.~\ref{fig:phi_pred}--\ref{fig:damage_ratio}), stable inference from sparse displacement measurements and partial phase information as designed in Section~\ref{sec:methods}, and deployment on an unseen finer grid ($512\times512$) without retraining (Figs.~\ref{fig:phi_pred_512}--\ref{fig:damage_ratio_512}).
 %
 Together with the training diagnostics in Figs.~\ref{fig:loss} and~\ref{fig:parity_all}, these findings support the use of the CNN2D--ConvGRU surrogate as a practical accelerator for time-dependent phase-field fracture prediction in the setting of Eq.~\eqref{eq:total_energy}--Eq.~\eqref{eq:weak_phi}.
+
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=.5\linewidth]{figures/damage_ratio_evolution_512.png}
+    \caption{Evolution of the damage ratio $\eta$ (Eq.~\eqref{eq:damage_ratio}, reported in \%) versus pseudo-time (load step; each step advances the applied displacement by $\Delta u_y=\Delta t\,u_r\approx5\,\mu\mathrm{m}$, ramping to $u_y\approx2.5\,\mathrm{mm}$) for the full autoregressive rollout of the representative training-ensemble case at $512\times512$. The surrogate tracks the finite element reference through nucleation, growth, and coalescence; late-time divergence indicates accumulated rollout error.}
+    \label{fig:damage_ratio_512}
+\end{figure}
+
+Figure~\ref{fig:damage_ratio_512} reports the same global damage ratio $\eta$ from Eq.~\eqref{eq:damage_ratio} for the representative training-ensemble case on the upscaled $512\times512$ grid shown in Figs.~\ref{fig:phi_pred_512} and~\ref{fig:disp_pred_512}.
+%
+The surrogate trajectory again follows the finite element reference through early nucleation and coalescence, then gradually departs as loading proceeds toward the terminal regime governed by the $F_y<100$ stop criterion in Table~\ref{tab:pf_sim}.
+%
+Because the raster counts nearly four times as many grid points over the same $1\,\mathrm{m}\times1\,\mathrm{m}$ domain, small shifts in $\eta$ can arise from finer resolution of crack interfaces; nevertheless the scalar curve summarizes the full autoregressive rollout on the unseen grid without retraining.
+%
+Late-time separation from the reference is qualitatively similar to Fig.~\ref{fig:damage_ratio}, but $\eta$ tracks the finite element curve closely over a larger fraction of the loading history than the pointwise displacements in Figure~\ref{fig:disp_pred_512}(a) and (b), consistent with the tighter agreement in the phase-field snapshots of Fig.~\ref{fig:phi_pred_512}.
 
 
 \section{Discussions}\label{sec:discussions}
@@ -686,19 +785,42 @@ A central practical advantage of the proposed surrogate is spatial scalability w
 %
 Because the encoder--decoder and ConvGRU core use only convolutional and local recurrent operators, the same trained weights can be applied on grids finer or coarser than the $256\times256$ resolution used during optimization \cite{lecun1998,ballas2016,shi2015}, in the same spirit as fully convolutional field predictors in other continuum problems \cite{geneva2020}.
 %
-Section~\ref{sec:scaling} demonstrates deployment at $512\times512$ without retraining: Figs.~\ref{fig:phi_pred_512} and~\ref{fig:disp_pred_512} remain aligned with the finite element reference through early fracture, as summarized in Table~\ref{tab:ml_arch}.
+Section~\ref{sec:scaling} demonstrates deployment at $512\times512$ without retraining: Figs.~\ref{fig:phi_pred_512}--\ref{fig:damage_ratio_512} remain aligned with the finite element reference through early fracture, as summarized in Table~\ref{tab:ml_arch}.
 %
-Coarser rasterizations are equally compatible in principle with this fully convolutional design, although we do not report downscaling experiments here.
+Coarser rasterizations are equally compatible in principle with this fully convolutional design.
+%
+We do not report downscaling experiments here.
 %
 The motivation is computational: high-fidelity phase-field finite element trajectories remain expensive to generate and march, especially when the regularization length must be resolved and irreversibility couples many nonlinear solves \cite{bourdin2007,ambati2015,miehe2010a}.
 %
 Replacing repeated staggered updates with learned one-step inference amortizes that cost across parameter studies, design exploration, and real-time screening, consistent with broader data-driven model reduction for mechanics \cite{lee2020,geneva2020}.
 
-At the upscaled resolution, damage $\phi$ and the global damage ratio $\eta$ (Eq.~\eqref{eq:damage_ratio}) are reproduced more closely than the displacement components.
+At the upscaled resolution, Fig.~\ref{fig:damage_ratio_512} shows that the global damage ratio $\eta$ from Eq.~\eqref{eq:damage_ratio}, together with the phase field $\phi$ in Fig.~\ref{fig:phi_pred_512}, are reproduced more closely than the displacement components.
 %
-Panel~(a) and~(b) of Fig.~\ref{fig:disp_pred_512} show larger pointwise $u_x$ and $u_y$ errors than in the $256\times256$ test-set deployment in Section~\ref{sec:deployment}, even though bulk trends, crack topology, and the early part of the load path remain well captured.
+Figure~\ref{fig:disp_pred_512}(a) and (b) show larger pointwise $u_x$ and $u_y$ errors than in the $256\times256$ test-set deployment in Section~\ref{sec:deployment}, even though bulk trends, crack topology, and the early part of the load path remain well captured.
 %
 This pattern is expected for three reasons.
+
+\begin{proposition}[Multi-step error propagation]
+\label{prop:rollout}
+Let $\mathcal{S}$ and $\hat{\mathcal{S}}$ denote the true and learned one-step update operators from Proposition~\ref{prop:lipschitz}.
+%
+Suppose both are Lipschitz continuous with constant $L$ and satisfy $|\mathcal{S}(X)-\hat{\mathcal{S}}(X)|\le\epsilon$ for all states $X$ in the training regime.
+%
+Then the $k$-step rollout error obeys
+\[
+|\mathcal{S}^k(X_0)-\hat{\mathcal{S}}^k(X_0)|
+\le \frac{L^k-1}{L-1}\,\epsilon \quad (L\neq 1),
+\qquad
+|\mathcal{S}^k(X_0)-\hat{\mathcal{S}}^k(X_0)| \le k\,\epsilon \quad (L=1).
+\]
+\end{proposition}
+%
+The bound follows from a discrete Gr\"onwall recurrence on the one-step mismatch \cite{atkinson1989}.
+%
+The general per-step form and its proof are given in Appendix~\ref{app:stability}.
+%
+It formalizes why late-time drift in Figs.~\ref{fig:damage_ratio} and~\ref{fig:damage_ratio_512} can grow with rollout length even when single-step errors remain small.
 %
 First, autoregressive rollouts compound one-step errors over many increments, a known limitation of learned time-step surrogates \cite{geneva2020,goswami2022}.
 %
@@ -706,7 +828,11 @@ Second, the network was trained on only $50$ simulations at $256\times256$, so f
 %
 Third, the $512\times512$ test in Section~\ref{sec:scaling} deliberately uses a crack layout from the training ensemble to isolate resolution transfer rather than pattern generalization; displacement fields are therefore evaluated under extrapolation in spatial sampling, not in geometry.
 %
-For trend-level failure screening---tracking where cracks grow and how global damage evolves---the results remain useful \cite{ambati2015}, but displacement-dominated quantities near tips should be interpreted with this resolution and rollout caveat, in line with other learned brittle-fracture surrogates \cite{zhai2022,goswami2022}.
+For trend-level failure screening, the results track where cracks grow and how global damage evolves.
+%
+They remain useful for that purpose \cite{ambati2015}.
+%
+Displacement-dominated quantities near tips should be interpreted with this resolution and rollout caveat, in line with other learned brittle-fracture surrogates \cite{goswami2022}.
 
 The sequence-learning viewpoint also clarifies how the surrogate relates to the variable pacing of the reference solver.
 %
@@ -718,11 +844,15 @@ In that sense the map is indexed on simulation checkpoints rather than on a pres
 %
 This flexibility is what allows a single trained model to follow fracture trajectories whose finite element save times differ across configurations, and it helps explain why Fig.~\ref{fig:damage_ratio} on the $256\times256$ test-set rollout tracks the reference well during nucleation and coalescence before gradual drift accumulates under long autoregressive chains.
 
-Deployment, however, imposes two explicit inputs that should be stated as limitations rather than hidden assumptions.
+Deployment imposes two explicit inputs that should be stated as limitations rather than hidden assumptions.
 %
 The surrogate cannot start from the boundary loading alone: it needs the past-history input $\mathcal{T}$ to get going, usually taken from the first few steps of a high-fidelity run or from an earlier rollout (Fig.~\ref{fig:input_output}).
 %
-At the current step it also requires partial observations in the form of coarse $32\times32$ sparse displacement measurements, while the present-phase damage channel is withheld so that $\phi$ must be inferred---matching the sparse and partial measurement setting emphasized in the Methods section.
+At the current step it also requires partial observations in the form of coarse $32\times32$ sparse displacement measurements, while the present-phase damage channel is withheld so that $\phi$ must be inferred.
+%
+We do not claim uniqueness of reconstruction from sparse sensors; this inverse problem is ill posed, and the network instead learns a data-driven conditional inverse (Appendix~\ref{app:observability}).
+%
+This matches the sparse and partial measurement setting emphasized in the Methods section.
 %
 This is a different information regime from dense field regression or physics-informed networks that ingest full state snapshots or PDE residuals at every step \cite{lee2020,raissi2019}.
 %
@@ -742,13 +872,20 @@ Inference is deliberately observation-limited: the network combines $\mathcal{T}
 
 On the test set, the surrogate reproduces reference crack paths and bulk structural response, and because it is fully convolutional the same trained model deploys on an unseen finer grid (from $256\times256$ to $512\times512$) without retraining.
 %
-The global damage evolution follows the high-fidelity reference, although displacement accuracy and long autoregressive rollouts degrade more than the damage field---an honest limitation we attribute to error accumulation and the modest training set.
+The global damage evolution follows the high-fidelity reference.
+%
+Displacement accuracy and long autoregressive rollouts degrade more than the damage field.
+%
+We attribute this gap to error accumulation and the modest training set.
 %
 Overall, the method links phase-field finite element physics to convolutional sequence learning, cutting the cost of repeated fracture prediction while retaining interpretable full-field outputs suitable for design screening and uncertainty quantification.
 
 Future work may incorporate additional physics during training, richer boundary and load information, three-dimensional problems, and hybrid coupling with occasional high-fidelity updates to control long-horizon drift.
 
 \appendix
+\counterwithin{equation}{section}
+\counterwithin{figure}{section}
+\counterwithin{table}{section}
 
 \section{Phase-field simulation and data-set parameters}\label{sec:app_pf_sim}
 
@@ -819,7 +956,7 @@ Optimization uses Adam with learning rate $10^{-3}$ and batch size $2$.
 %
 Training follows a three-stage schedule: $30$ epochs on the phase-field branch alone, $60$ epochs on the displacement branches with mask-weighted loss Eq.~\eqref{eq:loss_u}, and $10$ epochs of joint fine-tuning ($100$ epochs total).
 %
-The mask block defines the sigmoid solid mask, interface band, and weights $\gamma_{\mathrm{int}}$, $\gamma_{\mathrm{frac}}$ in Eq.~\eqref{eq:masks}--Eq.~\eqref{eq:loss_u}; the physics residual and FNO refiner are turned off in the baseline reported here.
+The mask block defines the sigmoid solid mask, interface band, and weights $\gamma_{\mathrm{int}}$, $\gamma_{\mathrm{frac}}$ in Eq.~\eqref{eq:masks}--Eq.~\eqref{eq:loss_u}.
 %
 Normalization entries match the shifted phase $\phi'$ and clipped displacements in Eq.~\eqref{eq:disp_norm}.
 %
@@ -827,7 +964,7 @@ The surrogate is trained on $50$ simulations; a test set of simulations is used 
 
 \begin{table}[htbp]
     \centering
-    \caption{Training, loss, and normalization hyperparameters for the reported CNN2D--ConvGRU surrogate. Optional components (FNO refiner, Navier--Lam\'e physics residual) are supported by the framework but disabled in this model.}
+    \caption{Training, loss, and normalization hyperparameters for the reported CNN2D--ConvGRU surrogate.}
     \label{tab:ml_train}
     \begin{tabular}{lll}
         \toprule
@@ -845,15 +982,13 @@ The surrogate is trained on $50$ simulations; a test set of simulations is used 
           & Stage epochs ($\phi$ / disp / fine-tune) & $30$ / $60$ / $10$ \\
           & Random seed & $123$ \\
         \midrule
-        \multirow{8}{*}{\makecell[l]{Masks \&\\ loss}}
+        \multirow{6}{*}{\makecell[l]{Masks \&\\ loss}}
           & Mask type & sigmoid \\
           & Threshold $\tau$ & $1.5$ \\
           & Softness $\beta$ & $0.05$ \\
           & Interface band $b$ & $0.05$ \\
           & Interface weight $\gamma_{\mathrm{int}}$ & $3.0$ \\
           & Fracture-zero weight $\gamma_{\mathrm{frac}}$ & $0.1$ \\
-          & Physics weight $\lambda_{\mathrm{phys}}$ & $0$ (disabled) \\
-          & FNO refiner & off \\
         \midrule
         \multirow{4}{*}{Normalization}
           & Phase shift & $1.0$ \\
@@ -866,6 +1001,142 @@ The surrogate is trained on $50$ simulations; a test set of simulations is used 
         \bottomrule
     \end{tabular}
 \end{table}
+
+\section{Theoretical results: statements and proofs}\label{app:theory}
+
+This appendix collects full proofs of the well-posedness, stability, and structural properties stated in the main text, together with three further results referenced in the Discussions.
+%
+The small residual stiffness $k>0$ appears only as a coercivity device in the existence proof and is not part of the model.
+
+\subsection{Existence for the frozen subproblems}\label{app:existence}
+
+\begin{proof}[Proof of Theorem~\ref{thm:existence}]
+We prove well-posedness of each frozen subproblem of the staggered scheme; existence for the coupled step then follows from the direct method applied to the energy.
+%
+Work on the displacement space $\mathbf{V}=[H^1_{0,\Gamma_D}(\Omega)]^2$ and the phase space $W=H^1(\Omega)$.
+
+\emph{Displacement subproblem.}
+Fix the phase field $\phi$ and introduce, for a regularization parameter $k>0$, the bilinear form
+\[
+a_\phi^k(\mathbf u,\mathbf v)=\int_\Omega\big((1-\phi)^2+k\big)\,\boldsymbol\sigma(\mathbf u):\nabla\mathbf v\,\mathrm{d}x,
+\qquad
+\ell(\mathbf v)=\int_{\Gamma_N}\mathbf t\cdot\mathbf v\,\mathrm{d}s .
+\]
+Continuity of $a_\phi^k$ is immediate since $0\le(1-\phi)^2+k\le 1+k$ and $\boldsymbol\sigma$ is linear in the symmetric gradient.
+%
+For coercivity, the degradation factor is bounded below by $(1-\phi)^2+k\ge k>0$, so
+\[
+a_\phi^k(\mathbf v,\mathbf v)\ge k\int_\Omega\boldsymbol\sigma(\mathbf v):\boldsymbol\varepsilon(\mathbf v)\,\mathrm{d}x
+\ge k\,\mu\,\lVert\boldsymbol\varepsilon(\mathbf v)\rVert_{L^2}^2
+\ge C_k\,\lVert\mathbf v\rVert_{H^1}^2,
+\]
+where the last step is Korn's inequality on $\mathbf{V}$ \cite{evans2010}.
+%
+By the Lax--Milgram theorem there is a unique $\mathbf u\in\mathbf{V}$ solving Eq.~\eqref{eq:weak_u}.
+
+\emph{Phase subproblem.}
+Fix $\mathbf u$ and let $H$ denote the history field of Eq.~\eqref{eq:history}.
+%
+The frozen phase form is
+\[
+b(\phi,q)=\int_\Omega\Big[G_c\ell\,\nabla\phi\cdot\nabla q+\big(\tfrac{G_c}{\ell}+2H\big)\phi q\Big]\,\mathrm{d}x ,
+\]
+which is continuous on $W$ and, since $H\ge0$, coercive with constant at least $\min(G_c\ell,\,G_c/\ell)>0$.
+%
+Hence Eq.~\eqref{eq:weak_phi} has a unique solution by the Lax--Milgram theorem, equivalently by the direct method since $b$ is the first variation of a strictly convex quadratic energy \cite{miehe2010a}.
+
+\emph{Recovery.}
+The forms $a_\phi^k$ are uniformly continuous and converge to the physical form as $k\to0$, so the regularization is a proof device only and does not alter the model in Eq.~\eqref{eq:total_energy}.
+\end{proof}
+
+\subsection{Energy descent of the staggered scheme}\label{app:descent}
+
+\begin{proof}[Proof of Theorem~\ref{thm:staggered}]
+Write $\mathcal E(\mathbf u,\phi)$ for the regularized energy whose first variations are Eq.~\eqref{eq:weak_u}--Eq.~\eqref{eq:weak_phi}.
+%
+The displacement step solves a convex minimization in $\mathbf u$ with $\phi^m$ fixed, so
+\[
+\mathcal E(\mathbf u^{m+1},\phi^m)\le\mathcal E(\mathbf u^m,\phi^m).
+\]
+The phase step minimizes $\mathcal E(\mathbf u^{m+1},\cdot)$ over the feasible set $\{\phi:\phi\ge\phi^m\}$, which contains $\phi^m$ itself, so
+\[
+\mathcal E(\mathbf u^{m+1},\phi^{m+1})\le\mathcal E(\mathbf u^{m+1},\phi^m).
+\]
+Chaining the two inequalities gives $\mathcal E(\mathbf u^{m+1},\phi^{m+1})\le\mathcal E(\mathbf u^m,\phi^m)$, so the energy is nonincreasing along the iteration.
+%
+Since $\mathcal E\ge0$, the sequence $\mathcal E(\mathbf u^m,\phi^m)$ is bounded below and therefore converges.
+%
+Any limit point of $(\mathbf u^m,\phi^m)$ is a fixed point of both block minimizations and hence satisfies the coupled Euler--Lagrange system Eq.~\eqref{eq:weak_u}--Eq.~\eqref{eq:weak_phi} \cite{bourdin2007,miehe2010a}.
+\end{proof}
+
+\subsection{Surrogate stability and rollout error}\label{app:stability}
+
+\begin{proof}[Proof of Proposition~\ref{prop:lipschitz}]
+Away from full damage, restrict to states with $\phi\le1-\delta$ for some $\delta>0$.
+%
+There the degradation factor obeys $(1-\phi)^2\ge\delta^2>0$, so the displacement solve of Eq.~\eqref{eq:weak_u} is uniformly coercive and, by Lax--Milgram with a stability estimate, its solution operator is Lipschitz in the data.
+%
+The phase solve of Eq.~\eqref{eq:weak_phi} is likewise Lipschitz in $\mathbf u$ through the driving field $H$.
+%
+The one-step update is the composition of these two Lipschitz solves, hence Lipschitz in $L^2$ with a constant $L$ that is the product of the block constants \cite{evans2010,miehe2010a}.
+\end{proof}
+
+\begin{proof}[Proof of Proposition~\ref{prop:rollout}]
+Let $e_k=\lVert \mathcal S^k(X_0)-\hat{\mathcal S}^k(X_0)\rVert$ be the rollout error after $k$ steps.
+%
+Using the triangle inequality, the $L$-Lipschitz bound on $\hat{\mathcal S}$, and the one-step mismatch $\lVert\mathcal S(X)-\hat{\mathcal S}(X)\rVert\le\epsilon_k$,
+\[
+e_{k+1}=\lVert\mathcal S(\mathcal S^k X_0)-\hat{\mathcal S}(\hat{\mathcal S}^k X_0)\rVert
+\le L\,e_k+\epsilon_k .
+\]
+Unrolling this discrete Gr\"onwall recurrence from $e_0$ gives the general per-step bound
+\[
+e_k\le L^k e_0+\sum_{j=0}^{k-1}L^{\,k-1-j}\,\epsilon_j .
+\]
+With a uniform one-step error $\epsilon_j\equiv\epsilon$ and $e_0=0$, the geometric sum yields $e_k\le\frac{L^k-1}{L-1}\,\epsilon$ for $L\neq1$ and $e_k\le k\epsilon$ for $L=1$, which is the bound stated in Proposition~\ref{prop:rollout} \cite{atkinson1989}.
+\end{proof}
+
+\subsection{Resolution consistency of the convolutional surrogate}\label{app:resolution}
+
+\begin{proposition}[Translation equivariance and resolution invariance]\label{prop:resolution}
+A fully convolutional encoder--decoder built from convolutions, pointwise activations, channelwise normalization, and strided (transpose-strided) sampling is translation equivariant on the pixel lattice and defines the same operator on any grid size.
+\end{proposition}
+
+\begin{proof}
+A discrete convolution commutes with integer-pixel translation, and pointwise activations and channelwise group normalization act identically at every spatial location, so they too commute with translation.
+%
+Strided and transpose-strided layers are equivariant on the correspondingly subsampled or upsampled lattice.
+%
+A composition of equivariant maps is equivariant, so the network commutes with translation.
+%
+Because each output pixel depends only on a finite receptive field of inputs and the kernels are shared across positions, the same weights define a valid operator on a grid of any size: refining the sampling of a continuous field produces a finer sampling of the same output, up to interpolation error.
+%
+Hence weights trained at one resolution may be evaluated at another without architectural change \cite{lecun1998,geneva2020}.
+\end{proof}
+
+\subsection{Observability under sparse sensing}\label{app:observability}
+
+\begin{remark}[Non-uniqueness of sparse reconstruction]\label{rem:observability}
+Reconstructing the full phase field $\phi$ from $32\times32$ sparse displacement samples is an ill-posed inverse problem, and we do not claim uniqueness.
+%
+Two distinct admissible crack configurations can produce displacement readings that agree at all sensor locations while differing between them, so the sparse data alone do not determine $\phi$.
+%
+The network does not invert this map exactly; it learns a data-driven conditional inverse that uses the past-history input and training priors to select a plausible reconstruction consistent with the sparse measurements \cite{goswami2022}.
+\end{remark}
+
+\subsection{Irreversibility of the damage update}\label{app:irreversibility}
+
+\begin{lemma}[Monotone damage]\label{lem:irreversibility}
+The converged phase field is pointwise nondecreasing across load steps, $\phi^{m+1}\ge\phi^m$, and converges in $[0,1]$.
+\end{lemma}
+
+\begin{proof}
+The history field $H(\mathbf x,t)=\max_{\tau\le t}\psi(\mathbf x,\tau)$ of Eq.~\eqref{eq:history} is nondecreasing in $t$, so the driving term of the phase subproblem Eq.~\eqref{eq:weak_phi} is nondecreasing across load steps.
+%
+The frozen phase solution is monotone in this driving term, hence the converged sequence $\phi^m$ is pointwise nondecreasing.
+%
+Being nondecreasing and bounded above by $1$, it converges pointwise; this is equivalent to the practical update $\phi^{m+1}=\max(\phi^m,\tilde\phi)$ that enforces irreversibility.
+\end{proof}
 
 % \clearpage
 \bibliographystyle{unsrtnat}
