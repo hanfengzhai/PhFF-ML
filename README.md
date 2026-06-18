@@ -10,15 +10,15 @@ Phase-field formulation follows
 ## Physical problem
 
 Brittle fracture in a porous or pre-cracked solid is modeled with a **phase-field**
-damage variable $\phi(\mathbf{x},t)\in[0,1]$: $\phi=0$ is intact material and
-$\phi\to1$ a fully developed crack. On a square domain $\Omega$ under increasing
+damage variable $\phi(\mathbf{x}, t) \in [0, 1]$: $\phi = 0$ is intact material and
+$\phi \to 1$ a fully developed crack. On a square domain $\Omega$ under increasing
 boundary displacement, cracks nucleate, propagate, branch, and coalesce. The
 reference physics minimizes an Ambrosio–Tortorelli (AT2) energy with elastic
-degradation $g(\phi)=(1-\phi)^2$:
+degradation $g(\phi) = (1 - \phi)^2$:
 
 $$\Psi(\mathbf{u}, \phi) = \int_{\Omega} (1-\phi)^2 \psi(\mathbf{u}) \, \mathrm{d}\Omega + G_c \int_{\Omega} \left( \frac{1}{2\ell} \phi^2 + \frac{\ell}{2} |\nabla\phi|^2 \right) \mathrm{d}\Omega$$
 
-where $G_c$ is the critical fracture energy, $\ell$ the regularization length, and
+where $G_{c}$ is the critical fracture energy, $\ell$ the regularization length, and
 $\psi(\mathbf{u})$ a tension-type elastic energy density (no damage under
 compression). Irreversibility is enforced by a history field
 
@@ -26,7 +26,7 @@ $$H(\mathbf{x},t) = \max_{\tau \le t} \psi\big(\mathbf{u}(\mathbf{x},\tau)\big)$
 
 which prevents crack healing. At each quasi-static load step, a **staggered FEM
 solve** alternates the displacement and phase-field weak forms until convergence,
-then exports rasterized $\phi$, $u_x$, and $u_y$ on a uniform grid—these
+then exports rasterized $\phi$, $u_{x}$, and $u_{y}$ on a uniform grid—these
 trajectories form the training data.
 
 ## Machine-learning surrogate
@@ -36,30 +36,30 @@ load paths. We learn a one-step map
 
 $$(\hat{\phi}_{k+1}, \hat{u}_{x,k+1}, \hat{u}_{y,k+1}) = f_\theta(\mathcal{T}_k, \mathbf{u}^{\mathrm{sparse}}_k)$$
 
-where $\mathcal{T}_k$ is a **10-step history** of past fields and
-$\mathbf{u}^{\mathrm{sparse}}_k$ is the present displacement downsampled to a
-$32\times32$ sensor grid (then upsampled), mimicking sparse DIC or strain-gauge
-data. The current $\phi_k$ is **masked out** at inference.
+where $\mathcal{T}_{k}$ is a **10-step history** of past fields and
+$\mathbf{u}^{\mathrm{sparse}}$ at step $k$ is the present displacement downsampled to a
+$32 \times 32$ sensor grid (then upsampled), mimicking sparse DIC or strain-gauge
+data. The current $\phi_{k}$ is **masked out** at inference.
 
-Three independent **CNN2D–ConvGRU** networks (one each for $\phi$, $u_x$, $u_y$)
+Three independent **CNN2D–ConvGRU** networks (one each for $\phi$, $u_{x}$, $u_{y}$)
 encode each frame, propagate features through a convolutional GRU, and decode the
-next full-resolution field. Fields are shifted/normalized to $[1,2]$ via
-$\phi'=\phi+1$ and per-step displacement scaling. Training minimizes
+next full-resolution field. Fields are shifted/normalized to $[1, 2]$ via
+$\phi^{\prime} = \phi + 1$ and per-step displacement scaling. Training minimizes
 
-$$\mathcal{L}_\phi = \lVert \hat{\phi}' - \phi' \rVert_2^2$$
+$$\mathcal{L}_{\phi} = \lVert \hat{\phi}^{\prime} - \phi^{\prime} \rVert_{2}^{2}$$
 
-$$\mathcal{L}_u = w_s \lVert \hat{\mathbf{u}} - \mathbf{u} \rVert^2 + \gamma_{\mathrm{frac}} \langle f(\phi') (\hat{\mathbf{u}} - \bar{u})^2 \rangle$$
+$$\mathcal{L}_{u} = w_{s} \lVert \hat{\mathbf{u}} - \mathbf{u} \rVert^{2} + \gamma_{\mathrm{frac}} \langle f(\phi^{\prime}) (\hat{\mathbf{u}} - \bar{u})^{2} \rangle$$
 
-with soft masks derived from $\phi'$ so open cracks carry no spurious
-displacement. At deployment, predictions are rolled out autoregressively.
-Each predicted $\hat{\phi}_{k+1}$ and $\hat{\mathbf{u}}_{k+1}$ update the
-history $\mathcal{T}_{k+1}$ for the next load step without calling the
-variational solver. Global fracture progress is tracked by the damage ratio
+with soft masks derived from $\phi^{\prime}$ so open cracks carry no spurious
+displacement. At deployment, predictions are rolled out autoregressively: each
+step appends the predicted phase and displacement fields to the rolling history
+for the next load step without calling the variational solver. Global fracture
+progress is tracked by the damage ratio
 
 $$\eta(t) = \frac{\sum_{\mathbf{x} \in \Omega} \phi(\mathbf{x}, t)}{\sum_{\mathbf{x} \in \Omega} (1 - \phi(\mathbf{x}, t))}$$
 
-The networks are fully convolutional (same weights at $256\times256$ and
-$512\times512$) and trained in stages on FEniCS ensembles
+The networks are fully convolutional (same weights at $256 \times 256$ and
+$512 \times 512$) and trained in stages on FEniCS ensembles
 (`examples/ResultsDir_*`): phase field, then displacement, then joint
 fine-tuning.
 
