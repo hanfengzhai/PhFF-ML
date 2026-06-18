@@ -20,7 +20,7 @@ Displacement normalisation (saved to norm_cache.json) is per-step:
   u_x (inverse) = ((u_x_norm - 1.5) / 0.5) * u_k_max
   u_y (inverse) = ((u_y_norm - 1.5) / 0.5) * u_k_max
 """
-import os, re, sys, json, argparse
+import os, re, sys, json, argparse, time
 import numpy as np, torch, torch.nn as nn, torch.nn.functional as F
 from torch.utils.data import DataLoader
 from tqdm import tqdm
@@ -37,6 +37,7 @@ from plot_diagnostics import (
 )
 
 from models.cnn2d_convgru import CNN2D_ConvGRU
+from models.seq2one_factory import build_seq2one, SUITE_FIXED_COMPONENT
 try:
     from models.fno2d import FNO2D
 except ModuleNotFoundError:
@@ -53,21 +54,32 @@ class PhiConvGRUDispModel(nn.Module):
     def __init__(self, image_size=None, C_hid=64, phi_in_channels=2, disp_in_channels=3,
                  mask_threshold=1.5, mask_type="hard", mask_softness=0.05, interface_band=0.05,
                  use_disp_residual=False, residual_hidden_channels=32, residual_scale=0.1,
-                 use_fno_refiner=False, fno_width=48, fno_modes_x=16, fno_modes_y=16, fno_refiner_scale=0.1):
+                 use_fno_refiner=False, fno_width=48, fno_modes_x=16, fno_modes_y=16, fno_refiner_scale=0.1,
+                 seq2one_backbone="cnn2d_convgru", seq2one_kwargs=None):
         super().__init__()
         self.mask_threshold = float(mask_threshold)
         self.mask_type = str(mask_type)
         self.mask_softness = float(mask_softness)
         self.interface_band = float(interface_band)
-        self.phi = CNN2D_ConvGRU(
-            image_size=image_size, C_hid=C_hid, in_channels=phi_in_channels, out_channels=1
+        self.seq2one_backbone = str(seq2one_backbone)
+        self.seq2one_kwargs = dict(seq2one_kwargs or {})
+        head_kw = dict(
+            image_size=image_size,
+            C_hid=C_hid,
+            **self.seq2one_kwargs,
         )
-        self.ux = CNN2D_ConvGRU(
-            image_size=image_size, C_hid=C_hid, in_channels=disp_in_channels, out_channels=1
-        )
-        self.uy = CNN2D_ConvGRU(
-            image_size=image_size, C_hid=C_hid, in_channels=disp_in_channels, out_channels=1
-        )
+
+        def _head(in_ch, out_ch=1):
+            return build_seq2one(
+                self.seq2one_backbone,
+                in_channels=in_ch,
+                out_channels=out_ch,
+                **head_kw,
+            )
+
+        self.phi = _head(phi_in_channels, 1)
+        self.ux = _head(disp_in_channels, 1)
+        self.uy = _head(disp_in_channels, 1)
         self.use_fno_refiner = bool(use_fno_refiner)
         self.fno_refiner_scale = float(fno_refiner_scale)
         if self.use_fno_refiner:
@@ -225,9 +237,25 @@ class PhaseDispTrainer(PlotDiagnostics):
         return (channel_mse * weights).sum()
 
     def _build_model(self, image_size):
+        backbone = getattr(self.args, "seq2one_backbone", "cnn2d_convgru")
+        seq2one_kwargs = dict(getattr(self.args, "seq2one_kwargs", None) or {})
+        c_hid = int(self.args.hidden_channels)
+
+        if getattr(self.args, "match_param_budget", False):
+            from param_budget import match_param_budget, reference_budget
+            target = reference_budget(image_size=image_size, c_hid=c_hid)
+            tuned, n_params = match_param_budget(backbone, image_size, c_hid, target)
+            seq2one_kwargs.update(tuned)
+            if "C_hid" in seq2one_kwargs:
+                c_hid = int(seq2one_kwargs.pop("C_hid"))
+            self.args.seq2one_kwargs = seq2one_kwargs
+            self.args.param_budget_target = int(target)
+            self.args.param_count_matched = int(n_params)
+            print(f"Param budget: target={target}, matched={n_params}, kwargs={seq2one_kwargs}")
+
         return PhiConvGRUDispModel(
             image_size=image_size,
-            C_hid=self.args.hidden_channels,
+            C_hid=c_hid,
             phi_in_channels=2,
             disp_in_channels=3,
             mask_threshold=self.args.mask_threshold,
@@ -242,6 +270,8 @@ class PhaseDispTrainer(PlotDiagnostics):
             fno_modes_x=self.args.fno_modes_x,
             fno_modes_y=self.args.fno_modes_y,
             fno_refiner_scale=self.args.fno_refiner_scale,
+            seq2one_backbone=backbone,
+            seq2one_kwargs=seq2one_kwargs,
         ).to(self.device)
 
     def _fit_pod_basis(self, train_ds):
@@ -760,6 +790,39 @@ class PhaseDispTrainer(PlotDiagnostics):
             scores[cid] = {"phi": phi_r2, "ux": ux_r2, "uy": uy_r2, "mean": mean_r2}
         return scores
 
+    def _export_benchmark_metrics(self, model, test_ds, train_ds, history, train_wall_seconds, bounds):
+        from metrics import aggregate_metrics, score_all_configs
+        from models.seq2one_factory import backbone_suite, SUITE_FIXED_COMPONENT
+
+        a = self.args
+        backbone = getattr(a, "seq2one_backbone", "cnn2d_convgru")
+        suite = getattr(a, "benchmark_suite", None) or backbone_suite(backbone)
+        if suite == "both":
+            suite = "spatial"
+        per_config = score_all_configs(model, self.device, test_ds, bounds)
+        agg = aggregate_metrics(per_config)
+        param_count = sum(p.numel() for p in model.parameters())
+        payload = {
+            "suite": suite,
+            "backbone": backbone,
+            "fixed_component": SUITE_FIXED_COMPONENT.get(backbone, "unknown"),
+            "train_config_ids": [int(c) for c in train_ds.config_ids],
+            "test_config_ids": [int(c) for c in test_ds.config_ids],
+            "image_size": int(test_ds.H),
+            "param_count": int(param_count),
+            "param_budget_target": int(getattr(a, "param_budget_target", 0) or 0),
+            "seq2one_kwargs": dict(getattr(a, "seq2one_kwargs", None) or {}),
+            "train_wall_seconds": float(train_wall_seconds),
+            "loss_history": history,
+            "per_config": per_config,
+            "aggregate": agg,
+        }
+        out_path = os.path.join(a.output_dir, "metrics.json")
+        with open(out_path, "w") as f:
+            json.dump(payload, f, indent=2)
+        print(f"Saved benchmark metrics: {out_path}")
+        return out_path
+
     @staticmethod
     def _pick_best_config_id(scores):
         return max(scores.keys(), key=lambda cid: scores[cid]["mean"])
@@ -1050,6 +1113,7 @@ class PhaseDispTrainer(PlotDiagnostics):
 
     def fit(self):
         a = self.args
+        t0 = time.perf_counter()
         if not a.data_root:
             raise ValueError("--data_root is required for training (omit only with --plot_only).")
         train_config_ids = self._parse_config_id_list(a.train_config_ids)
@@ -1270,6 +1334,8 @@ class PhaseDispTrainer(PlotDiagnostics):
                     "mu_param": a.mu_param,
                     "domain_length_x": a.domain_length_x,
                     "domain_length_y": a.domain_length_y,
+                    "seq2one_backbone": getattr(a, "seq2one_backbone", "cnn2d_convgru"),
+                    "seq2one_kwargs": dict(getattr(a, "seq2one_kwargs", None) or {}),
                     }, self.ckpt_path)
 
         with open(os.path.join(a.output_dir, "train_losses.json"), "w") as f:
@@ -1303,7 +1369,9 @@ class PhaseDispTrainer(PlotDiagnostics):
                        "phi_stage_epochs": a.phi_stage_epochs,
                        "disp_stage_epochs": a.disp_stage_epochs,
                        "finetune_epochs": a.finetune_epochs,
-                       "phi_in_channels": 2, "disp_in_channels": 3}, f, indent=2)
+                       "phi_in_channels": 2, "disp_in_channels": 3,
+                       "seq2one_backbone": getattr(a, "seq2one_backbone", "cnn2d_convgru"),
+                       "seq2one_kwargs": dict(getattr(a, "seq2one_kwargs", None) or {})}, f, indent=2)
         self.plot_losses(history, os.path.join(a.output_dir, "loss_plot.png"))
 
         model.load_state_dict(torch.load(self.ckpt_path, map_location=self.device)["model_state_dict"])
@@ -1334,6 +1402,11 @@ class PhaseDispTrainer(PlotDiagnostics):
         self._save_damage_ratio_evolution(
             model, test_ds, a.output_dir, bounds, n_configs=a.damage_ratio_n_configs)
 
+        train_wall_seconds = time.perf_counter() - t0
+        if getattr(a, "export_benchmark_metrics", False):
+            self._export_benchmark_metrics(
+                model, test_ds, train_ds, history, train_wall_seconds, bounds)
+
         print(f"Training complete. Best selection metric (test_phi + test_u_total): {best_metric:.4e}")
         print(f"Best model: {self.ckpt_path}")
 
@@ -1355,6 +1428,11 @@ class PhaseDispTrainer(PlotDiagnostics):
             cfg = json.load(f)
         with open(norm_path) as f:
             norm = json.load(f)
+
+        if cfg.get("seq2one_backbone"):
+            a.seq2one_backbone = cfg["seq2one_backbone"]
+        if cfg.get("seq2one_kwargs"):
+            a.seq2one_kwargs = dict(cfg["seq2one_kwargs"])
 
         print(f"Using device: {self.device}")
         if a.parity_overall_256_only:
@@ -1595,7 +1673,19 @@ if __name__ == "__main__":
                         help="Re-run inference and refresh parity_overall_256_cache.npz (slow; default uses cache).")
     parser.add_argument("--max_samples_per_config", type=int, default=0,
                         help="Optional cap on number of test samples per config in plot_only mode (0 means use all).")
+    parser.add_argument("--seq2one_backbone", type=str, default="cnn2d_convgru",
+                        choices=("cnn2d_convgru", "fno2d_convgru", "deeponet_convgru", "pointnet_convgru",
+                                 "cnn2d_gru", "cnn2d_lstm", "cnn2d_rnn", "cnn2d_ode"),
+                        help="Seq2One backbone for phi/ux/uy heads (benchmark ablations).")
+    parser.add_argument("--match_param_budget", action="store_true",
+                        help="Tune backbone width so total parameter count matches the cnn2d_convgru baseline.")
+    parser.add_argument("--export_benchmark_metrics", action="store_true",
+                        help="Write metrics.json with per-config R2/MAPE and loss history after training.")
+    parser.add_argument("--benchmark_suite", type=str, default="",
+                        choices=("", "spatial", "temporal"),
+                        help="Optional suite label recorded in metrics.json.")
     args = parser.parse_args()
+    args.seq2one_kwargs = {}
     torch.manual_seed(args.seed); np.random.seed(args.seed)
     trainer = PhaseDispTrainer(args)
     if args.plot_only:

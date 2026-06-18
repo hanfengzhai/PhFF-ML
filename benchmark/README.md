@@ -1,0 +1,84 @@
+# Architecture benchmark (spatial / temporal)
+
+Compare phase-field surrogate backbones on **256×256** data with identical training
+hyperparameters. Train configs **1–50**; evaluate configs **51–100**.
+
+## Suites
+
+| Suite | Varies | Fixed |
+|-------|--------|-------|
+| **spatial** | CNN2D, FNO2D, DeepONet, PointNet spatial encoders/decoders | ConvGRU temporal core |
+| **temporal** | ConvGRU, GRU, LSTM, RNN, neural ODE | CNN2D encoder/decoder |
+
+Parameter counts are matched to the `cnn2d_convgru` baseline (±5%) via
+`--match_param_budget`.
+
+## Prerequisites
+
+- `examples/ResultsDir_random_cracks/config_001` … `config_100` with `step_data.npz`
+  and `phase_evolution.npz`
+- PyTorch
+- `torchdiffeq` (only for `cnn2d_ode` temporal runs)
+
+## Run locally
+
+```bash
+# Full benchmark (both suites, 100 epochs each)
+python3 benchmark/train_suite.py --device cuda
+
+# One suite, dry-run commands
+python3 benchmark/train_suite.py --suite spatial --dry_run
+
+# Single backbone via production trainer (backward-compatible defaults unchanged)
+cd machine_learning
+python3 ml/train_convgru.py \
+  --data_root ../examples/ResultsDir_random_cracks \
+  --output_dir ../benchmark/results/spatial/fno2d_convgru \
+  --train_first_config 1 --train_last_config 50 \
+  --test_first_config 51 --test_last_config 100 \
+  --seq2one_backbone fno2d_convgru \
+  --match_param_budget --export_benchmark_metrics \
+  --schedule_mode phi_then_disp --mask_type sigmoid \
+  --batch_size 1 --n_epochs 100
+```
+
+## Outputs
+
+Per run under `benchmark/results/{suite}/{backbone}/`:
+
+- `metrics.json` — per-config R² & MAPE (φ, u_x, u_y), aggregates, loss history, train wall time
+- `train_losses.json`, `models/best_convgru.pth`, parity/loss plots (same as production trainer)
+
+Aggregate comparison plots:
+
+```bash
+python3 benchmark/aggregate_metrics.py
+```
+
+Writes `benchmark/results/aggregate/{spatial,temporal}_{r2,mape,train_time}.png`.
+
+## SLURM
+
+Submit from **repo root** (see [`benchmark/submit/README.md`](submit/README.md)):
+
+```bash
+# Both suites
+sbatch benchmark/submit/mc3/run_benchmark.sh
+CONDA_ENV=torch_env sbatch benchmark/submit/sherlock/run_benchmark.sh
+sbatch -A marlowe-m000233 -p preempt benchmark/submit/marlowe/run_benchmark.sh
+
+# One suite
+sbatch benchmark/submit/mc3/run_spatial_benchmark.sh
+sbatch benchmark/submit/sherlock/run_temporal_benchmark.sh
+
+# Back-compat (PHFF_CLUSTER=mc3|sherlock|marlowe)
+PHFF_CLUSTER=sherlock sbatch benchmark/submit/run_benchmark.sh
+```
+
+Cluster guides: [`doc/instructions/benchmark.md`](../doc/instructions/benchmark.md),
+[`doc/instructions/train_convgru.md`](../doc/instructions/train_convgru.md).
+
+## Backward compatibility
+
+Default `train_convgru.py` behaviour is unchanged (`--seq2one_backbone cnn2d_convgru`,
+test configs 51–55). Benchmark flags are opt-in only.

@@ -23,6 +23,10 @@ machine_learning/results_*/
 machine_learning/results_convgru/
 machine_learning/results_convgru_phys_informed/
 
+# Benchmark artifacts (metrics, checkpoints, plots)
+benchmark/results/
+benchmark/bash_logs/
+
 # Large dataset directories (too big for GitHub)
 machine_learning/dataset_phase_images/
 machine_learning/dataset_boundary_conditions/

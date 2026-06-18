@@ -1,13 +1,33 @@
 # Cluster instructions (PhFF-GeoMat)
 
-Copy-paste guides for running the **CNN2D–ConvGRU** surrogate on Stanford HPC clusters.
+Two guides cover HPC workflows on **MC3**, **Sherlock**, and **Marlowe**:
 
-| Cluster  | Guide | Submit wrappers |
-|----------|-------|-----------------|
-| MC3      | [mc3.md](mc3.md) | `machine_learning/submit/mc3/` |
-| Sherlock | [sherlock.md](sherlock.md) | `machine_learning/submit/sherlock/` |
-| Marlowe  | [marlowe.md](marlowe.md) | `machine_learning/submit/marlowe/` |
+| Guide | Purpose |
+|-------|---------|
+| [**train_convgru.md**](train_convgru.md) | Train the proposed **CNN2D–ConvGRU** surrogate (production model) |
+| [**benchmark.md**](benchmark.md) | Run **architecture benchmark** evaluations (spatial / temporal suites) |
 
-**Always `cd machine_learning` before `sbatch`.** Job logic is shared in `machine_learning/submit/common/`; cluster scripts differ only in SBATCH headers and environment bootstrap.
+### Quick links
 
-More detail on submit layout: [`machine_learning/submit/README.md`](../../machine_learning/submit/README.md).
+| Task | Submit from | Wrapper example |
+|------|-------------|-----------------|
+| Train ConvGRU | `machine_learning/` | `sbatch submit/mc3/train_model.sh` |
+| Benchmark suites | repo root | `sbatch benchmark/submit/mc3/run_benchmark.sh` |
+
+### Cluster wrappers
+
+| Cluster | ConvGRU training | Benchmark eval |
+|---------|------------------|----------------|
+| MC3 | `machine_learning/submit/mc3/` | `benchmark/submit/mc3/` |
+| Sherlock | `machine_learning/submit/sherlock/` | `benchmark/submit/sherlock/` |
+| Marlowe | `machine_learning/submit/marlowe/` | `benchmark/submit/marlowe/` |
+
+Shared job logic: `machine_learning/submit/common/` and `benchmark/submit/common/`.
+
+### Legacy per-cluster pages
+
+These redirect to the guides above:
+
+- [mc3.md](mc3.md) — MC3 notes
+- [sherlock.md](sherlock.md) — Sherlock notes
+- [marlowe.md](marlowe.md) — Marlowe notes

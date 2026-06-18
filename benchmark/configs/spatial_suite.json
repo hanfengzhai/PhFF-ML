@@ -1,0 +1,10 @@
+{
+  "suite": "spatial",
+  "description": "Compare spatial backbones with fixed ConvGRU temporal core.",
+  "backbones": [
+    "cnn2d_convgru",
+    "fno2d_convgru",
+    "deeponet_convgru",
+    "pointnet_convgru"
+  ]
+}

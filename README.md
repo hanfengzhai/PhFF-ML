@@ -99,9 +99,8 @@ python3 examples/run/gen_random_cracks.py
 cd machine_learning && sbatch submit/mc3/train_model.sh
 ```
 
-Cluster-specific steps: [`doc/instructions/mc3.md`](doc/instructions/mc3.md),
-[`doc/instructions/sherlock.md`](doc/instructions/sherlock.md),
-[`doc/instructions/marlowe.md`](doc/instructions/marlowe.md).
+Cluster guides: [`doc/instructions/train_convgru.md`](doc/instructions/train_convgru.md) (production training),
+[`doc/instructions/benchmark.md`](doc/instructions/benchmark.md) (architecture benchmark eval).
 
 ## Contact
 

@@ -1,5 +1,7 @@
 import torch, torch.nn as nn
 
+from models.benchmark.cnn2d_blocks import build_cnn2d_decoder, build_cnn2d_encoder
+
 
 class ConvGRUCell(nn.Module):
     """Convolutional GRU cell on spatial feature maps."""
@@ -36,15 +38,9 @@ class CNN2D_ConvGRU(nn.Module):
         self.C_out = out_channels if out_channels is not None else in_channels
         if image_size is not None:
             assert image_size % 2 == 0, f"image_size hint must be even, got {image_size}"
-        self.encoder = nn.Sequential(
-            nn.Conv2d(self.C_in, 32, 3, 1, 1), nn.GroupNorm(8, 32), nn.ReLU(inplace=True),
-            nn.Conv2d(32, C_hid, 3, 2, 1), nn.GroupNorm(8, C_hid), nn.ReLU(inplace=True),
-            nn.Conv2d(C_hid, C_hid, 3, 1, 1), nn.GroupNorm(8, C_hid), nn.ReLU(inplace=True))
+        self.encoder = build_cnn2d_encoder(self.C_in, C_hid)
         self.convgru_cell = ConvGRUCell(C_hid, C_hid, 3, 1)
-        self.decoder = nn.Sequential(
-            nn.ConvTranspose2d(C_hid, 32, 2, 2), nn.GroupNorm(8, 32), nn.ReLU(inplace=True),
-            nn.Conv2d(32, 16, 3, padding=1), nn.GroupNorm(8, 16), nn.ReLU(inplace=True),
-            nn.Conv2d(16, self.C_out, 3, padding=1))
+        self.decoder = build_cnn2d_decoder(C_hid, self.C_out)
 
     @staticmethod
     def _align_hidden(hidden, x_enc):

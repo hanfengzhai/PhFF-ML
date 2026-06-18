@@ -1,6 +1,7 @@
 # SLURM submit scripts (PhFF-GeoMat ConvGRU)
 
-Copy-paste cluster guides: [`doc/instructions/`](../../doc/instructions/) (`mc3.md`, `sherlock.md`, `marlowe.md`).
+Copy-paste cluster guides: [`doc/instructions/train_convgru.md`](../../doc/instructions/train_convgru.md) (training),
+[`doc/instructions/benchmark.md`](../../doc/instructions/benchmark.md) (benchmark eval).
 
 **Always `cd machine_learning` before `sbatch`.** Slurm copies the job script to a spool path, so shared helpers are sourced via `SLURM_SUBMIT_DIR` — not `dirname "$0"`.
 
