@@ -16,7 +16,7 @@ boundary displacement, cracks nucleate, propagate, branch, and coalesce. The
 reference physics minimizes an Ambrosio–Tortorelli (AT2) energy with elastic
 degradation $g(\phi)=(1-\phi)^2$:
 
-$$\Psi(\mathbf{u},\phi) = \int_{\Omega} (1-\phi)^2\,\psi(\mathbf{u})\,\mathrm{d}\Omega + G_c \int_{\Omega} \left( \frac{1}{2\ell}\,\phi^2 + \frac{\ell}{2}\,|\nabla\phi|^2 \right) \mathrm{d}\Omega$$
+$$\Psi(\mathbf{u}, \phi) = \int_{\Omega} (1-\phi)^2 \psi(\mathbf{u}) \, \mathrm{d}\Omega + G_c \int_{\Omega} \left( \frac{1}{2\ell} \phi^2 + \frac{\ell}{2} |\nabla\phi|^2 \right) \mathrm{d}\Omega$$
 
 where $G_c$ is the critical fracture energy, $\ell$ the regularization length, and
 $\psi(\mathbf{u})$ a tension-type elastic energy density (no damage under
@@ -34,7 +34,7 @@ trajectories form the training data.
 Full FEM rollouts are accurate but expensive to repeat for many crack layouts or
 load paths. We learn a one-step map
 
-$$\big(\hat{\phi}_{k+1},\,\hat{u}_{x,k+1},\,\hat{u}_{y,k+1}\big) = f_\theta\!\left(\mathcal{T}_k,\;\mathbf{u}^{\mathrm{sparse}}_k\right)$$
+$$(\hat{\phi}_{k+1}, \hat{u}_{x,k+1}, \hat{u}_{y,k+1}) = f_\theta(\mathcal{T}_k, \mathbf{u}^{\mathrm{sparse}}_k)$$
 
 where $\mathcal{T}_k$ is a **10-step history** of past fields and
 $\mathbf{u}^{\mathrm{sparse}}_k$ is the present displacement downsampled to a
@@ -46,7 +46,7 @@ encode each frame, propagate features through a convolutional GRU, and decode th
 next full-resolution field. Fields are shifted/normalized to $[1,2]$ via
 $\phi'=\phi+1$ and per-step displacement scaling. Training minimizes
 
-$$\mathcal{L}_\phi = \big\lVert \hat{\phi}' - \phi' \big\rVert_2^2, \qquad \mathcal{L}_u = w_s\,\lVert\hat{\mathbf{u}}-\mathbf{u}\rVert^2 + \gamma_{\mathrm{frac}}\,\langle f(\phi')\,(\hat{\mathbf{u}}-\bar{u})^2\rangle$$
+$$\mathcal{L}_\phi = \lVert \hat{\phi}' - \phi' \rVert_2^2 \qquad \mathcal{L}_u = w_s \lVert \hat{\mathbf{u}} - \mathbf{u} \rVert^2 + \gamma_{\mathrm{frac}} \langle f(\phi') (\hat{\mathbf{u}} - \bar{u})^2 \rangle$$
 
 with soft masks derived from $\phi'$ so open cracks carry no spurious
 displacement. At deployment, predictions are rolled out **autoregressively**:
