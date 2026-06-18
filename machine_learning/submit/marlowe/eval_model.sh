@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/bin/sh
 #SBATCH --job-name=EvalPhaseDispGRU
 #SBATCH --output=bash_logs/marlowe/EvalPhaseDispGRU_%j.out
 #SBATCH --error=bash_logs/marlowe/EvalPhaseDispGRU_%j.err
@@ -8,29 +8,20 @@
 #SBATCH --gres=gpu:1
 #SBATCH --mem=16G
 #SBATCH --time=01:00:00
-# Optional Marlowe settings (uncomment and set as needed):
-##SBATCH --partition=<marlowe_gpu_partition>
-##SBATCH --account=<your_marlowe_allocation>
+#SBATCH --partition=preempt
+#SBATCH --account=marlowe-m000233
+#
+# Usage: cd machine_learning && sbatch submit/marlowe/eval_model.sh
 
-set -e
-
-# Resolve to machine_learning/ regardless of submit location.
-ML_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-cd "$ML_DIR" || exit 1
-mkdir -p bash_logs/marlowe
-
-OUTPUT_DIR="${OUTPUT_DIR:-./results_convgru}"
-EVAL_CONFIG_ID="${EVAL_CONFIG_ID:-51}"
-DEVICE="${DEVICE:-cuda}"
-PYTHON_BIN="${PYTHON_BIN:-python3}"
-
-echo "===================================================================="
-echo "MARLOWE EVAL: REGENERATE CONVGRU VISUALIZATIONS"
-echo "===================================================================="
-echo "Working dir : $ML_DIR"
-echo "Output dir  : $OUTPUT_DIR"
-echo "Eval config : $EVAL_CONFIG_ID"
-echo "Device      : $DEVICE"
-echo "===================================================================="
-
-"$PYTHON_BIN" ml/train_convgru.py --plot_only --output_dir "$OUTPUT_DIR" --eval_config_id "$EVAL_CONFIG_ID" --device "$DEVICE"
+SUBMIT_MACHINE=marlowe
+if [ -n "${SLURM_SUBMIT_DIR:-}" ]; then
+    . "${SLURM_SUBMIT_DIR}/submit/common/source_common.sh"
+    . "${SLURM_SUBMIT_DIR}/submit/marlowe/_defaults.sh"
+else
+    . "$(dirname "$0")/../common/source_common.sh"
+    . "$(dirname "$0")/_defaults.sh"
+fi
+submit_resolve_paths || exit 1
+submit_bootstrap_env || exit 1
+submit_python_exe
+. "${ML_DIR}/submit/common/eval_model_run.sh"
