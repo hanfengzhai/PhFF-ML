@@ -14,6 +14,7 @@ data_geomat/data_sources/phase_dict_3D_*.pkl
 __pycache__/
 *.npz
 *.npy
+*.json
 
 # Large dataset directories (too big for GitHub)
 machine_learning/dataset_phase_images/
