@@ -1,0 +1,14 @@
+---
+description: Never add Cursor as git commit co-author
+alwaysApply: true
+---
+
+# Git commits — no Cursor co-author
+
+When creating git commits in this repository:
+
+- Do **not** add `Co-authored-by` trailers for Cursor, Cursor Agent, or `cursoragent`.
+- Do **not** pass `--trailer "Co-authored-by:..."` with any Cursor-related identity.
+- Commit messages must list only the human author(s) of the change.
+
+The repo enforces this via `.githooks/prepare-commit-msg` (strips Cursor trailers) and `.githooks/commit-msg` (rejects any that remain). Install with `scripts/install-git-hooks.sh`.

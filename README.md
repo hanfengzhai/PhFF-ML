@@ -16,19 +16,13 @@ boundary displacement, cracks nucleate, propagate, branch, and coalesce. The
 reference physics minimizes an Ambrosio–Tortorelli (AT2) energy with elastic
 degradation $g(\phi)=(1-\phi)^2$:
 
-$$
-\Psi(\mathbf{u},\phi)
-= \int_{\Omega} (1-\phi)^2\,\psi(\mathbf{u})\,\mathrm{d}\Omega
-+ G_c \int_{\Omega} \left( \frac{1}{2\ell}\,\phi^2 + \frac{\ell}{2}\,|\nabla\phi|^2 \right) \mathrm{d}\Omega ,
-$$
+$$\Psi(\mathbf{u},\phi) = \int_{\Omega} (1-\phi)^2\,\psi(\mathbf{u})\,\mathrm{d}\Omega + G_c \int_{\Omega} \left( \frac{1}{2\ell}\,\phi^2 + \frac{\ell}{2}\,|\nabla\phi|^2 \right) \mathrm{d}\Omega$$
 
 where $G_c$ is the critical fracture energy, $\ell$ the regularization length, and
 $\psi(\mathbf{u})$ a tension-type elastic energy density (no damage under
 compression). Irreversibility is enforced by a history field
 
-$$
-H(\mathbf{x},t) = \max_{\tau \le t} \psi\big(\mathbf{u}(\mathbf{x},\tau)\big),
-$$
+$$H(\mathbf{x},t) = \max_{\tau \le t} \psi\big(\mathbf{u}(\mathbf{x},\tau)\big)$$
 
 which prevents crack healing. At each quasi-static load step, a **staggered FEM
 solve** alternates the displacement and phase-field weak forms until convergence,
@@ -40,10 +34,7 @@ trajectories form the training data.
 Full FEM rollouts are accurate but expensive to repeat for many crack layouts or
 load paths. We learn a one-step map
 
-$$
-\big(\hat{\phi}_{k+1},\,\hat{u}_{x,k+1},\,\hat{u}_{y,k+1}\big)
-= f_\theta\!\left(\mathcal{T}_k,\;\mathbf{u}^{\mathrm{sparse}}_k\right),
-$$
+$$\big(\hat{\phi}_{k+1},\,\hat{u}_{x,k+1},\,\hat{u}_{y,k+1}\big) = f_\theta\!\left(\mathcal{T}_k,\;\mathbf{u}^{\mathrm{sparse}}_k\right)$$
 
 where $\mathcal{T}_k$ is a **10-step history** of past fields and
 $\mathbf{u}^{\mathrm{sparse}}_k$ is the present displacement downsampled to a
@@ -55,12 +46,7 @@ encode each frame, propagate features through a convolutional GRU, and decode th
 next full-resolution field. Fields are shifted/normalized to $[1,2]$ via
 $\phi'=\phi+1$ and per-step displacement scaling. Training minimizes
 
-$$
-\mathcal{L}_\phi = \big\lVert \hat{\phi}' - \phi' \big\rVert_2^2,
-\qquad
-\mathcal{L}_u = \text{mask-weighted MSE on } \mathbf{u}
-+ \gamma_{\mathrm{frac}}\,\text{penalty inside cracks},
-$$
+$$\mathcal{L}_\phi = \big\lVert \hat{\phi}' - \phi' \big\rVert_2^2, \qquad \mathcal{L}_u = w_s\,\lVert\hat{\mathbf{u}}-\mathbf{u}\rVert^2 + \gamma_{\mathrm{frac}}\,\langle f(\phi')\,(\hat{\mathbf{u}}-\bar{u})^2\rangle$$
 
 with soft masks derived from $\phi'$ so open cracks carry no spurious
 displacement. At deployment, predictions are rolled out **autoregressively**:
@@ -68,9 +54,7 @@ each $(\hat{\phi}_{k+1},\hat{\mathbf{u}}_{k+1})$ feeds $\mathcal{T}_{k+1}$ for
 the next load step without calling the variational solver. Global fracture
 progress is tracked by the damage ratio
 
-$$
-\eta(t)=\frac{\sum_{\mathbf{x}\in\Omega}\phi(\mathbf{x},t)}{\sum_{\mathbf{x}\in\Omega}\bigl(1-\phi(\mathbf{x},t)\bigr)}.
-$$
+$$\eta(t)=\frac{\sum_{\mathbf{x}\in\Omega}\phi(\mathbf{x},t)}{\sum_{\mathbf{x}\in\Omega}\bigl(1-\phi(\mathbf{x},t)\bigr)}$$
 
 The networks are fully convolutional (same weights at $256\times256$ and
 $512\times512$) and trained in stages on FEniCS ensembles

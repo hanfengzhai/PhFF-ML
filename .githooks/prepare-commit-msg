@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Strip Cursor / cursoragent Co-authored-by trailers before commit-msg runs.
+set -euo pipefail
+
+msg_file="${1:?commit message file}"
+
+tmp="$(mktemp)"
+grep -Eiv '^Co-authored-by:.*(cursor|cursoragent|cursor\.com)' "$msg_file" >"$tmp" || true
+mv "$tmp" "$msg_file"

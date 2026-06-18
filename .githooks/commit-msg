@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Reject commits that credit Cursor / cursoragent as co-author.
+set -euo pipefail
+
+msg_file="${1:?commit message file}"
+
+if grep -Eiq '^Co-authored-by:.*(cursor|cursoragent|cursor\.com)' "$msg_file"; then
+  echo 'commit-msg hook: Co-authored-by Cursor/cursoragent is not allowed.' >&2
+  echo 'Remove the Co-authored-by trailer and commit again.' >&2
+  exit 1
+fi
