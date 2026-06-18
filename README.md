@@ -34,12 +34,12 @@ trajectories form the training data.
 Full FEM rollouts are accurate but expensive to repeat for many crack layouts or
 load paths. We learn a one-step map
 
-$$(\hat{\phi}_{k+1}, \hat{u}_{x,k+1}, \hat{u}_{y,k+1}) = f_\theta(\mathcal{T}_k, \mathbf{u}^{\mathrm{sparse}}_k)$$
+$$(\hat{\phi}_{k+1}, \hat{u}_{x,k+1}, \hat{u}_{y,k+1}) = f_{\theta}(\mathcal{T}_k, \mathbf{u}^{\mathrm{sparse}}_k)$$
 
-where $\mathcal{T}_{k}$ is a **10-step history** of past fields and
-$\mathbf{u}^{\mathrm{sparse}}$ at step $k$ is the present displacement downsampled to a
-$32 \times 32$ sensor grid (then upsampled), mimicking sparse DIC or strain-gauge
-data. The current $\phi_{k}$ is **masked out** at inference.
+where 𝒯<sub>k</sub> is a **10-step history** of past fields and
+**u**<sup>sparse</sup><sub>k</sub> is the present displacement at step *k*, downsampled to a
+32×32 sensor grid (then upsampled), mimicking sparse DIC or strain-gauge data.
+The current φ<sub>k</sub> is **masked out** at inference.
 
 Three independent **CNN2D–ConvGRU** networks (one each for $\phi$, $u_{x}$, $u_{y}$)
 encode each frame, propagate features through a convolutional GRU, and decode the
