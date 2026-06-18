@@ -3,6 +3,7 @@
 #SBATCH --output=../benchmark/bash_logs/sherlock/BenchAll_%j.out
 #SBATCH --error=../benchmark/bash_logs/sherlock/BenchAll_%j.err
 #SBATCH --partition=gpu
+#SBATCH --constraint=GPU_SKU:L40S
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=4

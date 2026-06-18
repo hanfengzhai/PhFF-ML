@@ -13,6 +13,10 @@ hyperparameters. Train configs **1–50**; evaluate configs **51–100**.
 Parameter counts are matched to the `cnn2d_convgru` baseline (±5%) via
 `--match_param_budget`.
 
+**Hardware:** Architecture comparisons (especially `train_wall_seconds`) assume a
+single **NVIDIA L40S** GPU. MC3 jobs use partition `gpu-L40S`; Sherlock jobs add
+`--constraint=GPU_SKU:L40S`. Marlowe has H100 only — use MC3 or Sherlock for timing.
+
 ## Prerequisites
 
 - `examples/ResultsDir_random_cracks/config_001` … `config_100` with `step_data.npz`
@@ -46,7 +50,7 @@ python3 ml/train_convgru.py \
 
 Per run under `benchmark/results/{suite}/{backbone}/`:
 
-- `metrics.json` — per-config R² & MAPE (φ, u_x, u_y), aggregates, loss history, train wall time
+- `metrics.json` — per-config R² & MAPE (φ, u_x, u_y), aggregates, loss history, train wall time, `gpu_name`
 - `train_losses.json`, `models/best_convgru.pth`, parity/loss plots (same as production trainer)
 
 Aggregate comparison plots:

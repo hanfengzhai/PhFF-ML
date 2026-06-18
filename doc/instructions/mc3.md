@@ -16,4 +16,4 @@ sbatch benchmark/submit/mc3/run_benchmark.sh
 ```
 
 Logs: `machine_learning/bash_logs/` (training), `benchmark/bash_logs/` (benchmark).  
-Partition: `gpu-ampere`.
+Partition: `gpu-L40S`.

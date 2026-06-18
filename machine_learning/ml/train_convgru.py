@@ -802,10 +802,15 @@ class PhaseDispTrainer(PlotDiagnostics):
         per_config = score_all_configs(model, self.device, test_ds, bounds)
         agg = aggregate_metrics(per_config)
         param_count = sum(p.numel() for p in model.parameters())
+        gpu_name = None
+        if self.device.type == "cuda" and torch.cuda.is_available():
+            gpu_name = torch.cuda.get_device_name(self.device)
         payload = {
             "suite": suite,
             "backbone": backbone,
             "fixed_component": SUITE_FIXED_COMPONENT.get(backbone, "unknown"),
+            "comparison_gpu": "L40S",
+            "gpu_name": gpu_name,
             "train_config_ids": [int(c) for c in train_ds.config_ids],
             "test_config_ids": [int(c) for c in test_ds.config_ids],
             "image_size": int(test_ds.H),

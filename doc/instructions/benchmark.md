@@ -10,6 +10,7 @@ while holding the other component fixed. Uses the same training algorithm and
 | Eval configs | **51–100** (all held-out simulations) |
 | Parameter budget | Matched to `cnn2d_convgru` baseline (±5%) |
 | Metrics | Per-config R² & MAPE (φ, u_x, u_y), loss history, train wall time |
+| Comparison GPU | **NVIDIA L40S** (MC3 `gpu-L40S`; Sherlock `GPU_SKU:L40S`) |
 
 Submit wrappers: `benchmark/submit/{mc3,sherlock,marlowe}/`  
 Shared job bodies: `benchmark/submit/common/*_run.sh`
@@ -70,7 +71,7 @@ sbatch benchmark/submit/mc3/run_temporal_benchmark.sh
 ```
 
 Logs: `benchmark/bash_logs/BenchAll_<jobid>.out`  
-Partition: `gpu-ampere`, time limit 100 days.
+Partition: `gpu-L40S`, time limit 100 days.
 
 ### Sherlock
 
@@ -81,7 +82,7 @@ sbatch benchmark/submit/sherlock/run_benchmark.sh
 ```
 
 Logs: `benchmark/bash_logs/sherlock/BenchAll_<jobid>.out`  
-Partition: `gpu`, 32G RAM, 1 GPU, 100 h default.
+Partition: `gpu` with `--constraint=GPU_SKU:L40S`, 32G RAM, 1 GPU, 100 h default.
 
 Longer jobs: `sbatch --time=200:00:00 benchmark/submit/sherlock/run_benchmark.sh`
 
@@ -101,6 +102,9 @@ sbatch -A marlowe-m000233 -p preempt benchmark/submit/marlowe/run_benchmark.sh
 ```
 
 Logs: `benchmark/bash_logs/marlowe/BenchAll_<jobid>.out`
+
+Marlowe provides **H100** GPUs only (no L40S). Use MC3 or Sherlock submit scripts when
+comparing `train_wall_seconds` across backbones; Marlowe is fine for accuracy-only runs.
 
 ---
 
@@ -122,7 +126,7 @@ Per backbone under `benchmark/results/{suite}/{backbone}/`:
 
 | File | Contents |
 |------|----------|
-| `metrics.json` | Per-config R²/MAPE, aggregates, `train_wall_seconds`, loss history |
+| `metrics.json` | Per-config R²/MAPE, aggregates, `train_wall_seconds`, `gpu_name`, loss history |
 | `train_losses.json` | Epoch-wise losses (same keys as production trainer) |
 | `models/best_convgru.pth` | Best checkpoint |
 | `loss_plot.png`, parity plots | Standard training diagnostics |

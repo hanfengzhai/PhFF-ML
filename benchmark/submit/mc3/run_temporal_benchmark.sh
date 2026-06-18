@@ -3,7 +3,7 @@
 #SBATCH --output=../benchmark/bash_logs/BenchTemporal_%j.out
 #SBATCH --error=../benchmark/bash_logs/BenchTemporal_%j.err
 #SBATCH --nodes=1
-#SBATCH --partition=gpu-ampere
+#SBATCH --partition=gpu-L40S
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=4
 #SBATCH --time=100-00:00:00

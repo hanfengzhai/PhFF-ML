@@ -84,6 +84,27 @@ bench_submit_bootstrap_env() {
     return 0
 }
 
+bench_submit_gpu_name() {
+    if command -v nvidia-smi >/dev/null 2>&1; then
+        nvidia-smi --query-gpu=name --format=csv,noheader 2>/dev/null | head -1
+    fi
+}
+
+bench_submit_log_gpu() {
+    gpu_name="$(bench_submit_gpu_name)"
+    if [ -n "${gpu_name}" ]; then
+        echo "GPU         : ${gpu_name}"
+        case "${gpu_name}" in
+            *[Ll]40[Ss]*) ;;
+            *)
+                echo "WARNING: benchmark comparisons assume NVIDIA L40S; got: ${gpu_name}" >&2
+                ;;
+        esac
+    else
+        echo "GPU         : (nvidia-smi unavailable)"
+    fi
+}
+
 bench_log_header() {
     title="$1"
     echo "===================================================================="
@@ -98,5 +119,6 @@ bench_log_header() {
     echo "Results     : ${BENCHMARK_RESULTS_ROOT}"
     echo "Suite       : ${BENCHMARK_SUITE}"
     echo "Device      : ${DEVICE}"
+    bench_submit_log_gpu
     echo "===================================================================="
 }

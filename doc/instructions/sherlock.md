@@ -18,4 +18,5 @@ sbatch benchmark/submit/sherlock/run_benchmark.sh
 ```
 
 Logs: `machine_learning/bash_logs/sherlock/`, `benchmark/bash_logs/sherlock/`.  
+Benchmark partition: `gpu` with `--constraint=GPU_SKU:L40S`.  
 Modules: see `machine_learning/submit/sherlock/load_modules.sh`.

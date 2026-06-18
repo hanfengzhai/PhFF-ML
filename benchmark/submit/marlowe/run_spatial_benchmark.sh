@@ -2,6 +2,7 @@
 #SBATCH --job-name=BenchSpatial
 #SBATCH --output=../benchmark/bash_logs/marlowe/BenchSpatial_%j.out
 #SBATCH --error=../benchmark/bash_logs/marlowe/BenchSpatial_%j.err
+# Marlowe has H100 GPUs only (no L40S). Use MC3 or Sherlock for comparable wall-time.
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=8

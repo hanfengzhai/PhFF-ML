@@ -36,11 +36,11 @@ benchmark/submit/
 
 ## Cluster defaults
 
-| Cluster | Partition | Time | Logs |
-|---------|-----------|------|------|
-| MC3 | `gpu-ampere` | 100 days | `benchmark/bash_logs/` |
-| Sherlock | `gpu` | 100 h | `benchmark/bash_logs/sherlock/` |
-| Marlowe | `preempt` | 100 h | `benchmark/bash_logs/marlowe/` |
+| Cluster | Partition | GPU | Time | Logs |
+|---------|-----------|-----|------|------|
+| MC3 | `gpu-L40S` | L40S | 100 days | `benchmark/bash_logs/` |
+| Sherlock | `gpu` + `GPU_SKU:L40S` | L40S | 100 h | `benchmark/bash_logs/sherlock/` |
+| Marlowe | `preempt` | H100 only (not for wall-time comparison) | 100 h | `benchmark/bash_logs/marlowe/` |
 
 ## Environment variables
 

@@ -18,4 +18,5 @@ sbatch -A marlowe-m000233 -p preempt benchmark/submit/marlowe/run_benchmark.sh
 Scratch overrides: `MARLOWE_DATA_ROOT`, `MARLOWE_BENCHMARK_RESULTS_ROOT` (see guides).
 
 Logs: `machine_learning/bash_logs/marlowe/`, `benchmark/bash_logs/marlowe/`.  
+Marlowe has H100 only — use MC3/Sherlock benchmark scripts for L40S wall-time comparison.  
 Default conda env: `torch_env` (`machine_learning/submit/env/marlowe.sh`).
