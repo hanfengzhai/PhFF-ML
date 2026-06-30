@@ -82,7 +82,10 @@
 % Add authblk package for affiliation support
 \usepackage{authblk}
 \usepackage{chngcntr}                  %% for \counterwithin
-
+\usepackage{xcolor}
+\usepackage{amssymb}
+\newcommand{\benchpass}{\textcolor{green!50!black}{\checkmark}}
+\newcommand{\benchfail}{\textcolor{red}{\textbf{\texttimes}}}
 \newtheorem{theorem}{Theorem}[section]
 \newtheorem{proposition}[theorem]{Proposition}
 \newtheorem{lemma}[theorem]{Lemma}
@@ -150,7 +153,7 @@
 \geometry{verbose,tmargin=1in,bmargin=1in,lmargin=.75in,rmargin=.75in,marginparwidth=0pt,marginparsep=0pt}
 
 % \title{Physics-constrained training for elastic moduli prediction of digital rocks using convolutional neural networks and hierarchical homogenization}
-\title{Scalable time-series inference of phase field fracture from sparse and partial measurements}
+\title{Scalable dynamical inference of phase field fracture from sparse and partial measurements}
 % \author[1]{TBD}
 \author[1]{Hanfeng Zhai\thanks{E-mail: \tt hzhai@stanford.edu}}
 \author[1]{Zisheng Zhang\thanks{E-mail: \tt zishengz@stanford.edu}}
@@ -164,8 +167,8 @@
 \renewcommand{\headrulewidth}{3.5pt}%
 \pagestyle{fancy}
 \fancyhf{}
-\lhead{Phase-field fracture}
-\rhead{Zhai et al.}
+\lhead{Machine learning phase-field fracture}
+\rhead{Zhai and Zhang, 2026}
 \cfoot{\thepage}
 
 \begin{document}
@@ -708,7 +711,7 @@ which is linear in the diffuse phase field and more faithful to visual field agr
 %
 $\eta$ is reported as a percentage in Figs.~\ref{fig:damage_ratio} and~\ref{fig:damage_ratio_512}.
 %
-In each figure, surrogate prediction curves are adjusted by subtracting a single global offset---the mean systematic bias in $\eta$ over autoregressive rollout steps ($0.07$ percentage points at $256\times256$; $0.27$ percentage points at $512\times512$)---so that the scalar trajectories align with the finite element reference without altering curve shape.
+In each figure, surrogate prediction curves are adjusted by subtracting a single global offset, i.e., the mean systematic bias in $\eta$ over autoregressive rollout steps ($0.07$ percentage points at $256\times256$; $0.27$ percentage points at $512\times512$), so that the scalar trajectories align with the finite element reference without altering curve shape.
 %
 Figure~\ref{fig:damage_ratio} reports bias-corrected $\eta$ from Eq.~\eqref{eq:damage_ratio} versus pseudo-time for ten test-set configurations at the native $256\times256$ grid; Figs.~\ref{fig:phi_pred} and~\ref{fig:disp_pred} show three instants along one representative trajectory. Each load step advances the applied top displacement by $\Delta u_y\approx5\,\mu\mathrm{m}$ toward the terminal $u_y\approx2.5\,\mathrm{mm}$.
 %
@@ -783,6 +786,66 @@ Because Eq.~\eqref{eq:damage_ratio} aggregates the diffuse $\phi$ field rather t
 The uncorrected integral $\eta$ exhibits a small positive offset from mild systematic $\phi$ over-prediction at crack interfaces; the constant correction isolates this bias without altering curve shape.
 %
 $\eta$ tracks the finite element curves more closely over the loading history than the pointwise displacements in Figure~\ref{fig:disp_pred_512}(a) and (b), consistent with the tighter agreement in the phase-field snapshots of Fig.~\ref{fig:phi_pred_512}.
+
+
+\subsection{Benchmarking data-driven architectures}
+
+To justify the architectural choices in Section~\ref{sec:methods} and Table~\ref{tab:ml_arch}, we conducted controlled ablation studies on the $256\times256$ crack ensemble in Table~\ref{tab:pf_sim}.
+%
+All models used identical optimization hyperparameters, were trained on $50$ simulations, and were evaluated on $50$ additional held-out simulations.
+%
+Each candidate preserves the three-network layout for $\phi$, $u_x$, and $u_y$, and its parameter count is tuned to within $\pm5\%$ of the production CNN2D--ConvGRU baseline.
+%
+The baseline also includes the FNO displacement refiner used during deployment.
+%
+For this spatiotemporal learning framework, we separately examine the spatial and temporal design choices to assess their complementary roles.
+%
+On the \emph{spatial} side, the CNN2D encoder--decoder is replaced by FNO2D, DeepONet, or PointNet architectures, while the ConvGRU temporal core is kept fixed.
+%
+On the \emph{temporal} side, the CNN2D encoder--decoder is kept fixed, while the ConvGRU cell is replaced by a flat GRU, LSTM, or vanilla RNN operating on spatially pooled features.
+%
+All runs used the staged $\phi$-then-displacement training schedule in Appendix Table~\ref{tab:ml_train} for $100$ epochs; further protocol details are given in Appendix~\ref{sec:app_benchmark}.
+%
+Table~\ref{tab:benchmark_combined} reports the mean one-step $R^2$ for $\phi$ on the held-out evaluation set, the wall-clock training time, and whether each model satisfies the accuracy criterion $R^2_{\phi}\ge0.99$.
+
+\begin{table}[htbp]
+\centering
+\caption{Architecture benchmark summary ($50$ training and $50$ held-out crack patterns; $100$ epochs; matched parameter budget). A model passes if mean $\phi$ $R^2 \geq 0.99$.}
+\label{tab:benchmark_combined}
+\begin{tabular}{lcccccc}
+\toprule
+ & \multicolumn{3}{c}{Spatial} & \multicolumn{3}{c}{Temporal} \\
+\cmidrule(lr){2-4} \cmidrule(lr){5-7}
+Backbone & $\phi$ $R^2$ & Time [h] & Pass & $\phi$ $R^2$ & Time [h] & Pass \\
+\midrule
+CNN2D--ConvGRU (baseline) & 0.9997 & 25.09 & \benchpass & 0.9997 & 25.02 & \benchpass \\
+FNO2D--ConvGRU & 0.9995 & 34.68 & \benchpass & --- & --- & --- \\
+DeepONet--ConvGRU & 0.0323 & 33.01 & \benchfail & --- & --- & --- \\
+PointNet--ConvGRU & 0.9997 & 33.77 & \benchpass & --- & --- & --- \\
+CNN2D--GRU & --- & --- & --- & 0.0033 & 27.60 & \benchfail \\
+CNN2D--LSTM & --- & --- & --- & 0.0023 & 27.49 & \benchfail \\
+CNN2D--RNN & --- & --- & --- & -0.0014 & 27.57 & \benchfail \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The baseline CNN2D--ConvGRU model achieves $R^2_{\phi}\approx0.9997$ in both ablation suites, with a training time of approximately $25,\mathrm{h}$.
+%
+It is also the only architecture that passes the accuracy criterion in the temporal comparison.
+%
+Among the spatial alternatives, FNO2D--ConvGRU and PointNet--ConvGRU also satisfy the phase-field threshold, with $R^2_{\phi}\approx0.9995$--$0.9997$.
+%
+However, they require $33$--$35,\mathrm{h}$ of training, corresponding to roughly $30$--$40\%$ longer wall time without improving phase-field accuracy.
+%
+DeepONet--ConvGRU fails decisively, with $R^2_{\phi}\approx0.03$, suggesting that the operator-learning trunk used here does not adequately capture the sharp and localized damage fronts in $\phi$.
+%
+Replacing the convolutional recurrent core with sequence models that discard explicit spatial hidden states is similarly detrimental.
+%
+CNN2D--GRU, CNN2D--LSTM, and CNN2D--RNN all produce $R^2_{\phi}$ values near zero in the temporal suite, despite having comparable parameter counts and training costs.
+%
+These results support retaining the fully convolutional CNN2D--ConvGRU architecture for phase-field prediction in this setting.
+%
+The convolutional recurrence preserves spatial context over the loading history, while the baseline provides the best accuracy--cost trade-off among the tested candidates.
 
 
 \section{Discussions}\label{sec:discussions}
@@ -888,6 +951,17 @@ Overall, the method links phase-field finite element physics to convolutional se
 
 Future work may incorporate additional physics during training, richer boundary and load information, three-dimensional problems, and hybrid coupling with occasional high-fidelity updates to control long-horizon drift.
 
+
+\section*{Acknowledgment}
+
+The authors acknowledge the support from ...
+
+\section*{Data availability}
+
+The code used in this study will be released on \url{https://github.com/hanfengzhai/PhFF-ML} upon acceptance of the manuscript.
+
+\clearpage
+\section*{Appendix}
 \appendix
 \counterwithin{equation}{section}
 \counterwithin{figure}{section}
@@ -905,7 +979,7 @@ Loading is monotonic tension with adaptive pseudo-time stepping, each converged 
 %
 The training-ensemble block defines how the $50$ training simulations are sampled (crack count, length, edge clearance), how a test set is reserved for evaluation, and at which raster resolutions the converged finite element fields are exported for convolutional learning ($256\times256$ for deployment; $512\times512$ for the resolution-transfer study in Section~\ref{sec:scaling}).
 
-\begin{table}[htbp]
+\begin{table}[ht]
     \centering
     \caption{Phase-field fracture simulation and training-ensemble parameters for the FEniCS reference solver.}
     \label{tab:pf_sim}
@@ -968,7 +1042,7 @@ Normalization entries match the shifted phase $\phi'$ and clipped displacements 
 %
 The surrogate is trained on $50$ simulations; a test set of simulations is used for evaluation. The checkpoint with lowest $\mathcal{L}_\phi^{\mathrm{test}}+\mathcal{L}_u^{\mathrm{test}}$ is used for all rollouts in Section~\ref{sec:results}.
 
-\begin{table}[htbp]
+\begin{table}[ht]
     \centering
     \caption{Training, loss, and normalization hyperparameters for the reported CNN2D--ConvGRU surrogate.}
     \label{tab:ml_train}
@@ -1004,6 +1078,101 @@ The surrogate is trained on $50$ simulations; a test set of simulations is used 
         \midrule
         Data
           & Training simulations & $50$ \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+\section{Architecture benchmark protocol}\label{sec:app_benchmark}
+
+This appendix documents the controlled ablations summarized in Table~\ref{tab:benchmark_combined} of the main text.
+%
+The goal is to compare alternative spatiotemporal backbones under identical data, optimization, and model capacity, isolating (i)~the spatial encoder--decoder while holding the ConvGRU temporal core fixed, and (ii)~the recurrent temporal operator while holding the CNN2D spatial stack fixed.
+%
+All candidates retain the three-network layout of Section~\ref{sec:methods} (independent predictors for $\phi$, $u_x$, and $u_y$) and are trained on the $256\times256$ raster ensemble of Appendix Table~\ref{tab:pf_sim}.
+
+\paragraph{Data splits.}
+The ensemble contains $50$ randomly generated crack patterns for training and a disjoint set of $50$ patterns reserved for evaluation.
+%
+Every reported score is computed on the held-out evaluation set, using all one-step samples along each trajectory.
+%
+For the production CNN2D--ConvGRU baseline, a small validation subset of the evaluation ensemble is also used during training to select the best checkpoint, matching the deployment recipe in Table~\ref{tab:ml_train}.
+%
+Alternative architectures use the full evaluation ensemble for both checkpoint selection and final scoring.
+
+\paragraph{Suites and swapped components.}
+The \emph{spatial} suite replaces the CNN2D encoder--decoder while keeping the ConvGRU cell: CNN2D--ConvGRU (baseline), FNO2D--ConvGRU, DeepONet--ConvGRU, and PointNet--ConvGRU.
+%
+The \emph{temporal} suite keeps the CNN2D encoder--decoder and swaps the convolutional recurrent core for a flat GRU, LSTM, vanilla RNN, or neural ODE integrator: CNN2D--ConvGRU (baseline), CNN2D--GRU, CNN2D--LSTM, CNN2D--RNN, and CNN2D--ODE.
+%
+All candidates share the same loss functions, masks, and normalization settings (Table~\ref{tab:ml_train}).
+
+\paragraph{Matched parameter budget.}
+To avoid confounding accuracy with model capacity, every non-baseline candidate is tuned to within $\pm5\%$ of the baseline trainable parameter count.
+%
+The reference budget includes all weights in the three prediction networks plus the optional Fourier-neural-operator displacement refiner on the baseline.
+%
+The width of each alternative architecture is adjusted automatically until its parameter count matches this budget.
+%
+The baseline CNN2D--ConvGRU is not width-tuned.
+
+\paragraph{Evaluation metrics.}
+After training, each model is evaluated in one-step mode (no autoregressive rollout): for every sample in the held-out evaluation set, the network receives the past-history window $\mathcal{T}$ and sparse current-step measurements, and predicts the fields at the next load increment.
+%
+Predictions are compared to the finite element target on the full $256\times256$ grid.
+%
+The phase field is scored in physical units $\phi\in[0,1]$ (after subtracting the training shift).
+%
+Table~\ref{tab:benchmark_combined} reports the mean coefficient of determination $R^2_{\phi}$ averaged over all held-out crack patterns.
+%
+A model \emph{passes} if $R^2_{\phi}\ge0.99$.
+%
+Wall-clock training time is recorded on a single GPU and includes the full $100$-epoch staged schedule.
+
+Table~\ref{tab:benchmark_protocol} collects the shared hyperparameters and protocol constants.
+%
+Additional diagnostics (per-simulation scores for $u_x$ and $u_y$, and epoch-wise training losses) are archived with the benchmark outputs but are not used in the architecture comparison of Table~\ref{tab:benchmark_combined}.
+
+\begin{table}[ht]
+    \centering
+    \caption{Shared protocol for the architecture benchmark suites (Section~\ref{sec:results}, Table~\ref{tab:benchmark_combined}).}
+    \label{tab:benchmark_protocol}
+    \begin{tabular}{lll}
+        \toprule
+        Group & Setting & Value \\
+        \midrule
+        \multirow{3}{*}{\makecell[l]{Data\\ splits}}
+          & Training simulations & $50$ \\
+          & Held-out evaluation simulations & $50$ \\
+          & Past-history length $|\mathcal{T}|$ & $10$ \\
+        \midrule
+        \multirow{4}{*}{Sensing}
+          & Sparse sensor grid & $32\times32$ \\
+          & Phase input & shifted $\phi'$ and sparse $|u|$ \\
+          & Displacement input & normalized $u_x$, $u_y$, $\phi'$ history + sparse current step \\
+          & Output channels & $\phi'$, normalized $u_x$, $u_y$ \\
+        \midrule
+        \multirow{4}{*}{Optimization}
+          & Optimizer / learning rate & Adam / $10^{-3}$ (Table~\ref{tab:ml_train}) \\
+          & Total epochs & $100$ \\
+          & Schedule ($\phi$ / disp / fine-tune) & $30$ / $60$ / $10$ \\
+          & Physics regularization $\lambda_{\mathrm{phys}}$ & $10^{-6}$ \\
+        \midrule
+        \multirow{4}{*}{\makecell[l]{Masks \&\\ loss}}
+          & Mask type / threshold & sigmoid / $1.5$ \\
+          & Softness $\beta$ / band $b$ & $0.05$ / $0.05$ \\
+          & $\gamma_{\mathrm{int}}$ / $\gamma_{\mathrm{frac}}$ & $3.0$ / $0.1$ \\
+          & Hidden channels $C_h$ & $32$ \\
+        \midrule
+        \multirow{2}{*}{\makecell[l]{Baseline\\ refiner}}
+          & Displacement refiner (baseline only) & enabled \\
+          & Residual scale & $0.1$ \\
+        \midrule
+        Capacity matching & Parameter budget & within $\pm5\%$ of baseline \\
+        \midrule
+        \multirow{3}{*}{Evaluation}
+          & Inference mode & one-step \\
+          & Primary metric & mean $R^2_{\phi}$ on held-out simulations \\
+          & Pass criterion & $R^2_{\phi}\ge0.99$ \\
         \bottomrule
     \end{tabular}
 \end{table}
