@@ -1,7 +1,7 @@
 #!/bin/sh
 #SBATCH --job-name=BenchAll
-#SBATCH --output=../benchmark/bash_logs/BenchAll_%j.out
-#SBATCH --error=../benchmark/bash_logs/BenchAll_%j.err
+#SBATCH --output=benchmark/bash_logs/BenchAll_%j.out
+#SBATCH --error=benchmark/bash_logs/BenchAll_%j.err
 #SBATCH --nodes=1
 #SBATCH --partition=gpu-L40S
 #SBATCH --ntasks=1

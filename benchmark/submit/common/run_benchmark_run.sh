@@ -4,6 +4,8 @@ bench_submit_default_paths
 
 bench_log_header "BENCHMARK: ${BENCHMARK_SUITE} suite(s)"
 
+"${PYTHON_EXE}" "${BENCH_DIR}/verify_baseline_recipe.py" || exit 1
+
 "${PYTHON_EXE}" "${BENCH_DIR}/train_suite.py" \
   --suite "${BENCHMARK_SUITE}" \
   --data_root "${DATA_ROOT}" \

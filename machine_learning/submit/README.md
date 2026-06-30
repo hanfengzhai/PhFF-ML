@@ -14,13 +14,12 @@ Job bodies live in `submit/common/*_run.sh` and are identical across clusters; o
 ```
 submit/
   README.md
-  common/           # _common.sh, source_common.sh, *_run.sh
-  env/              # mc3.sh, sherlock.sh, marlowe.sh
-  mc3/              # thin SBATCH wrappers
+  plot_only_256_parity.sh   # local bash helper (no sbatch)
+  common/                   # _common.sh, source_common.sh, *_run.sh
+  env/                      # mc3.sh, sherlock.sh, marlowe.sh
+  mc3/                      # thin SBATCH wrappers
   sherlock/
-  marlowe/          # + _defaults.sh, load_modules.sh
-  train_model.sh    # back-compat (MC3 SBATCH; PHFF_CLUSTER overrides env)
-  ...
+  marlowe/                  # + _defaults.sh, load_modules.sh
 ```
 
 ## Cluster defaults
@@ -60,7 +59,6 @@ ADHOC_RECOMPUTE=1 sbatch submit/marlowe/adhoc_plot_damage_ratio_512.sh
 
 | Variable | Purpose |
 |----------|---------|
-| `PHFF_CLUSTER` | On legacy `submit/*.sh` wrappers: `mc3` / `sherlock` / `marlowe` (default `mc3`) |
 | `CONDA_ENV` | Conda env on Sherlock/Marlowe |
 | `PYTHON_EXE` | Explicit Python interpreter |
 | `DATA_ROOT` | Training data (`../examples/ResultsDir_random_cracks`) |
@@ -68,13 +66,6 @@ ADHOC_RECOMPUTE=1 sbatch submit/marlowe/adhoc_plot_damage_ratio_512.sh
 | `EVAL_512_DATA_ROOT` | 512 eval data root |
 | `RUN_POST_TRAIN_512_EVAL` | `1` (default) run 512 plots after training; `0` to skip |
 | `ADHOC_RECOMPUTE` | `1` to recompute 512 adhoc damage-ratio series |
+| `PHFF_CLUSTER` | On `plot_only_256_parity.sh` only: `mc3` / `sherlock` / `marlowe` (default `mc3`) |
 
 Marlowe scratch overrides: set `MARLOWE_DATA_ROOT` / `MARLOWE_OUTPUT_DIR` in `submit/env/marlowe.sh` or export before `sbatch`.
-
-## Back-compat
-
-Root-level `submit/train_model.sh` etc. still work on MC3 (`sbatch submit/train_model.sh`). For other clusters use `submit/<cluster>/...` directly, or:
-
-```bash
-PHFF_CLUSTER=marlowe sbatch submit/train_model.sh
-```

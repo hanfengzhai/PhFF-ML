@@ -67,8 +67,10 @@ def score_config_samples(model, device, test_ds, config_id, bounds):
 
 
 def score_all_configs(model, device, test_ds, bounds):
+    from tqdm import tqdm
+
     per_config = {}
-    for cid in test_ds.config_ids:
+    for cid in tqdm(test_ds.config_ids, desc="Benchmark metrics per config"):
         per_config[str(int(cid))] = score_config_samples(model, device, test_ds, int(cid), bounds)
     return per_config
 

@@ -29,11 +29,11 @@ The active displacement pipeline in `ml/train_convgru.py` is now:
 Recommended launcher:
 
 ```bash
-sbatch machine_learning/submit/train_model.sh
+cd machine_learning && sbatch submit/mc3/train_model.sh
 ```
 
-ROM ablation launchers are retained in the repo for archival reference, but the
-active training path no longer uses POD/FNO displacement heads.
+The active training path uses three independent `CNN2D_ConvGRU` heads (φ, u_x, u_y).
+See [`doc/instructions/train_convgru.md`](../doc/instructions/train_convgru.md) for Sherlock/Marlowe.
 
 ## What the model learns
 
@@ -88,16 +88,16 @@ examples/ResultsDir_random_cracks/                 │
 machine_learning/
 ├── README.md
 ├── submit/                   # Bash entrypoints (run from machine_learning/)
-│   ├── train_model.sh
-│   ├── eval_model.sh
-│   └── plot_only_256_parity.sh   # Fast cached parity_plot_overall.png replot
+│   ├── mc3/ sherlock/ marlowe/   # cluster SBATCH wrappers
+│   ├── common/                   # shared job bodies
+│   └── plot_only_256_parity.sh   # fast cached parity replot (local bash)
 ├── ml/                       # Python (PYTHONPATH=ml or python3 ml/...)
 │   ├── train_convgru.py      # Training loop, plot_only orchestration
 │   ├── dataset_phase_disp.py # PhaseDispDataset + displacement normalisation
 │   ├── plot_diagnostics.py   # Loss/parity/field comparison (uses ``src.plot_style``)
 │   ├── models/
 │   │   └── cnn2d_convgru.py
-│   └── to_be_del/
+│   └── to_be_del/            # archived legacy trainers
 ├── data_process/             # VTU / preprocessing helpers
 ├── results_convgru/          # Training outputs (created on first run)
 └── bash_logs/
@@ -108,9 +108,7 @@ All shell scripts are written so that you submit / launch them **from the
 
 ```bash
 cd machine_learning
-sbatch submit/train_model.sh           # SLURM
-# or, for an interactive run:
-bash   submit/train_model.sh
+sbatch submit/mc3/train_model.sh
 ```
 
 The script auto-resolves `machine_learning/` regardless of where it was
@@ -133,7 +131,7 @@ testing — adjust via the CLI flags below if you generated a different range.
 
 ```bash
 cd machine_learning
-sbatch submit/train_model.sh
+sbatch submit/mc3/train_model.sh
 ```
 
 This wraps the following invocation (defaults shown):

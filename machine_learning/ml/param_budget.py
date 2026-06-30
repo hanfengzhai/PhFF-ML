@@ -1,5 +1,6 @@
 """Match benchmark model parameter counts to a reference budget."""
 
+from models.fno2d import FNO2D
 from models.seq2one_factory import build_seq2one, count_three_head_params
 
 TOLERANCE = 0.05
@@ -16,8 +17,20 @@ _KNOB_SPECS = {
 }
 
 
-def reference_budget(image_size=256, c_hid=32):
-    return count_three_head_params("cnn2d_convgru", image_size=image_size, C_hid=c_hid)
+def _fno_refiner_param_count(fno_width=48, fno_modes_x=16, fno_modes_y=16):
+    refiner = FNO2D(
+        in_channels=3, out_channels=2,
+        width=int(fno_width), modes_x=int(fno_modes_x), modes_y=int(fno_modes_y),
+    )
+    return sum(p.numel() for p in refiner.parameters())
+
+
+def reference_budget(image_size=256, c_hid=32, use_fno_refiner=True,
+                     fno_width=48, fno_modes_x=16, fno_modes_y=16):
+    n = count_three_head_params("cnn2d_convgru", image_size=image_size, C_hid=c_hid)
+    if use_fno_refiner:
+        n += _fno_refiner_param_count(fno_width, fno_modes_x, fno_modes_y)
+    return n
 
 
 def _count(backbone, image_size, c_hid, kwargs):

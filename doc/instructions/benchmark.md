@@ -7,7 +7,8 @@ while holding the other component fixed. Uses the same training algorithm and
 | Item | Value |
 |------|--------|
 | Train configs | **1–50** |
-| Eval configs | **51–100** (all held-out simulations) |
+| Val configs (during training) | **51–55** for `cnn2d_convgru` baseline (matches production) |
+| Benchmark eval configs | **51–100** (metrics export; all non-baseline models use 51–100 for val too) |
 | Parameter budget | Matched to `cnn2d_convgru` baseline (±5%) |
 | Metrics | Per-config R² & MAPE (φ, u_x, u_y), loss history, train wall time |
 | Comparison GPU | **NVIDIA L40S** (MC3 `gpu-L40S`; Sherlock `GPU_SKU:L40S`) |
@@ -112,7 +113,12 @@ comparing `train_wall_seconds` across backbones; Marlowe is fine for accuracy-on
 
 ```bash
 squeue -u $USER
-tail -f benchmark/bash_logs/*/BenchAll_<jobid>.out
+
+# Log paths are relative to where you ran sbatch (repo root recommended)
+sacct -j <jobid> --format=JobID,JobName,State,Stdout,Stderr
+
+tail -f benchmark/bash_logs/BenchSpatial_<jobid>.out
+tail -f benchmark/bash_logs/BenchTemporal_<jobid>.out
 ```
 
 Each backbone trains sequentially inside one job (spatial suite: 4 models;

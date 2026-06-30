@@ -1,7 +1,7 @@
 #!/bin/sh
 #SBATCH --job-name=BenchAll
-#SBATCH --output=../benchmark/bash_logs/marlowe/BenchAll_%j.out
-#SBATCH --error=../benchmark/bash_logs/marlowe/BenchAll_%j.err
+#SBATCH --output=benchmark/bash_logs/marlowe/BenchAll_%j.out
+#SBATCH --error=benchmark/bash_logs/marlowe/BenchAll_%j.err
 # Marlowe has H100 GPUs only (no L40S). Use MC3 or Sherlock for comparable wall-time.
 #SBATCH --nodes=1
 #SBATCH --ntasks=1

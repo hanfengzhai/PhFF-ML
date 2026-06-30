@@ -1,7 +1,7 @@
 #!/bin/sh
 #SBATCH --job-name=BenchSpatial
-#SBATCH --output=../benchmark/bash_logs/sherlock/BenchSpatial_%j.out
-#SBATCH --error=../benchmark/bash_logs/sherlock/BenchSpatial_%j.err
+#SBATCH --output=benchmark/bash_logs/sherlock/BenchSpatial_%j.out
+#SBATCH --error=benchmark/bash_logs/sherlock/BenchSpatial_%j.err
 #SBATCH --partition=gpu
 #SBATCH --constraint=GPU_SKU:L40S
 #SBATCH --nodes=1

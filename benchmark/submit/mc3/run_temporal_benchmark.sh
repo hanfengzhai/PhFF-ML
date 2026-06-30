@@ -1,7 +1,7 @@
 #!/bin/sh
 #SBATCH --job-name=BenchTemporal
-#SBATCH --output=../benchmark/bash_logs/BenchTemporal_%j.out
-#SBATCH --error=../benchmark/bash_logs/BenchTemporal_%j.err
+#SBATCH --output=benchmark/bash_logs/BenchTemporal_%j.out
+#SBATCH --error=benchmark/bash_logs/BenchTemporal_%j.err
 #SBATCH --nodes=1
 #SBATCH --partition=gpu-L40S
 #SBATCH --ntasks=1

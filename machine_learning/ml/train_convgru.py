@@ -243,7 +243,14 @@ class PhaseDispTrainer(PlotDiagnostics):
 
         if getattr(self.args, "match_param_budget", False):
             from param_budget import match_param_budget, reference_budget
-            target = reference_budget(image_size=image_size, c_hid=c_hid)
+            target = reference_budget(
+                image_size=image_size,
+                c_hid=c_hid,
+                use_fno_refiner=bool(self.args.use_fno_refiner),
+                fno_width=self.args.fno_width,
+                fno_modes_x=self.args.fno_modes_x,
+                fno_modes_y=self.args.fno_modes_y,
+            )
             tuned, n_params = match_param_budget(backbone, image_size, c_hid, target)
             seq2one_kwargs.update(tuned)
             if "C_hid" in seq2one_kwargs:
@@ -506,6 +513,15 @@ class PhaseDispTrainer(PlotDiagnostics):
                 for c in range(targets.shape[1])]
 
     @staticmethod
+    def _default_channel_bounds():
+        """Fixed output ranges for benchmark metrics when full test tensors are skipped."""
+        return [
+            (PHASE_SHIFT, PHASE_SHIFT + 1.0),
+            (U_NORM_MIDPOINT - U_NORM_HALF_RANGE, U_NORM_MIDPOINT + U_NORM_HALF_RANGE),
+            (U_NORM_MIDPOINT - U_NORM_HALF_RANGE, U_NORM_MIDPOINT + U_NORM_HALF_RANGE),
+        ]
+
+    @staticmethod
     def _clip_to_bounds(predictions, bounds):
         """Clamp each prediction channel to the corresponding test-data bound."""
         out = predictions.copy()
@@ -576,21 +592,31 @@ class PhaseDispTrainer(PlotDiagnostics):
         self.plot_parity(targets_plot, predictions_plot, channel=2, label=r"$u_y$ [mm]",
                          path=os.path.join(out_dir, "parity_plot_uy.png"))
 
-    def _parity_flat_channels(self, targets, predictions, u_step_scales):
+    def _parity_flat_channels(self, targets, predictions, u_step_scales, chunk_size=128):
         """Flatten phi in [0, 1], u_x/u_y in mm for parity scatter plots."""
-        targets_plot = targets.copy()
-        predictions_plot = predictions.copy()
-        s = u_step_scales.reshape(-1, 1, 1).astype(np.float32)
-        targets_plot[:, 1] = self._denormalise_with_step_scale(targets[:, 1], s) * M_TO_MM
-        predictions_plot[:, 1] = self._denormalise_with_step_scale(predictions[:, 1], s) * M_TO_MM
-        targets_plot[:, 2] = self._denormalise_with_step_scale(targets[:, 2], s) * M_TO_MM
-        predictions_plot[:, 2] = self._denormalise_with_step_scale(predictions[:, 2], s) * M_TO_MM
-        phi_t = (targets[:, 0] - PHASE_SHIFT).reshape(-1)
-        phi_p = (predictions[:, 0] - PHASE_SHIFT).reshape(-1)
+        n = targets.shape[0]
+        phi_t_parts, phi_p_parts = [], []
+        ux_t_parts, ux_p_parts = [], []
+        uy_t_parts, uy_p_parts = [], []
+        for start in range(0, n, chunk_size):
+            end = min(start + chunk_size, n)
+            t_chunk = targets[start:end]
+            p_chunk = predictions[start:end]
+            s = u_step_scales[start:end].reshape(-1, 1, 1).astype(np.float32)
+            phi_t_parts.append((t_chunk[:, 0] - PHASE_SHIFT).reshape(-1))
+            phi_p_parts.append((p_chunk[:, 0] - PHASE_SHIFT).reshape(-1))
+            ux_t_parts.append(
+                (self._denormalise_with_step_scale(t_chunk[:, 1], s) * M_TO_MM).reshape(-1))
+            ux_p_parts.append(
+                (self._denormalise_with_step_scale(p_chunk[:, 1], s) * M_TO_MM).reshape(-1))
+            uy_t_parts.append(
+                (self._denormalise_with_step_scale(t_chunk[:, 2], s) * M_TO_MM).reshape(-1))
+            uy_p_parts.append(
+                (self._denormalise_with_step_scale(p_chunk[:, 2], s) * M_TO_MM).reshape(-1))
         return {
-            "phi": (phi_t, phi_p),
-            "ux": (targets_plot[:, 1].reshape(-1), predictions_plot[:, 1].reshape(-1)),
-            "uy": (targets_plot[:, 2].reshape(-1), predictions_plot[:, 2].reshape(-1)),
+            "phi": (np.concatenate(phi_t_parts), np.concatenate(phi_p_parts)),
+            "ux": (np.concatenate(ux_t_parts), np.concatenate(ux_p_parts)),
+            "uy": (np.concatenate(uy_t_parts), np.concatenate(uy_p_parts)),
         }
 
     @staticmethod
@@ -790,29 +816,51 @@ class PhaseDispTrainer(PlotDiagnostics):
             scores[cid] = {"phi": phi_r2, "ux": ux_r2, "uy": uy_r2, "mean": mean_r2}
         return scores
 
+    def _make_benchmark_eval_dataset(self, train_ds, test_ds):
+        """Optional held-out eval split (e.g. 51–100) separate from training validation."""
+        a = self.args
+        ef = getattr(a, "benchmark_eval_first_config", None)
+        el = getattr(a, "benchmark_eval_last_config", None)
+        if ef is None or el is None:
+            return test_ds
+        if int(ef) == int(a.test_first_config) and int(el) == int(a.test_last_config):
+            return test_ds
+        return PhaseDispDataset(
+            data_root=a.data_root,
+            first_config=int(ef),
+            last_config=int(el),
+            seq_len=a.seq_len,
+            sensor_n=a.sensor_n,
+            cache_size=a.cache_size,
+            u_mag_scale=train_ds.u_mag_scale,
+        )
+
     def _export_benchmark_metrics(self, model, test_ds, train_ds, history, train_wall_seconds, bounds):
         from metrics import aggregate_metrics, score_all_configs
         from models.seq2one_factory import backbone_suite, SUITE_FIXED_COMPONENT
 
         a = self.args
+        eval_ds = self._make_benchmark_eval_dataset(train_ds, test_ds)
         backbone = getattr(a, "seq2one_backbone", "cnn2d_convgru")
         suite = getattr(a, "benchmark_suite", None) or backbone_suite(backbone)
         if suite == "both":
             suite = "spatial"
-        per_config = score_all_configs(model, self.device, test_ds, bounds)
+        per_config = score_all_configs(model, self.device, eval_ds, bounds)
         agg = aggregate_metrics(per_config)
         param_count = sum(p.numel() for p in model.parameters())
         gpu_name = None
-        if self.device.type == "cuda" and torch.cuda.is_available():
-            gpu_name = torch.cuda.get_device_name(self.device)
+        if self.device == "cuda" and torch.cuda.is_available():
+            gpu_name = torch.cuda.get_device_name(0)
         payload = {
             "suite": suite,
             "backbone": backbone,
             "fixed_component": SUITE_FIXED_COMPONENT.get(backbone, "unknown"),
             "comparison_gpu": "L40S",
             "gpu_name": gpu_name,
+            "use_fno_refiner": bool(getattr(a, "use_fno_refiner", False)),
             "train_config_ids": [int(c) for c in train_ds.config_ids],
-            "test_config_ids": [int(c) for c in test_ds.config_ids],
+            "val_config_ids": [int(c) for c in test_ds.config_ids],
+            "test_config_ids": [int(c) for c in eval_ds.config_ids],
             "image_size": int(test_ds.H),
             "param_count": int(param_count),
             "param_budget_target": int(getattr(a, "param_budget_target", 0) or 0),
@@ -1116,9 +1164,36 @@ class PhaseDispTrainer(PlotDiagnostics):
         chosen_str = ", ".join(f"{c:03d}" for c in chosen)
         print(f"Saved damage-ratio evolution for configs [{chosen_str}]: {png_path}")
 
+    def _validate_benchmark_baseline_recipe(self):
+        """Fail fast when benchmark baseline drifts from production training."""
+        a = self.args
+        if not getattr(a, "export_benchmark_metrics", False):
+            return
+        backbone = str(getattr(a, "seq2one_backbone", "cnn2d_convgru")).lower()
+        if backbone != "cnn2d_convgru":
+            return
+        errors = []
+        if not bool(getattr(a, "use_fno_refiner", False)):
+            errors.append("--use_fno_refiner is required for benchmark cnn2d_convgru baseline")
+        if int(a.test_first_config) != 51 or int(a.test_last_config) != 55:
+            errors.append("training validation must use configs 51–55 (--test_first_config 51 --test_last_config 55)")
+        ef = getattr(a, "benchmark_eval_first_config", None)
+        el = getattr(a, "benchmark_eval_last_config", None)
+        if ef is None or el is None:
+            errors.append("--benchmark_eval_first_config 51 --benchmark_eval_last_config 100 are required")
+        elif int(ef) != 51 or int(el) != 100:
+            errors.append("benchmark metrics must score configs 51–100")
+        if errors:
+            raise ValueError(
+                "Benchmark cnn2d_convgru baseline must match production "
+                "(machine_learning/submit/common/train_model_run.sh):\n  - "
+                + "\n  - ".join(errors)
+            )
+
     def fit(self):
         a = self.args
         t0 = time.perf_counter()
+        self._validate_benchmark_baseline_recipe()
         if not a.data_root:
             raise ValueError("--data_root is required for training (omit only with --plot_only).")
         train_config_ids = self._parse_config_id_list(a.train_config_ids)
@@ -1381,6 +1456,16 @@ class PhaseDispTrainer(PlotDiagnostics):
 
         model.load_state_dict(torch.load(self.ckpt_path, map_location=self.device)["model_state_dict"])
         model.eval()
+        train_wall_seconds = time.perf_counter() - t0
+
+        if getattr(a, "export_benchmark_metrics", False):
+            bounds = self._default_channel_bounds()
+            self._export_benchmark_metrics(
+                model, test_ds, train_ds, history, train_wall_seconds, bounds)
+            print(f"Benchmark training complete. Best selection metric: {best_metric:.4e}")
+            print(f"Best model: {self.ckpt_path}")
+            return
+
         targets, predictions, u_step_scales = self._collect_test_predictions(model, test_loader)
         bounds = self._channel_bounds(targets)
         predictions = self._clip_to_bounds(predictions, bounds)
@@ -1406,11 +1491,6 @@ class PhaseDispTrainer(PlotDiagnostics):
         self._save_field_comparisons(model, test_ds, desired, a.output_dir, bounds)
         self._save_damage_ratio_evolution(
             model, test_ds, a.output_dir, bounds, n_configs=a.damage_ratio_n_configs)
-
-        train_wall_seconds = time.perf_counter() - t0
-        if getattr(a, "export_benchmark_metrics", False):
-            self._export_benchmark_metrics(
-                model, test_ds, train_ds, history, train_wall_seconds, bounds)
 
         print(f"Training complete. Best selection metric (test_phi + test_u_total): {best_metric:.4e}")
         print(f"Best model: {self.ckpt_path}")
@@ -1689,6 +1769,10 @@ if __name__ == "__main__":
     parser.add_argument("--benchmark_suite", type=str, default="",
                         choices=("", "spatial", "temporal"),
                         help="Optional suite label recorded in metrics.json.")
+    parser.add_argument("--benchmark_eval_first_config", type=int, default=None,
+                        help="Optional held-out config range for metrics.json (defaults to test split).")
+    parser.add_argument("--benchmark_eval_last_config", type=int, default=None,
+                        help="Optional held-out config range for metrics.json (defaults to test split).")
     args = parser.parse_args()
     args.seq2one_kwargs = {}
     torch.manual_seed(args.seed); np.random.seed(args.seed)

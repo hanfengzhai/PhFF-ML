@@ -20,15 +20,24 @@ def _load_suite(path):
         return json.load(f)
 
 
+_PRODUCTION_BASELINE_FLAGS = [
+    "--use_fno_refiner",
+    "--fno_refiner_scale", "0.1",
+    "--fno_width", "48",
+    "--fno_modes_x", "16",
+    "--fno_modes_y", "16",
+    "--mask_softness", "0.05",
+    "--interface_band", "0.05",
+]
+
+
 def _benchmark_train_args(backbone, suite, output_dir, data_root, extra):
-    return [
+    cmd = [
         sys.executable, "ml/train_convgru.py",
         "--data_root", data_root,
         "--output_dir", output_dir,
         "--train_first_config", "1",
         "--train_last_config", "50",
-        "--test_first_config", "51",
-        "--test_last_config", "100",
         "--seq_len", "10",
         "--sensor_n", "32",
         "--hidden_channels", "32",
@@ -49,7 +58,22 @@ def _benchmark_train_args(backbone, suite, output_dir, data_root, extra):
         "--match_param_budget",
         "--export_benchmark_metrics",
         "--device", extra.get("device", "cuda"),
-    ] + extra.get("pass_through", [])
+    ]
+    if backbone == "cnn2d_convgru":
+        # Match production training (submit/common/train_model_run.sh): FNO refiner + val 51–55.
+        cmd.extend(_PRODUCTION_BASELINE_FLAGS)
+        cmd.extend([
+            "--test_first_config", "51",
+            "--test_last_config", "55",
+            "--benchmark_eval_first_config", "51",
+            "--benchmark_eval_last_config", "100",
+        ])
+    else:
+        cmd.extend([
+            "--test_first_config", "51",
+            "--test_last_config", "100",
+        ])
+    return cmd + extra.get("pass_through", [])
 
 
 def run_suite(suite_name, config_path, data_root, results_root, dry_run=False, extra=None):

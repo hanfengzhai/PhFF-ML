@@ -10,8 +10,12 @@ hyperparameters. Train configs **1–50**; evaluate configs **51–100**.
 | **spatial** | CNN2D, FNO2D, DeepONet, PointNet spatial encoders/decoders | ConvGRU temporal core |
 | **temporal** | ConvGRU, GRU, LSTM, RNN, neural ODE | CNN2D encoder/decoder |
 
-Parameter counts are matched to the `cnn2d_convgru` baseline (±5%) via
-`--match_param_budget`.
+Parameter counts are matched to the production `cnn2d_convgru` baseline (±5%) via
+`--match_param_budget`, including the optional **FNO displacement refiner** on the baseline.
+
+The `cnn2d_convgru` baseline uses the same training recipe as
+`machine_learning/submit/common/train_model_run.sh` (FNO refiner, validation configs 51–55).
+Held-out benchmark metrics are scored on configs 51–100.
 
 **Hardware:** Architecture comparisons (especially `train_wall_seconds`) assume a
 single **NVIDIA L40S** GPU. MC3 jobs use partition `gpu-L40S`; Sherlock jobs add
@@ -23,6 +27,18 @@ single **NVIDIA L40S** GPU. MC3 jobs use partition `gpu-L40S`; Sherlock jobs add
   and `phase_evolution.npz`
 - PyTorch
 - `torchdiffeq` (only for `cnn2d_ode` temporal runs)
+
+## Verify baseline recipe
+
+Before submitting (or after pulling changes):
+
+```bash
+python3 benchmark/verify_baseline_recipe.py
+```
+
+SLURM jobs run this automatically. After `cnn2d_convgru` finishes, check
+`train_config.json`: `"use_fno_refiner": true` and `"param_budget_target": 4982261`
+(three ConvGRU heads + FNO refiner). Values near **252k** mean the old broken recipe.
 
 ## Run locally
 
@@ -51,7 +67,7 @@ python3 ml/train_convgru.py \
 Per run under `benchmark/results/{suite}/{backbone}/`:
 
 - `metrics.json` — per-config R² & MAPE (φ, u_x, u_y), aggregates, loss history, train wall time, `gpu_name`
-- `train_losses.json`, `models/best_convgru.pth`, parity/loss plots (same as production trainer)
+- `train_losses.json`, `models/best_convgru.pth`, `loss_plot.png` (parity/field plots skipped in benchmark mode to save GPU RAM)
 
 Aggregate comparison plots:
 

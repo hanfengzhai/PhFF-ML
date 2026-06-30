@@ -1,7 +1,7 @@
 #!/bin/sh
 #SBATCH --job-name=BenchTemporal
-#SBATCH --output=../benchmark/bash_logs/sherlock/BenchTemporal_%j.out
-#SBATCH --error=../benchmark/bash_logs/sherlock/BenchTemporal_%j.err
+#SBATCH --output=benchmark/bash_logs/sherlock/BenchTemporal_%j.out
+#SBATCH --error=benchmark/bash_logs/sherlock/BenchTemporal_%j.err
 #SBATCH --partition=gpu
 #SBATCH --constraint=GPU_SKU:L40S
 #SBATCH --nodes=1
