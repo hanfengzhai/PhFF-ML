@@ -445,11 +445,11 @@ Figure~\ref{fig:schematic_Fu}(b) plots the reaction force from Eq.~\eqref{eq:rea
 %
 The marked instants $t_0$, $t_1$, $t_2$, and $t_3$ are four loading steps chosen along that curve; Fig.~\ref{fig:fields} shows the full $\phi$, $u_x$, and $u_y$ fields at exactly those same instants for the same representative simulation.
 
-To build a diverse training corpus, we generate $50$ independent fracture trajectories by randomizing the initial crack population according to the ensemble rules in Table~\ref{tab:pf_sim}.
+To build a diverse data set, we generate $100$ independent fracture trajectories by randomizing the initial crack population according to the ensemble rules in Table~\ref{tab:pf_sim}.
 %
 Each simulation is run independently with the staggered phase-field solver described above, producing a full spatiotemporal history of crack nucleation, propagation, branching, and coalescence under increasing tension.
 
-The finite element fields are exported at every converged load step and interpolated from the unstructured mesh onto a uniform Cartesian grid, yielding image-like tensors that are directly amenable to convolutional learning. Each trajectory is stored as a stack of channels comprising the phase field $\phi$ of shape $(T,H,W)$ and the displacement components $(u_x,u_y)$ of shape $(T,2,H,W)$, where $T$ denotes the number of retained time steps; we keep the final portion of each history, in which the fracture dynamics are most active. A separate test set of simulations (crack layouts not used in training) is reserved for evaluation (Appendix Table~\ref{tab:ml_train}).
+The finite element fields are exported at every converged load step and interpolated from the unstructured mesh onto a uniform Cartesian grid, yielding image-like tensors that are directly amenable to convolutional learning. Each trajectory is stored as a stack of channels comprising the phase field $\phi$ of shape $(T,H,W)$ and the displacement components $(u_x,u_y)$ of shape $(T,2,H,W)$, where $T$ denotes the number of retained time steps; we keep the final portion of each history, in which the fracture dynamics are most active. The ensemble is split by trajectory into $50$ training, $10$ validation, and $40$ test simulations (Appendix Table~\ref{tab:ml_train}).
 
 
 
@@ -590,12 +590,12 @@ while the displacement networks minimize a mask-weighted objective that emphasiz
 %
 where $\gamma_{\mathrm{int}}$ is the interface weight, $\gamma_{\mathrm{frac}}$ the fracture-zero weight, and $\langle\cdot\rangle$ denotes a spatial mean.
 %
-Mask weights, normalization constants, and test-set evaluation settings are collected in Appendix~\ref{sec:app_ml_train} (Table~\ref{tab:ml_train}).
+Mask weights, normalization constants, and data-split settings are collected in Appendix~\ref{sec:app_ml_train} (Table~\ref{tab:ml_train}).
 
 \paragraph{Optimization and deployment.}
 The two branches are optimized independently with separate Adam optimizers at learning rate $10^{-3}$, following a staged $\phi$-then-displacement schedule ($30$/$60$/$10$ epochs per stage, $100$ epochs total).
 %
-At the end of each epoch the model is evaluated on the test set, and the checkpoint minimizing the combined test error from Eq.~\eqref{eq:loss_phi} and Eq.~\eqref{eq:loss_u}, $\mathcal{L}_\phi^{\mathrm{test}}+\mathcal{L}_u^{\mathrm{test}}$, is retained.
+At the end of each epoch the model is evaluated on the validation set, and the checkpoint minimizing the combined validation error from Eq.~\eqref{eq:loss_phi} and Eq.~\eqref{eq:loss_u}, $\mathcal{L}_\phi^{\mathrm{val}}+\mathcal{L}_u^{\mathrm{val}}$, is retained.
 %
 At deployment, the trained surrogate is rolled out autoregressively from an initial segment of $\mathcal{T}$, and the predicted fields are compared against the finite element reference both pointwise and through a global damage-ratio diagnostic that tracks the damaged area fraction over pseudo-time.
 
@@ -613,13 +613,13 @@ This section evaluates the CNN2D--ConvGRU surrogate introduced in Section~\ref{s
 %
 Unless stated otherwise, the reference solution is the rasterized output of the staggered solver with history field Eq.~\eqref{eq:history}, tension-type split Eq.~\eqref{eq:psi_split}, and parameters in Appendix Table~\ref{tab:pf_sim}.
 %
-The surrogate is trained on $50$ high-fidelity simulations and assessed on the test set (Appendix Table~\ref{tab:ml_train}), using the sparse-displacement protocol and past-history input $\mathcal{T}$ described in Section~\ref{sec:methods} and Fig.~\ref{fig:input_output}.
+The surrogate is trained on $50$ high-fidelity simulations with checkpoints selected on $10$ validation simulations; one-step accuracy and rollouts in this section are reported on the held-out $40$ test simulations (Appendix Table~\ref{tab:ml_train}), using the sparse-displacement protocol and past-history input $\mathcal{T}$ described in Section~\ref{sec:methods} and Fig.~\ref{fig:input_output}.
 
 \subsection{Training from ML}
 
 We optimize the three independent CNN2D--ConvGRU networks (Table~\ref{tab:ml_arch}) with the staged schedule in Appendix Table~\ref{tab:ml_train}: $30$ epochs on the phase-field branch minimizing Eq.~\eqref{eq:loss_phi}, $60$ epochs on the displacement branches with mask-weighted Eq.~\eqref{eq:loss_u}, and $10$ epochs of joint fine-tuning.
 %
-The checkpoint retained for all subsequent rollouts minimizes the combined test objective $\mathcal{L}_\phi^{\mathrm{test}}+\mathcal{L}_u^{\mathrm{test}}$ on the test set.
+The checkpoint retained for all subsequent rollouts minimizes the combined validation objective $\mathcal{L}_\phi^{\mathrm{val}}+\mathcal{L}_u^{\mathrm{val}}$ on the validation set.
 %
 Fracture--displacement consistency is enforced through the soft masks in Eq.~\eqref{eq:masks} and the post-inference displacement projection $\hat u\leftarrow s\hat u+\bar u(1-s)$.
 
@@ -790,27 +790,30 @@ $\eta$ tracks the finite element curves more closely over the loading history th
 
 \subsection{Benchmarking data-driven architectures}
 
-To justify the architectural choices in Section~\ref{sec:methods} and Table~\ref{tab:ml_arch}, we conducted controlled ablation studies on the $256\times256$ crack ensemble in Table~\ref{tab:pf_sim}.
+To justify the architectural choices in Section~\ref{sec:methods} and Table~\ref{tab:ml_arch}, we ran two ablation suites on the $256\times256$ crack ensemble in Table~\ref{tab:pf_sim}.
 %
-All models used identical optimization hyperparameters, were trained on $50$ simulations, and were evaluated on $50$ additional held-out simulations.
+Each candidate keeps the three-network layout for $\phi$, $u_x$, and $u_y$, matches the baseline parameter budget within $\pm5\%$, and follows the staged training schedule in Appendix Table~\ref{tab:ml_train} for $100$ epochs.
 %
-Each candidate preserves the three-network layout for $\phi$, $u_x$, and $u_y$, and its parameter count is tuned to within $\pm5\%$ of the production CNN2D--ConvGRU baseline.
+The baseline also includes the FNO displacement refiner used in deployment, and every run was carried out on a single NVIDIA L40S GPU.
+
+We split the $100$ crack-pattern simulations by trajectory rather than by load step---$50$ for training, $10$ for picking checkpoints, and $40$ held out for the numbers in Table~\ref{tab:benchmark_combined}.
 %
-The baseline also includes the FNO displacement refiner used during deployment.
+The test simulations never enter training, tuning, or checkpoint selection; they are scored only after training finishes.
 %
-For this spatiotemporal learning framework, we separately examine the spatial and temporal design choices to assess their complementary roles.
+All architectures share this split, along with the same losses, sensing setup, and training schedule.
+
+In the \emph{spatial} suite we replace the CNN2D encoder--decoder with FNO2D, DeepONet, or PointNet while keeping the ConvGRU temporal core fixed.
 %
-On the \emph{spatial} side, the CNN2D encoder--decoder is replaced by FNO2D, DeepONet, or PointNet architectures, while the ConvGRU temporal core is kept fixed.
+In the \emph{temporal} suite we keep the CNN2D stack and swap ConvGRU for a flat GRU, LSTM, or vanilla RNN on spatially pooled features.
 %
-On the \emph{temporal} side, the CNN2D encoder--decoder is kept fixed, while the ConvGRU cell is replaced by a flat GRU, LSTM, or vanilla RNN operating on spatially pooled features.
-%
-All runs used the staged $\phi$-then-displacement training schedule in Appendix Table~\ref{tab:ml_train} for $100$ epochs; further protocol details are given in Appendix~\ref{sec:app_benchmark}.
-%
-Table~\ref{tab:benchmark_combined} reports the mean one-step $R^2$ for $\phi$ on the held-out evaluation set, the wall-clock training time, and whether each model satisfies the accuracy criterion $R^2_{\phi}\ge0.99$.
+Appendix~\ref{sec:app_benchmark} collects the remaining protocol details.
+
+Table~\ref{tab:benchmark_combined} reports mean one-step $R^2$ for $\phi$ on the test trajectories, training wall time, and whether each model reaches $R^2_{\phi}\ge0.99$.
 
 \begin{table}[htbp]
 \centering
-\caption{Architecture benchmark summary ($50$ training and $50$ held-out crack patterns; $100$ epochs; matched parameter budget). A model passes if mean $\phi$ $R^2 \geq 0.99$.}
+\caption{Architecture benchmark summary ($50$ training, $10$ validation, and $40$ test crack-pattern trajectories; $100$ epochs; matched parameter budget; NVIDIA L40S).
+Mean one-step $\phi$ $R^2$ on the test trajectories; a model passes if $R^2_{\phi}\ge0.99$.}
 \label{tab:benchmark_combined}
 \begin{tabular}{lcccccc}
 \toprule
@@ -820,32 +823,30 @@ Backbone & $\phi$ $R^2$ & Time [h] & Pass & $\phi$ $R^2$ & Time [h] & Pass \\
 \midrule
 CNN2D--ConvGRU (baseline) & 0.9997 & 25.09 & \benchpass & 0.9997 & 25.02 & \benchpass \\
 FNO2D--ConvGRU & 0.9995 & 34.68 & \benchpass & --- & --- & --- \\
-DeepONet--ConvGRU & 0.0323 & 33.01 & \benchfail & --- & --- & --- \\
+DeepONet--ConvGRU & 0.0355 & 33.01 & \benchfail & --- & --- & --- \\
 PointNet--ConvGRU & 0.9997 & 33.77 & \benchpass & --- & --- & --- \\
-CNN2D--GRU & --- & --- & --- & 0.0033 & 27.60 & \benchfail \\
-CNN2D--LSTM & --- & --- & --- & 0.0023 & 27.49 & \benchfail \\
-CNN2D--RNN & --- & --- & --- & -0.0014 & 27.57 & \benchfail \\
+CNN2D--GRU & --- & --- & --- & 0.0034 & 27.60 & \benchfail \\
+CNN2D--LSTM & --- & --- & --- & 0.0024 & 27.49 & \benchfail \\
+CNN2D--RNN & --- & --- & --- & -0.0005 & 27.57 & \benchfail \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-The baseline CNN2D--ConvGRU model achieves $R^2_{\phi}\approx0.9997$ in both ablation suites, with a training time of approximately $25,\mathrm{h}$.
+The baseline reaches $R^2_{\phi}\approx0.9997$ in both suites and trains in about $25,\mathrm{h}$.
 %
-It is also the only architecture that passes the accuracy criterion in the temporal comparison.
+It is also the only temporal candidate that clears the $R^2_{\phi}\ge0.99$ bar.
 %
-Among the spatial alternatives, FNO2D--ConvGRU and PointNet--ConvGRU also satisfy the phase-field threshold, with $R^2_{\phi}\approx0.9995$--$0.9997$.
+Among the spatial alternatives, FNO2D--ConvGRU and PointNet--ConvGRU also reach $R^2_{\phi}\approx0.9995$--$0.9997$, but they need $33$--$35,\mathrm{h}$ of training---roughly $30$--$40\%$ longer---without improving phase-field accuracy.
 %
-However, they require $33$--$35,\mathrm{h}$ of training, corresponding to roughly $30$--$40\%$ longer wall time without improving phase-field accuracy.
+DeepONet--ConvGRU fails decisively, with $R^2_{\phi}\approx0.04$, suggesting that the operator-learning trunk used here does not capture the sharp, localized damage fronts in $\phi$.
 %
-DeepONet--ConvGRU fails decisively, with $R^2_{\phi}\approx0.03$, suggesting that the operator-learning trunk used here does not adequately capture the sharp and localized damage fronts in $\phi$.
+Replacing the convolutional recurrent core with sequence models that pool away spatial hidden states is similarly detrimental.
 %
-Replacing the convolutional recurrent core with sequence models that discard explicit spatial hidden states is similarly detrimental.
+CNN2D--GRU, CNN2D--LSTM, and CNN2D--RNN all give $R^2_{\phi}$ near zero in the temporal suite, despite comparable parameter counts and training costs.
 %
-CNN2D--GRU, CNN2D--LSTM, and CNN2D--RNN all produce $R^2_{\phi}$ values near zero in the temporal suite, despite having comparable parameter counts and training costs.
+Taken together, these results support keeping the fully convolutional CNN2D--ConvGRU architecture for phase-field prediction in this setting.
 %
-These results support retaining the fully convolutional CNN2D--ConvGRU architecture for phase-field prediction in this setting.
-%
-The convolutional recurrence preserves spatial context over the loading history, while the baseline provides the best accuracy--cost trade-off among the tested candidates.
+The convolutional recurrence carries spatial context through the loading history, and among the models tested here the baseline offers the best balance of accuracy and training cost.
 
 
 \section{Discussions}\label{sec:discussions}
@@ -935,7 +936,7 @@ We presented a convolutional recurrent (CNN2D--ConvGRU) surrogate for time-depen
 %
 Rather than regressing scalar failure metrics, the model treats fracture as a spatiotemporal forecasting problem and learns a one-step update of the full damage and displacement fields.
 %
-It is trained on $50$ high-fidelity simulations and evaluated on a test set.
+It is trained on $50$ high-fidelity simulations, with checkpoints chosen on $10$ validation simulations and final metrics reported on $40$ held-out test simulations.
 %
 Inference is deliberately observation-limited: the network combines $\mathcal{T}$ with sparse, partial measurements at the current step and reconstructs the present damage state that is withheld from its input.
 
@@ -977,7 +978,7 @@ Material parameters follow a standard brittle phase-field calibration: quadratic
 %
 Loading is monotonic tension with adaptive pseudo-time stepping, each converged frame advancing the applied top displacement by $\Delta u_y\approx5\,\mu\mathrm{m}$ (steady regime) up to $u_y\le2.5\,\mathrm{mm}$, and termination when the reaction force $F_y$ in Eq.~\eqref{eq:reaction} stays below $100$ for ten consecutive converged increments.
 %
-The training-ensemble block defines how the $50$ training simulations are sampled (crack count, length, edge clearance), how a test set is reserved for evaluation, and at which raster resolutions the converged finite element fields are exported for convolutional learning ($256\times256$ for deployment; $512\times512$ for the resolution-transfer study in Section~\ref{sec:scaling}).
+The training-ensemble block defines how the $50$ training simulations are sampled (crack count, length, edge clearance), how validation and test simulations are reserved, and at which raster resolutions the converged finite element fields are exported for convolutional learning ($256\times256$ for deployment; $512\times512$ for the resolution-transfer study in Section~\ref{sec:scaling}).
 
 \begin{table}[ht]
     \centering
@@ -1040,7 +1041,9 @@ The mask block defines the sigmoid solid mask, interface band, and weights $\gam
 %
 Normalization entries match the shifted phase $\phi'$ and clipped displacements in Eq.~\eqref{eq:disp_norm}.
 %
-The surrogate is trained on $50$ simulations; a test set of simulations is used for evaluation. The checkpoint with lowest $\mathcal{L}_\phi^{\mathrm{test}}+\mathcal{L}_u^{\mathrm{test}}$ is used for all rollouts in Section~\ref{sec:results}.
+The surrogate is trained on $50$ simulations; $10$ validation simulations guide checkpoint selection during training, and $40$ test simulations are reserved for the reported metrics in Section~\ref{sec:results}.
+%
+The checkpoint with lowest $\mathcal{L}_\phi^{\mathrm{val}}+\mathcal{L}_u^{\mathrm{val}}$ is used for all rollouts in that section.
 
 \begin{table}[ht]
     \centering
@@ -1078,26 +1081,28 @@ The surrogate is trained on $50$ simulations; a test set of simulations is used 
         \midrule
         Data
           & Training simulations & $50$ \\
+          & Validation simulations & $10$ \\
+          & Test simulations & $40$ \\
         \bottomrule
     \end{tabular}
 \end{table}
 
 \section{Architecture benchmark protocol}\label{sec:app_benchmark}
 
-This appendix documents the controlled ablations summarized in Table~\ref{tab:benchmark_combined} of the main text.
+This appendix records the settings behind Table~\ref{tab:benchmark_combined}.
 %
-The goal is to compare alternative spatiotemporal backbones under identical data, optimization, and model capacity, isolating (i)~the spatial encoder--decoder while holding the ConvGRU temporal core fixed, and (ii)~the recurrent temporal operator while holding the CNN2D spatial stack fixed.
+The benchmark compares alternative spatiotemporal backbones under the same data split, losses, sensing setup, hardware, and parameter budget.
 %
-All candidates retain the three-network layout of Section~\ref{sec:methods} (independent predictors for $\phi$, $u_x$, and $u_y$) and are trained on the $256\times256$ raster ensemble of Appendix Table~\ref{tab:pf_sim}.
+We either swap the spatial encoder--decoder while keeping ConvGRU fixed, or swap the temporal operator while keeping the CNN2D stack fixed; in both cases the three-network layout of Section~\ref{sec:methods} is unchanged.
 
 \paragraph{Data splits.}
-The ensemble contains $50$ randomly generated crack patterns for training and a disjoint set of $50$ patterns reserved for evaluation.
+The ensemble contains $100$ independent crack-pattern simulations on the $256\times256$ grid of Appendix Table~\ref{tab:pf_sim}.
 %
-Every reported score is computed on the held-out evaluation set, using all one-step samples along each trajectory.
+Splits are defined by trajectory: each full loading history belongs to training, validation, or test, and every one-step sample from that simulation carries the same label.
 %
-For the production CNN2D--ConvGRU baseline, a small validation subset of the evaluation ensemble is also used during training to select the best checkpoint, matching the deployment recipe in Table~\ref{tab:ml_train}.
+Fifty trajectories are used for training, ten for monitoring convergence and selecting the checkpoint with the lowest combined validation objective $\mathcal{L}_\phi^{\mathrm{val}}+\mathcal{L}_u^{\mathrm{val}}$, and forty are held out for the scores in Table~\ref{tab:benchmark_combined}.
 %
-Alternative architectures use the full evaluation ensemble for both checkpoint selection and final scoring.
+The test trajectories are not used for parameter updates, checkpointing, architecture choice, or early stopping, and the same fixed split is applied to every architecture.
 
 \paragraph{Suites and swapped components.}
 The \emph{spatial} suite replaces the CNN2D encoder--decoder while keeping the ConvGRU cell: CNN2D--ConvGRU (baseline), FNO2D--ConvGRU, DeepONet--ConvGRU, and PointNet--ConvGRU.
@@ -1107,30 +1112,26 @@ The \emph{temporal} suite keeps the CNN2D encoder--decoder and swaps the convolu
 All candidates share the same loss functions, masks, and normalization settings (Table~\ref{tab:ml_train}).
 
 \paragraph{Matched parameter budget.}
-To avoid confounding accuracy with model capacity, every non-baseline candidate is tuned to within $\pm5\%$ of the baseline trainable parameter count.
+To keep model size from confounding the comparison, every non-baseline candidate is tuned to within $\pm5\%$ of the baseline trainable parameter count.
 %
-The reference budget includes all weights in the three prediction networks plus the optional Fourier-neural-operator displacement refiner on the baseline.
+The reference budget includes all weights in the three prediction networks plus the Fourier-neural-operator displacement refiner on the baseline.
 %
-The width of each alternative architecture is adjusted automatically until its parameter count matches this budget.
-%
-The baseline CNN2D--ConvGRU is not width-tuned.
+The width of each alternative architecture is adjusted automatically until its parameter count matches this budget; the baseline itself is not width-tuned.
 
 \paragraph{Evaluation metrics.}
-After training, each model is evaluated in one-step mode (no autoregressive rollout): for every sample in the held-out evaluation set, the network receives the past-history window $\mathcal{T}$ and sparse current-step measurements, and predicts the fields at the next load increment.
+After training, each model is scored in one-step mode on the test trajectories only (no autoregressive rollout).
 %
-Predictions are compared to the finite element target on the full $256\times256$ grid.
+At each test step the network receives the past-history window $\mathcal{T}$ and sparse current-step measurements and predicts the fields at the next load increment; predictions are compared to the finite element target on the full $256\times256$ grid.
 %
-The phase field is scored in physical units $\phi\in[0,1]$ (after subtracting the training shift).
+The phase field is scored in physical units $\phi\in[0,1]$ after subtracting the training shift.
 %
-Table~\ref{tab:benchmark_combined} reports the mean coefficient of determination $R^2_{\phi}$ averaged over all held-out crack patterns.
+Table~\ref{tab:benchmark_combined} reports the mean $R^2_{\phi}$ averaged over the $40$ test crack patterns; a model passes if $R^2_{\phi}\ge0.99$.
 %
-A model \emph{passes} if $R^2_{\phi}\ge0.99$.
-%
-Wall-clock training time is recorded on a single GPU and includes the full $100$-epoch staged schedule.
+Wall-clock training time is recorded on a single NVIDIA L40S GPU and includes the full $100$-epoch staged schedule.
 
-Table~\ref{tab:benchmark_protocol} collects the shared hyperparameters and protocol constants.
+Table~\ref{tab:benchmark_protocol} collects the shared hyperparameters.
 %
-Additional diagnostics (per-simulation scores for $u_x$ and $u_y$, and epoch-wise training losses) are archived with the benchmark outputs but are not used in the architecture comparison of Table~\ref{tab:benchmark_combined}.
+Per-simulation scores for $u_x$ and $u_y$, and epoch-wise training losses, are archived with the benchmark outputs but are not used in Table~\ref{tab:benchmark_combined}.
 
 \begin{table}[ht]
     \centering
@@ -1140,9 +1141,10 @@ Additional diagnostics (per-simulation scores for $u_x$ and $u_y$, and epoch-wis
         \toprule
         Group & Setting & Value \\
         \midrule
-        \multirow{3}{*}{\makecell[l]{Data\\ splits}}
-          & Training simulations & $50$ \\
-          & Held-out evaluation simulations & $50$ \\
+        \multirow{4}{*}{\makecell[l]{Data\\ splits}}
+          & Training trajectories & $50$ \\
+          & Validation trajectories & $10$ \\
+          & Test trajectories & $40$ \\
           & Past-history length $|\mathcal{T}|$ & $10$ \\
         \midrule
         \multirow{4}{*}{Sensing}
@@ -1169,9 +1171,11 @@ Additional diagnostics (per-simulation scores for $u_x$ and $u_y$, and epoch-wis
         \midrule
         Capacity matching & Parameter budget & within $\pm5\%$ of baseline \\
         \midrule
+        Hardware & GPU & NVIDIA L40S (single device) \\
+        \midrule
         \multirow{3}{*}{Evaluation}
           & Inference mode & one-step \\
-          & Primary metric & mean $R^2_{\phi}$ on held-out simulations \\
+          & Primary metric & mean $R^2_{\phi}$ on test trajectories \\
           & Pass criterion & $R^2_{\phi}\ge0.99$ \\
         \bottomrule
     \end{tabular}

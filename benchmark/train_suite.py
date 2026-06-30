@@ -60,19 +60,14 @@ def _benchmark_train_args(backbone, suite, output_dir, data_root, extra):
         "--device", extra.get("device", "cuda"),
     ]
     if backbone == "cnn2d_convgru":
-        # Match production training (submit/common/train_model_run.sh): FNO refiner + val 51–55.
         cmd.extend(_PRODUCTION_BASELINE_FLAGS)
-        cmd.extend([
-            "--test_first_config", "51",
-            "--test_last_config", "55",
-            "--benchmark_eval_first_config", "51",
-            "--benchmark_eval_last_config", "100",
-        ])
-    else:
-        cmd.extend([
-            "--test_first_config", "51",
-            "--test_last_config", "100",
-        ])
+    # Trajectory-level 50/10/40 split: val 51–60 (checkpoint only), locked test 61–100.
+    cmd.extend([
+        "--test_first_config", "51",
+        "--test_last_config", "60",
+        "--benchmark_eval_first_config", "61",
+        "--benchmark_eval_last_config", "100",
+    ])
     return cmd + extra.get("pass_through", [])
 
 

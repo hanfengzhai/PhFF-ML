@@ -1165,28 +1165,25 @@ class PhaseDispTrainer(PlotDiagnostics):
         print(f"Saved damage-ratio evolution for configs [{chosen_str}]: {png_path}")
 
     def _validate_benchmark_baseline_recipe(self):
-        """Fail fast when benchmark baseline drifts from production training."""
+        """Fail fast when a benchmark run drifts from the shared leakage-free protocol."""
         a = self.args
         if not getattr(a, "export_benchmark_metrics", False):
             return
         backbone = str(getattr(a, "seq2one_backbone", "cnn2d_convgru")).lower()
-        if backbone != "cnn2d_convgru":
-            return
         errors = []
-        if not bool(getattr(a, "use_fno_refiner", False)):
+        if backbone == "cnn2d_convgru" and not bool(getattr(a, "use_fno_refiner", False)):
             errors.append("--use_fno_refiner is required for benchmark cnn2d_convgru baseline")
-        if int(a.test_first_config) != 51 or int(a.test_last_config) != 55:
-            errors.append("training validation must use configs 51–55 (--test_first_config 51 --test_last_config 55)")
+        if int(a.test_first_config) != 51 or int(a.test_last_config) != 60:
+            errors.append("validation must use configs 51–60 (--test_first_config 51 --test_last_config 60)")
         ef = getattr(a, "benchmark_eval_first_config", None)
         el = getattr(a, "benchmark_eval_last_config", None)
         if ef is None or el is None:
-            errors.append("--benchmark_eval_first_config 51 --benchmark_eval_last_config 100 are required")
-        elif int(ef) != 51 or int(el) != 100:
-            errors.append("benchmark metrics must score configs 51–100")
+            errors.append("--benchmark_eval_first_config 61 --benchmark_eval_last_config 100 are required")
+        elif int(ef) != 61 or int(el) != 100:
+            errors.append("locked-test metrics must score configs 61–100 only")
         if errors:
             raise ValueError(
-                "Benchmark cnn2d_convgru baseline must match production "
-                "(machine_learning/submit/common/train_model_run.sh):\n  - "
+                "Benchmark runs must satisfy the shared leakage-free protocol:\n  - "
                 + "\n  - ".join(errors)
             )
 

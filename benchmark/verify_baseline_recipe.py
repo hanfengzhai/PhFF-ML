@@ -51,8 +51,8 @@ def verify_cli_flags():
     required = [
         "--use_fno_refiner",
         "--test_first_config 51",
-        "--test_last_config 55",
-        "--benchmark_eval_first_config 51",
+        "--test_last_config 60",
+        "--benchmark_eval_first_config 61",
         "--benchmark_eval_last_config 100",
         "--seq2one_backbone cnn2d_convgru",
         "--export_benchmark_metrics",
