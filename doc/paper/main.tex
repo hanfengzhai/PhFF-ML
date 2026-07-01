@@ -217,7 +217,7 @@ At the engineering scale, finite element methods (FEM) dominate continuum analys
 %
 Explicit crack tracking, cohesive-zone laws with prescribed paths, and extended finite element enrichments each carry practical limitations when topology evolves \cite{xu1994,moes1999}.
 %
-Phase-field fracture regularizes Griffith's energetic picture by replacing sharp cracks with a smooth damage-like field on a fixed mesh \cite{francfort1998,bourdin2000,bourdin2008}.
+Phase-field fracture regularizes Griffith's energetic picture by replacing sharp cracks with a smooth damage-like field on a fixed mesh \cite{francfort1998,bourdin2000,bourdin2008, Hirshikesh2019}.
 %
 Governing equations follow from stationarity of a degraded elastic energy plus a fracture-surface functional, with irreversibility enforced to prevent healing \cite{bourdin2007,miehe2010a,miehe2010b}.
 %
@@ -257,11 +257,11 @@ The central goal is to approximate an expensive per-step operator or a reduced s
 %
 Autoencoder-based nonlinear model reduction projects high-dimensional fields onto compact latent coordinates \cite{lee2020}.
 %
-Physics-informed neural networks embed governing-equation residuals and constraints directly in the training objective \cite{raissi2019}.
+Physics-informed neural networks embed governing-equation residuals and constraints directly in the training objective \cite{raissi2019, zhai2022predicting}.
 %
 Convolutional encoder--decoder architectures predict and evolve gridded state fields, exploiting local spatial correlations and weight sharing \cite{geneva2020,lecun1998}.
 %
-Graph neural networks operate on unstructured mesh connectivity and can learn dynamics directly on simulation graphs \cite{pfaff2021}.
+Graph neural networks operate on unstructured mesh connectivity and can learn dynamics directly on simulation graphs \cite{pfaff2021, zhai2025}.
 %
 Within computational mechanics, related ideas appear in field forecasting for multiphase flow, graph surrogates for polycrystal plasticity, and operator-learning approaches to brittle fracture \cite{wen2021,zhai2025,goswami2022}.
 %
@@ -707,7 +707,7 @@ On the raster grid we use the integral ratio
 \eta(t)=\frac{\sum_{\mathbf{x}\in\Omega}\phi(\mathbf{x},t)}{\sum_{\mathbf{x}\in\Omega}\bigl(1-\phi(\mathbf{x},t)\bigr)},
 \label{eq:damage_ratio}
 \end{equation}
-which is linear in the diffuse phase field and more faithful to visual field agreement than a hard pixel count at a fixed $\phi$ threshold.
+which is linear in the diffuse phase field and more faithful to observation than a hard pixel count at a fixed $\phi$ threshold.
 %
 $\eta$ is reported as a percentage in Figs.~\ref{fig:damage_ratio} and~\ref{fig:damage_ratio_512}.
 %
@@ -788,6 +788,50 @@ The uncorrected integral $\eta$ exhibits a small positive offset from mild syste
 $\eta$ tracks the finite element curves more closely over the loading history than the pointwise displacements in Figure~\ref{fig:disp_pred_512}(a) and (b), consistent with the tighter agreement in the phase-field snapshots of Fig.~\ref{fig:phi_pred_512}.
 
 
+\subsection{Speedup evaluations}
+
+We close the deployment study by comparing wall-clock cost of a full autoregressive rollout against regenerating the same trajectory with the staggered finite element solver.
+%
+Table~\ref{tab:rollout_speedup_256} reports ten held-out test-set cases at the native $256\times256$ training resolution (the same simulations as Fig.~\ref{fig:damage_ratio}).
+%
+For each trajectory we record FEM wall time from archival generation logs and time the surrogate on CPU and GPU with repeated one-step inference over the full retained load history (past-history window $\mathcal{T}$ of length $10$; predictions from load step $10$ onward), matching the rollout evaluation used for Fig.~\ref{fig:damage_ratio}.
+%
+Speedup is defined as FEM time divided by surrogate rollout time.
+
+\begin{table}[htbp]
+\centering
+\caption{Rollout speedup vs.\ finite element reference for ten $256\times256$ test-set simulations (listed in the same order as Fig.~\ref{fig:damage_ratio}). FEM wall time is recovered from archival generation timestamps; surrogate wall time is measured for CPU and GPU inference with repeated one-step forward passes (history length $=10$). Steps: total number of converged load increments $T$ retained per trajectory.}
+\label{tab:rollout_speedup_256}
+\begin{tabular}{r r r r r r r}
+\toprule
+Sim.\ \# & Steps & FEM [h] & Time CPU [s] & Speedup CPU & Time GPU [s] & Speedup GPU \\
+\midrule
+1 & 165 & 2.97 & 57.2 & 187$\times$ & 40.1 & 266$\times$ \\
+2 & 321 & 4.77 & 113.6 & 151$\times$ & 79.9 & 215$\times$ \\
+3 & 129 & 2.27 & 44.6 & 183$\times$ & 30.7 & 265$\times$ \\
+4 & 112 & 1.81 & 37.3 & 174$\times$ & 26.3 & 247$\times$ \\
+5 & 153 & 2.72 & 52.8 & 186$\times$ & 36.6 & 268$\times$ \\
+6 & 138 & 2.63 & 47.1 & 201$\times$ & 32.8 & 289$\times$ \\
+7 & 252 & 3.55 & 89.8 & 142$\times$ & 62.2 & 206$\times$ \\
+8 & 188 & 2.98 & 66.1 & 162$\times$ & 45.9 & 233$\times$ \\
+9 & 188 & 3.21 & 67.0 & 173$\times$ & 45.9 & 252$\times$ \\
+10 & 126 & 2.38 & 43.9 & 196$\times$ & 29.9 & 287$\times$ \\
+\midrule
+Mean & -- & 2.93 & 61.9 & 175$\times$ & 43.0 & 253$\times$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Across the ten cases, reference runs require $\approx1.8$--$4.8\,\mathrm{h}$ depending on trajectory length ($T=112$--$321$ load steps), whereas the surrogate completes the corresponding rollouts in under two minutes on CPU and under one minute on GPU.
+%
+Mean speedups are $175\times$ (CPU) and $253\times$ (GPU), with per-case gains between $142\times$ and $201\times$ on CPU and $206\times$ and $289\times$ on GPU.
+%
+Each finite element increment pays for a full staggered solve on the unstructured mesh, while the learned update is a single forward pass through the convolutional--recurrent stack---hence the order-of-magnitude reduction in wall time for these quasi-static load histories.
+
+We do not tabulate the upscaled $512\times512$ deployment of Section~\ref{sec:scaling} here: that study refines only the export raster while the underlying FEniCS discretization is unchanged, so a timing comparison would conflate spatial-resolution transfer with temporal acceleration.
+%
+The $512\times512$ results in Figs.~\ref{fig:phi_pred_512}--\ref{fig:damage_ratio_512} instead demonstrate spatial scalability of the learned dynamics; the present table isolates the main practical question for time-dependent deployment---how much faster the surrogate can advance a fracture trajectory than repeated high-fidelity time stepping at the training-grid resolution.
+
 \subsection{Benchmarking data-driven architectures}
 
 To justify the architectural choices in Section~\ref{sec:methods} and Table~\ref{tab:ml_arch}, we ran two ablation suites on the $256\times256$ crack ensemble in Table~\ref{tab:pf_sim}.
@@ -832,21 +876,23 @@ CNN2D--RNN & --- & --- & --- & -0.0005 & 27.57 & \benchfail \\
 \end{tabular}
 \end{table}
 
-The baseline reaches $R^2_{\phi}\approx0.9997$ in both suites and trains in about $25,\mathrm{h}$.
+The baseline reaches $R^2_{\phi}\approx0.9997$ in both suites and trains in about $25~\mathrm{h}$.
 %
-It is also the only temporal candidate that clears the $R^2_{\phi}\ge0.99$ bar.
+It is also the only temporal candidate that satisfies the $R^2_{\phi}\ge0.99$ criterion.
 %
-Among the spatial alternatives, FNO2D--ConvGRU and PointNet--ConvGRU also reach $R^2_{\phi}\approx0.9995$--$0.9997$, but they need $33$--$35,\mathrm{h}$ of training---roughly $30$--$40\%$ longer---without improving phase-field accuracy.
+Among the spatial alternatives, FNO2D--ConvGRU and PointNet--ConvGRU also achieve high phase-field accuracy, with $R^2_{\phi}\approx0.9995$--$0.9997$.
 %
-DeepONet--ConvGRU fails decisively, with $R^2_{\phi}\approx0.04$, suggesting that the operator-learning trunk used here does not capture the sharp, localized damage fronts in $\phi$.
+However, they require $33$--$35~\mathrm{h}$ of training, corresponding to roughly $30$--$40\%$ longer training time, without improving the phase-field prediction accuracy.
+%
+DeepONet--ConvGRU performs poorly, with $R^2_{\phi}\approx0.04$, suggesting that the operator-learning trunk used here does not capture the sharp and localized damage fronts in $\phi$.
 %
 Replacing the convolutional recurrent core with sequence models that pool away spatial hidden states is similarly detrimental.
 %
-CNN2D--GRU, CNN2D--LSTM, and CNN2D--RNN all give $R^2_{\phi}$ near zero in the temporal suite, despite comparable parameter counts and training costs.
+CNN2D--GRU, CNN2D--LSTM, and CNN2D--RNN all yield $R^2_{\phi}$ values near zero in the temporal suite, despite having comparable parameter counts and training costs.
 %
-Taken together, these results support keeping the fully convolutional CNN2D--ConvGRU architecture for phase-field prediction in this setting.
+Taken together, these results support the fully convolutional CNN2D--ConvGRU architecture for phase-field prediction in this setting.
 %
-The convolutional recurrence carries spatial context through the loading history, and among the models tested here the baseline offers the best balance of accuracy and training cost.
+The convolutional recurrence preserves spatial context throughout the loading history, and among the models tested here, the baseline provides the best balance between accuracy and training cost.
 
 
 \section{Discussions}\label{sec:discussions}
@@ -906,7 +952,7 @@ Displacement-dominated quantities near tips should be interpreted with this reso
 
 The sequence-learning viewpoint also clarifies how the surrogate relates to the variable pacing of the reference solver.
 %
-The FEniCS trajectories use adaptive pseudo-time stepping (Appendix Table~\ref{tab:pf_sim}), so stored frames are not uniformly spaced in the applied displacement $u_y=t\,u_r$ (equivalently pseudo-time); the base increment $\Delta u_y\approx5\,\mu\mathrm{m}$ shrinks adaptively during rapid fracture.
+The ground truth trajectories (Sec.~\ref{sec:methods}) use adaptive pseudo-time stepping (Appendix Table~\ref{tab:pf_sim}), so stored frames are not uniformly spaced in the applied displacement $u_y=t\,u_r$ (equivalently pseudo-time); the base increment $\Delta u_y\approx5\,\mu\mathrm{m}$ shrinks adaptively during rapid fracture.
 %
 The CNN2D--ConvGRU model nevertheless advances one frame index at a time: each call predicts the next checkpoint in the exported stack from $\mathcal{T}$, without embedding a fixed $\Delta t$ in the network \cite{shi2015,ballas2016}.
 %
@@ -1318,7 +1364,7 @@ Being nondecreasing and bounded above by $1$, it converges pointwise; this is eq
 \end{proof}
 
 % \clearpage
-\bibliographystyle{unsrtnat}
+\bibliographystyle{siam}
 \bibliography{ref}
 % \printbibliography
 \end{document}
