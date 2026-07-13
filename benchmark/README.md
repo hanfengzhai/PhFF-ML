@@ -102,3 +102,19 @@ Cluster guides: [`doc/instructions/benchmark.md`](../doc/instructions/benchmark.
 
 Default `train_convgru.py` behaviour is unchanged (`--seq2one_backbone cnn2d_convgru`,
 test configs 51–55). Benchmark flags are opt-in only.
+
+## Training dynamics
+
+Two separate jobs:
+
+```bash
+# Job 1: epoch sweep (100 / 500 / 1000, Adam)
+sbatch benchmark/submit/mc3/run_training_dynamics_epochs.sh
+
+# Job 2: optimizer comparison (Adam / SGD / Muon, 100 epochs)
+sbatch benchmark/submit/mc3/run_training_dynamics_optimizers.sh
+```
+
+Muon requires `pip install git+https://github.com/KellerJordan/Muon.git` in the training env.
+
+Plots: `benchmark/results/training_dynamics/aggregate/{epoch_sweep_loss,optimizer_sweep_loss}.png`

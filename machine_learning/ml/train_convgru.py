@@ -38,6 +38,7 @@ from plot_diagnostics import (
 
 from models.cnn2d_convgru import CNN2D_ConvGRU
 from models.seq2one_factory import build_seq2one, SUITE_FIXED_COMPONENT
+from optimizer_factory import OPTIMIZER_CHOICES, build_optimizer
 try:
     from models.fno2d import FNO2D
 except ModuleNotFoundError:
@@ -147,6 +148,9 @@ class PhaseDispTrainer(PlotDiagnostics):
         self.models_dir = os.path.join(args.output_dir, "models")
         os.makedirs(self.models_dir, exist_ok=True)
         self.ckpt_path = os.path.join(self.models_dir, "best_convgru.pth")
+        self.checkpoints_dir = os.path.join(self.models_dir, "checkpoints")
+        if getattr(args, "save_checkpoints", False):
+            os.makedirs(self.checkpoints_dir, exist_ok=True)
 
     @staticmethod
     def _parse_size_list(spec):
@@ -505,6 +509,102 @@ class PhaseDispTrainer(PlotDiagnostics):
         if epoch <= p3:
             return True, True
         return True, True
+
+    def _stage_boundary_epochs(self):
+        if self.args.schedule_mode == "joint":
+            return []
+        p1 = int(self.args.phi_stage_epochs)
+        p2 = p1 + int(self.args.disp_stage_epochs)
+        p3 = p2 + int(self.args.finetune_epochs)
+        return sorted({1, p1, p1 + 1, p2, p2 + 1, p3, p3 + 1})
+
+    def _checkpoint_epoch_set(self, n_epochs):
+        a = self.args
+        if not getattr(a, "save_checkpoints", False):
+            return set()
+        explicit = str(getattr(a, "checkpoint_epochs", "") or "").strip()
+        if explicit:
+            return {int(tok) for tok in explicit.split(",") if tok.strip()}
+        epochs = set()
+        schedule = str(getattr(a, "checkpoint_schedule", "auto") or "auto").lower()
+        if schedule == "auto":
+            epochs.update(self._stage_boundary_epochs())
+        elif schedule != "interval_only":
+            raise ValueError(f"Unknown checkpoint_schedule '{schedule}'")
+        interval = int(getattr(a, "checkpoint_interval", 0) or 0)
+        if interval > 0:
+            epochs.update(range(interval, n_epochs + 1, interval))
+        epochs.add(int(n_epochs))
+        return {e for e in epochs if 1 <= e <= int(n_epochs)}
+
+    def _checkpoint_payload(self, model, optimizer_phi, optimizer_disp, train_ds, test_ds,
+                            epoch, selection_metric, history):
+        a = self.args
+        return {
+            "epoch": int(epoch),
+            "selection_metric": float(selection_metric),
+            "model_state_dict": model.state_dict(),
+            "optimizer_phi_state_dict": optimizer_phi.state_dict(),
+            "optimizer_disp_state_dict": optimizer_disp.state_dict(),
+            "train_config": vars(a),
+            "train_config_ids": train_ds.config_ids,
+            "test_config_ids": test_ds.config_ids,
+            "u_mag_scale": train_ds.u_mag_scale,
+            "u_norm_midpoint": U_NORM_MIDPOINT,
+            "u_norm_half_range": U_NORM_HALF_RANGE,
+            "u_mag_input_scale": U_MAG_INPUT_SCALE,
+            "phase_shift": PHASE_SHIFT,
+            "disp_input": "full_history_plus_current_sparse_u",
+            "disp_model_type": "convgru3nn",
+            "model_type": "phi_convgru_ux_uy_model",
+            "phi_in_channels": 2,
+            "disp_in_channels": 3,
+            "out_channels": 3,
+            "hidden_channels": a.hidden_channels,
+            "use_fno_refiner": a.use_fno_refiner,
+            "fno_refiner_scale": a.fno_refiner_scale,
+            "fno_width": a.fno_width,
+            "fno_modes_x": a.fno_modes_x,
+            "fno_modes_y": a.fno_modes_y,
+            "schedule_mode": a.schedule_mode,
+            "phi_stage_epochs": a.phi_stage_epochs,
+            "disp_stage_epochs": a.disp_stage_epochs,
+            "finetune_epochs": a.finetune_epochs,
+            "mask_threshold": a.mask_threshold,
+            "mask_type": a.mask_type,
+            "mask_softness": a.mask_softness,
+            "interface_band": a.interface_band,
+            "interface_weight": a.interface_weight,
+            "fracture_zero_weight": a.fracture_zero_weight,
+            "lambda_phys": a.lambda_phys,
+            "phys_mask_from": a.phys_mask_from,
+            "lambda_param": a.lambda_param,
+            "mu_param": a.mu_param,
+            "domain_length_x": a.domain_length_x,
+            "domain_length_y": a.domain_length_y,
+            "seq2one_backbone": getattr(a, "seq2one_backbone", "cnn2d_convgru"),
+            "seq2one_kwargs": dict(getattr(a, "seq2one_kwargs", None) or {}),
+            "optimizer": getattr(a, "optimizer", "adam"),
+            "loss_snapshot": {
+                "train_phi": history["train_phi"][-1],
+                "test_phi": history["test_phi"][-1],
+                "train_ux": history["train_ux"][-1],
+                "train_uy": history["train_uy"][-1],
+                "test_ux": history["test_ux"][-1],
+                "test_uy": history["test_uy"][-1],
+                "test_u_total": history["test_u_total"][-1],
+            },
+        }
+
+    def _save_epoch_checkpoint(self, payload, epoch, checkpoint_index):
+        path = os.path.join(self.checkpoints_dir, f"epoch_{int(epoch):04d}.pth")
+        torch.save(payload, path)
+        checkpoint_index.append({
+            "epoch": int(epoch),
+            "path": os.path.relpath(path, self.args.output_dir),
+            "selection_metric": float(payload["selection_metric"]),
+            "loss_snapshot": payload["loss_snapshot"],
+        })
 
     @staticmethod
     def _channel_bounds(targets):
@@ -1245,18 +1345,24 @@ class PhaseDispTrainer(PlotDiagnostics):
         model = self._build_model(train_ds.H)
         print(f"Model parameters: {sum(p.numel() for p in model.parameters())}")
 
-        optimizer_phi = torch.optim.Adam(
-            model.phi.parameters(), lr=a.learning_rate, weight_decay=a.weight_decay
+        opt_kw = dict(
+            lr=a.learning_rate,
+            weight_decay=a.weight_decay,
+            sgd_momentum=getattr(a, "sgd_momentum", 0.9),
         )
+        optimizer_phi = build_optimizer(a.optimizer, model.phi.parameters(), **opt_kw)
         disp_params = list(model.ux.parameters()) + list(model.uy.parameters())
         if getattr(model, "use_fno_refiner", False):
             disp_params += list(model.fno_refiner.parameters())
-        optimizer_disp = torch.optim.Adam(
-            disp_params, lr=a.learning_rate, weight_decay=a.weight_decay
-        )
+        optimizer_disp = build_optimizer(a.optimizer, disp_params, **opt_kw)
+        print(f"Optimizer: {a.optimizer} (lr={a.learning_rate}, weight_decay={a.weight_decay})")
 
         history = {k: [] for k in self.HISTORY_KEYS}
         best_metric = float("inf")
+        checkpoint_epochs = self._checkpoint_epoch_set(a.n_epochs)
+        checkpoint_index = []
+        if checkpoint_epochs:
+            print(f"Checkpoint schedule: epochs {sorted(checkpoint_epochs)}")
 
         for epoch in range(1, a.n_epochs + 1):
             model.train()
@@ -1377,43 +1483,18 @@ class PhaseDispTrainer(PlotDiagnostics):
                   f"test_disp_obj={history['test_disp_objective'][-1]:.4e}")
 
             selection_metric = test_phi + test_u_total
+            ckpt_payload = self._checkpoint_payload(
+                model, optimizer_phi, optimizer_disp, train_ds, test_ds,
+                epoch, selection_metric, history)
             if selection_metric < best_metric:
                 best_metric = selection_metric
-                torch.save({
-                    "model_state_dict": model.state_dict(), "train_config": vars(a),
-                    "train_config_ids": train_ds.config_ids, "test_config_ids": test_ds.config_ids,
-                    "u_mag_scale": train_ds.u_mag_scale,
-                    "u_norm_midpoint": U_NORM_MIDPOINT, "u_norm_half_range": U_NORM_HALF_RANGE,
-                    "u_mag_input_scale": U_MAG_INPUT_SCALE, "phase_shift": PHASE_SHIFT,
-                    "disp_input": "full_history_plus_current_sparse_u",
-                    "disp_model_type": "convgru3nn",
-                    "model_type": "phi_convgru_ux_uy_model",
-                    "phi_in_channels": 2, "disp_in_channels": 3, "out_channels": 3,
-                    "hidden_channels": a.hidden_channels,
-                    "use_fno_refiner": a.use_fno_refiner,
-                    "fno_refiner_scale": a.fno_refiner_scale,
-                    "fno_width": a.fno_width,
-                    "fno_modes_x": a.fno_modes_x,
-                    "fno_modes_y": a.fno_modes_y,
-                    "schedule_mode": a.schedule_mode,
-                    "phi_stage_epochs": a.phi_stage_epochs,
-                    "disp_stage_epochs": a.disp_stage_epochs,
-                    "finetune_epochs": a.finetune_epochs,
-                    "mask_threshold": a.mask_threshold,
-                    "mask_type": a.mask_type,
-                    "mask_softness": a.mask_softness,
-                    "interface_band": a.interface_band,
-                    "interface_weight": a.interface_weight,
-                    "fracture_zero_weight": a.fracture_zero_weight,
-                    "lambda_phys": a.lambda_phys,
-                    "phys_mask_from": a.phys_mask_from,
-                    "lambda_param": a.lambda_param,
-                    "mu_param": a.mu_param,
-                    "domain_length_x": a.domain_length_x,
-                    "domain_length_y": a.domain_length_y,
-                    "seq2one_backbone": getattr(a, "seq2one_backbone", "cnn2d_convgru"),
-                    "seq2one_kwargs": dict(getattr(a, "seq2one_kwargs", None) or {}),
-                    }, self.ckpt_path)
+                torch.save(ckpt_payload, self.ckpt_path)
+            if epoch in checkpoint_epochs:
+                self._save_epoch_checkpoint(ckpt_payload, epoch, checkpoint_index)
+
+        if checkpoint_index:
+            with open(os.path.join(a.output_dir, "checkpoint_index.json"), "w") as f:
+                json.dump({"checkpoints": checkpoint_index}, f, indent=2)
 
         with open(os.path.join(a.output_dir, "train_losses.json"), "w") as f:
             json.dump({**history, "best_selection_metric": best_metric}, f, indent=2)
@@ -1722,6 +1803,22 @@ if __name__ == "__main__":
     parser.add_argument("--batch_size", type=int, default=2)
     parser.add_argument("--learning_rate", type=float, default=1e-3)
     parser.add_argument("--weight_decay", type=float, default=0.0)
+    parser.add_argument("--optimizer", type=str, default="adam", choices=OPTIMIZER_CHOICES,
+                        help="Optimizer for phi and displacement branches (adam, adamw, sgd, "
+                             "rmsprop, adagrad, lion, muon).")
+    parser.add_argument("--sgd_momentum", type=float, default=0.9,
+                        help="Momentum for SGD / RMSprop when --optimizer=sgd or rmsprop.")
+    parser.add_argument("--save_checkpoints", action="store_true",
+                        help="Save per-epoch checkpoints under models/checkpoints/ for "
+                             "grokking / plateau analysis.")
+    parser.add_argument("--checkpoint_schedule", type=str, default="auto",
+                        choices=("auto", "interval_only"),
+                        help="auto: stage boundaries + interval; interval_only: --checkpoint_interval only.")
+    parser.add_argument("--checkpoint_interval", type=int, default=25,
+                        help="Save a checkpoint every N epochs (used with --save_checkpoints).")
+    parser.add_argument("--checkpoint_epochs", type=str, default="",
+                        help="Optional comma-separated explicit checkpoint epochs "
+                             "(overrides schedule/interval).")
     parser.add_argument("--cache_size", type=int, default=64)
     parser.add_argument("--num_workers", type=int, default=0)
     parser.add_argument("--seed", type=int, default=123)
