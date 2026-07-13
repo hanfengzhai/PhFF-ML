@@ -1861,7 +1861,7 @@ if __name__ == "__main__":
     parser.add_argument("--export_benchmark_metrics", action="store_true",
                         help="Write metrics.json with per-config R2/MAPE and loss history after training.")
     parser.add_argument("--benchmark_suite", type=str, default="",
-                        choices=("", "spatial", "temporal"),
+                        choices=("", "spatial", "temporal", "training_dynamics"),
                         help="Optional suite label recorded in metrics.json.")
     parser.add_argument("--benchmark_eval_first_config", type=int, default=None,
                         help="Optional held-out config range for metrics.json (defaults to test split).")

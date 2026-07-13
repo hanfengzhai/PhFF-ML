@@ -84,12 +84,11 @@ def _plot_loss_panel(ax, runs, train_key, test_key, ylabel, title, stage_config=
 
 def _plot_comparison(runs, out_path, title, stage_config=None):
     ensure_plot_style()
-    fig, axes = plt.subplots(1, 3, figsize=(16, 4.8))
+    fig, axes = plt.subplots(1, 3, figsize=(15.5, 5))
     panels = (
         ("train_phi", "test_phi", r"$\mathcal{L}(\phi')$", r"Phase $\phi'$"),
         ("train_ux", "test_ux", r"$\mathcal{L}(u_x')$", r"Displacement $u_x$"),
-        ("train_uy", "test_uy", r"$\mathcal{L}(u_y')$", r"Displacement $u_y$"),
-    )
+        ("train_uy", "test_uy", r"$\mathcal{L}(u_y')$", r"Displacement $u_y$"))
     for ax, (tr, te, ylab, panel_title) in zip(axes, panels):
         _plot_loss_panel(ax, runs, tr, te, ylab, panel_title, stage_config=stage_config)
     handles, labels = axes[0].get_legend_handles_labels()
@@ -205,7 +204,7 @@ if __name__ == "__main__":
     all_runs = epoch_runs + opt_runs
     if not all_runs:
         print(f"No training-dynamics runs found under {args.results_root}")
-        return
+        raise SystemExit(0)
 
     summaries = [_summarize_run(run) for run in all_runs]
     with open(os.path.join(out_dir, "summary.json"), "w") as f:
@@ -214,10 +213,12 @@ if __name__ == "__main__":
 
     if epoch_runs:
         stage_cfg = epoch_runs[0]["config"]
-        _plot_comparison(epoch_runs,
+        _plot_comparison(
+            epoch_runs,
             os.path.join(out_dir, "epoch_sweep_loss.png"),
             "Epoch-length sweep (Adam, scaled 30/60/10 schedule)",
-            stage_config=stage_cfg)
+            stage_config=stage_cfg,
+        )
 
     if opt_runs:
         stage_cfg = opt_runs[0]["config"]
@@ -225,6 +226,7 @@ if __name__ == "__main__":
             opt_runs,
             os.path.join(out_dir, "optimizer_sweep_loss.png"),
             f"Optimizer sweep ({stage_cfg.get('n_epochs', 100)} epochs, fixed schedule)",
-            stage_config=stage_cfg)
+            stage_config=stage_cfg,
+        )
 
     print(f"Wrote aggregate outputs to {out_dir}")
