@@ -130,7 +130,7 @@ class DataGenWorkflow:
                 if col % 2 == 1:
                     ax = fig.add_subplot(grid[row, col])
                     ax.axis("off")
-                    ax.text(0.5, 0.5, "...", ha="center", va="center", fontsize=30, fontweight="bold")
+                    ax.text(0.5, 0.5, "...", ha="center", va="center", fontsize=15, fontweight="bold")
                     continue
                 ax = fig.add_subplot(grid[row, col])
                 ax.tricontourf(tri, frames[frame_idx], levels=levels, cmap="seismic", norm=norm)
@@ -139,16 +139,16 @@ class DataGenWorkflow:
                 ax.set_aspect("equal")
                 if frame_idx == 0:
                     label_token = "n" if row == len(sim_dirs) - 1 else str(row + 1)
-                    ax.text(-0.08, 0.5, f"subrock #{label_token}", rotation=90, va="center", ha="center", transform=ax.transAxes, fontsize=20, fontfamily="monospace")
+                    ax.text(-0.08, 0.5, f"subrock #{label_token}", rotation=90, va="center", ha="center", transform=ax.transAxes, fontsize=15, fontfamily="monospace")
                     first_col_axes.append(ax)
                 if row == 0:
-                    ax.set_title(titles[frame_idx], fontsize=25)
+                    ax.set_title(titles[frame_idx], fontsize=15)
                 frame_idx += 1
         if num_rows >= 3 and len(first_col_axes) >= 3:
             ax_mid = first_col_axes[1]
             ax_bottom = first_col_axes[-1]
             y_mid = (ax_bottom.get_position().y1 + ax_mid.get_position().y0) / 2
-            fig.text(0.5, y_mid, "...", ha="center", va="center", fontsize=18, fontweight="bold")
+            fig.text(0.5, y_mid, "...", ha="center", va="center", fontsize=15, fontweight="bold")
         fig.subplots_adjust(wspace=0.02, hspace=0.02)
         fig.savefig(self.output_dir / "subrock_phase_evolution.png", dpi=250, bbox_inches="tight")
         plt.close(fig)

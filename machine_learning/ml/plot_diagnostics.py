@@ -20,7 +20,7 @@ _SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 _REPO_ROOT = os.path.abspath(os.path.join(_SCRIPT_DIR, "..", ".."))
 if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
-from src.plot_style import ensure_plot_style  # noqa: E402
+from src.plot_style import ensure_plot_style, FONT_SIZE  # noqa: E402
 
 M_TO_MM = 1e3
 PARITY_OVERALL_256_CACHE_NPZ = "parity_overall_256_cache.npz"
@@ -39,22 +39,22 @@ class PlotDiagnostics:
             axes[0].plot(epochs, history["train_phi"], color="darkblue", label="Training set")
             if history.get("test_phi"):
                 axes[0].plot(epochs, history["test_phi"], color="tab:red", linestyle="--", label="Testing set")
-            axes[0].set_xlabel("Epoch", fontsize=15)
-            axes[0].set_ylabel(r"$\mathcal{L}(\phi')$", fontsize=15)
+            axes[0].set_xlabel("Epoch", fontsize=FONT_SIZE)
+            axes[0].set_ylabel(r"$\mathcal{L}(\phi')$", fontsize=FONT_SIZE)
             axes[0].set_yscale("log")
-            axes[0].tick_params(axis="both", labelsize=15)
+            axes[0].tick_params(axis="both", labelsize=FONT_SIZE)
             axes[0].grid(True, alpha=0.3)
-            axes[0].legend(fontsize=15)
+            axes[0].legend(fontsize=FONT_SIZE)
 
             for key, color, label, ls in (
                     ("train_ux", "darkblue", r"Train $u_x$", "-"),
                     ("test_ux", "tab:red", r"Test $u_x$", "--")):
                 if key in history and history[key]:
                     axes[1].plot(epochs, history[key], color=color, linestyle=ls, label=label)
-            axes[1].set_xlabel("Epoch", fontsize=15)
-            axes[1].set_ylabel(r"$\mathcal{L}(u_x')$", fontsize=15)
+            axes[1].set_xlabel("Epoch", fontsize=FONT_SIZE)
+            axes[1].set_ylabel(r"$\mathcal{L}(u_x')$", fontsize=FONT_SIZE)
             axes[1].set_yscale("log")
-            axes[1].tick_params(axis="both", labelsize=15)
+            axes[1].tick_params(axis="both", labelsize=FONT_SIZE)
             axes[1].grid(True, alpha=0.3)
 
             for key, color, label, ls in (
@@ -62,10 +62,10 @@ class PlotDiagnostics:
                     ("test_uy", "tab:red", r"Test $u_y$", "--")):
                 if key in history and history[key]:
                     axes[2].plot(epochs, history[key], color=color, linestyle=ls, label=label)
-            axes[2].set_xlabel("Epoch", fontsize=15)
-            axes[2].set_ylabel(r"$\mathcal{L}(u_y')$", fontsize=15)
+            axes[2].set_xlabel("Epoch", fontsize=FONT_SIZE)
+            axes[2].set_ylabel(r"$\mathcal{L}(u_y')$", fontsize=FONT_SIZE)
             axes[2].set_yscale("log")
-            axes[2].tick_params(axis="both", labelsize=15)
+            axes[2].tick_params(axis="both", labelsize=FONT_SIZE)
             axes[2].grid(True, alpha=0.3)
         else:
             # Backward-compatible plotting for legacy train_losses.json files.
@@ -73,34 +73,34 @@ class PlotDiagnostics:
             axes[0].plot(epochs, history["train_total"], color="darkblue", label="Train")
             if history.get("test_total"):
                 axes[0].plot(epochs, history["test_total"], color="tab:red", linestyle="--", label="Test")
-            axes[0].set_xlabel("Epoch", fontsize=15)
-            axes[0].set_ylabel(r"$\mathcal{L}(\phi')$", fontsize=15)
+            axes[0].set_xlabel("Epoch", fontsize=FONT_SIZE)
+            axes[0].set_ylabel(r"$\mathcal{L}(\phi')$", fontsize=FONT_SIZE)
             axes[0].set_yscale("log")
-            axes[0].tick_params(axis="both", labelsize=15)
+            axes[0].tick_params(axis="both", labelsize=FONT_SIZE)
             axes[0].grid(True, alpha=0.3)
-            axes[0].legend(fontsize=15)
+            axes[0].legend(fontsize=FONT_SIZE)
 
             if "train_ux" in history and history["train_ux"]:
                 axes[1].plot(epochs, history["train_ux"], color="darkblue", label=r"Train $u_x$")
             if "test_ux" in history and history["test_ux"]:
                 axes[1].plot(epochs, history["test_ux"], color="tab:red", linestyle="--", label=r"Test $u_x$")
-            axes[1].set_xlabel("Epoch", fontsize=15)
-            axes[1].set_ylabel(r"$\mathcal{L}(u_x')$", fontsize=15)
+            axes[1].set_xlabel("Epoch", fontsize=FONT_SIZE)
+            axes[1].set_ylabel(r"$\mathcal{L}(u_x')$", fontsize=FONT_SIZE)
             axes[1].set_yscale("log")
-            axes[1].tick_params(axis="both", labelsize=15)
+            axes[1].tick_params(axis="both", labelsize=FONT_SIZE)
             axes[1].grid(True, alpha=0.3)
-            axes[1].legend(fontsize=15)
+            axes[1].legend(fontsize=FONT_SIZE)
 
             if "train_uy" in history and history["train_uy"]:
                 axes[2].plot(epochs, history["train_uy"], color="darkblue", label=r"Train $u_y$")
             if "test_uy" in history and history["test_uy"]:
                 axes[2].plot(epochs, history["test_uy"], color="tab:red", linestyle="--", label=r"Test $u_y$")
-            axes[2].set_xlabel("Epoch", fontsize=15)
-            axes[2].set_ylabel(r"$\mathcal{L}(u_y')$", fontsize=15)
+            axes[2].set_xlabel("Epoch", fontsize=FONT_SIZE)
+            axes[2].set_ylabel(r"$\mathcal{L}(u_y')$", fontsize=FONT_SIZE)
             axes[2].set_yscale("log")
-            axes[2].tick_params(axis="both", labelsize=15)
+            axes[2].tick_params(axis="both", labelsize=FONT_SIZE)
             axes[2].grid(True, alpha=0.3)
-            axes[2].legend(fontsize=15)
+            axes[2].legend(fontsize=FONT_SIZE)
 
             # Keep compatibility with files that only store test channels.
             for key, color, label in (("test_phi", "tab:red", r"Test $\phi'$"),
@@ -109,7 +109,7 @@ class PlotDiagnostics:
                 if key in history and history[key]:
                     if key == "test_phi":
                         axes[0].plot(epochs, history[key], color=color, linestyle="--", label=label)
-                        axes[0].legend(fontsize=15)
+                        axes[0].legend(fontsize=FONT_SIZE)
         fig.tight_layout()
         fig.savefig(path, dpi=200)
         plt.close(fig)
@@ -152,13 +152,13 @@ class PlotDiagnostics:
         ax.scatter(target, pred, s=6, alpha=0.1, color="darkblue", rasterized=True,
                    label=rf"$R^2={r2:.2f}$")
         ax.plot([lo, hi], [lo, hi], "r--", linewidth=2, label="Perfect")
-        ax.set_xlabel(rf"Ground truth {label}", fontsize=15)
-        ax.set_ylabel(rf"Predicted {label}", fontsize=15)
+        ax.set_xlabel(rf"Ground truth {label}", fontsize=FONT_SIZE)
+        ax.set_ylabel(rf"Predicted {label}", fontsize=FONT_SIZE)
         ax.set_xlim(lo, hi); ax.set_ylim(lo, hi)
         ax.set_aspect("equal", adjustable="box")
-        ax.tick_params(axis="both", labelsize=15)
+        ax.tick_params(axis="both", labelsize=FONT_SIZE)
         ax.grid(True, alpha=0.3)
-        ax.legend(loc="upper left", fontsize=15)
+        ax.legend(loc="upper left", fontsize=FONT_SIZE)
         fig.tight_layout()
         fig.savefig(path, dpi=200)
         plt.close(fig)
@@ -189,14 +189,14 @@ class PlotDiagnostics:
             ax.scatter(t_te_p, p_te_p, s=6, alpha=0.1, color="tab:red", rasterized=True,
                        label=rf"Test $R^2={r2_te:.2f}$")
             ax.plot([lo, hi], [lo, hi], "k--", linewidth=2, label="Perfect")
-            ax.set_xlabel(rf"Ground truth {label}", fontsize=15)
-            ax.set_ylabel(rf"Predicted {label}", fontsize=15)
+            ax.set_xlabel(rf"Ground truth {label}", fontsize=FONT_SIZE)
+            ax.set_ylabel(rf"Predicted {label}", fontsize=FONT_SIZE)
             ax.set_xlim(lo, hi)
             ax.set_ylim(lo, hi)
             ax.set_aspect("equal", adjustable="box")
-            ax.tick_params(axis="both", labelsize=15)
+            ax.tick_params(axis="both", labelsize=FONT_SIZE)
             ax.grid(True, alpha=0.3)
-            ax.legend(loc="upper left", fontsize=15)
+            ax.legend(loc="upper left", fontsize=FONT_SIZE)
         fig.tight_layout()
         fig.savefig(path, dpi=200)
         plt.close(fig)
@@ -364,19 +364,19 @@ class PlotDiagnostics:
             ax_t.set_yticks([0, H]); ax_p.set_yticks([0, H])
             ax_t.xaxis.tick_top(); ax_t.xaxis.set_label_position("top")
             ax_t.tick_params(axis="x", which="both", top=True, bottom=False,
-                             labeltop=True, labelbottom=False, labelsize=15)
+                             labeltop=True, labelbottom=False, labelsize=FONT_SIZE)
             ax_p.tick_params(axis="x", which="both", top=False, bottom=True,
-                             labeltop=False, labelbottom=False, labelsize=15)
+                             labeltop=False, labelbottom=False, labelsize=FONT_SIZE)
             ax_t.tick_params(axis="y", labelleft=False)
             ax_p.tick_params(axis="y", labelleft=False)
             if j == 0:
-                ax_t.set_ylabel(r"$\mathbb{N}_y$", fontsize=15)
-                ax_p.set_ylabel(r"$\mathbb{N}_y$", fontsize=15)
-            ax_p.set_xlabel(r"$\mathbb{N}_x$", fontsize=15)
+                ax_t.set_ylabel(r"$\mathbb{N}_y$", fontsize=FONT_SIZE)
+                ax_p.set_ylabel(r"$\mathbb{N}_y$", fontsize=FONT_SIZE)
+            ax_p.set_xlabel(r"$\mathbb{N}_x$", fontsize=FONT_SIZE)
         axes[0, 0].text(-0.32, 0.5, rf"Ground truth {label}", transform=axes[0, 0].transAxes,
-                        rotation=90, va="center", ha="center", fontsize=15)
+                        rotation=90, va="center", ha="center", fontsize=FONT_SIZE)
         axes[1, 0].text(-0.32, 0.5, rf"Predicted {label}", transform=axes[1, 0].transAxes,
-                        rotation=90, va="center", ha="center", fontsize=15)
+                        rotation=90, va="center", ha="center", fontsize=FONT_SIZE)
 
         def add_cbar(ax_row, im, shrink=0.75):
             pos = ax_row.get_position()
@@ -384,8 +384,8 @@ class PlotDiagnostics:
             y0 = pos.y0 + (pos.height - h) / 2.0
             cax = fig.add_axes([pos.x1 + 0.012, y0, 0.014, h])
             cbar = fig.colorbar(im, cax=cax)
-            cbar.set_label(cbar_label, fontsize=15)
-            cbar.ax.tick_params(labelsize=15)
+            cbar.set_label(cbar_label, fontsize=FONT_SIZE)
+            cbar.ax.tick_params(labelsize=FONT_SIZE)
 
         add_cbar(axes[0, -1], ims_top[-1])
         add_cbar(axes[1, -1], ims_bot[-1])
@@ -418,10 +418,10 @@ class PlotDiagnostics:
                               label="Ground truth")
         pred_proxy = plt.Line2D([], [], color="0.2", linestyle="--", linewidth=3.0,
                                 label="Prediction")
-        ax.legend(handles=[gt_proxy, pred_proxy], fontsize=15, loc="upper right")
-        ax.set_xlabel("Time step", fontsize=15)
-        ax.set_ylabel(r"Damage ratio  $\eta$ [%]", fontsize=15)
-        ax.tick_params(axis="both", labelsize=15)
+        ax.legend(handles=[gt_proxy, pred_proxy], fontsize=FONT_SIZE, loc="upper right")
+        ax.set_xlabel("Time step", fontsize=FONT_SIZE)
+        ax.set_ylabel(r"Damage ratio  $\eta$ [%]", fontsize=FONT_SIZE)
+        ax.tick_params(axis="both", labelsize=FONT_SIZE)
         ax.grid(True, alpha=0.3)
         # Discrete colorbar: one band per simulation, exactly matching line colours.
         listed = mcolors.ListedColormap(colors)
@@ -430,7 +430,7 @@ class PlotDiagnostics:
         sm.set_array([])
         cbar = fig.colorbar(sm, ax=ax)
         cbar.set_ticks([])
-        cbar.set_label("Test simulations", fontsize=15)
+        cbar.set_label("Test simulations", fontsize=FONT_SIZE)
         fig.savefig(path, dpi=400, bbox_inches="tight")
         plt.close(fig)
 
@@ -449,15 +449,15 @@ class PlotDiagnostics:
         for ax, field, title in zip(axes, (gt_phi, pred_phi), titles):
             ims.append(ax.imshow(field, cmap="seismic", origin="lower", norm=norm,
                                  aspect="equal", extent=extent, interpolation="nearest"))
-            ax.set_title(title, fontsize=13)
-            ax.set_xlabel(r"$\mathbb{N}_x$", fontsize=12)
-            ax.set_ylabel(r"$\mathbb{N}_y$", fontsize=12)
+            ax.set_title(title, fontsize=FONT_SIZE)
+            ax.set_xlabel(r"$\mathbb{N}_x$", fontsize=FONT_SIZE)
+            ax.set_ylabel(r"$\mathbb{N}_y$", fontsize=FONT_SIZE)
             ax.set_xticks([0, W])
             ax.set_yticks([0, H])
         cax = fig.add_axes([0.92, 0.18, 0.018, 0.64])
         cbar = fig.colorbar(ims[-1], cax=cax)
-        cbar.set_label(r"$\phi$ [-]", fontsize=12)
-        fig.suptitle(f"Step {int(step)}  ($\\mathbb{{N}}={int(grid_size)}$)", fontsize=14, y=0.98)
+        cbar.set_label(r"$\phi$ [-]", fontsize=FONT_SIZE)
+        fig.suptitle(f"Step {int(step)}  ($\\mathbb{{N}}={int(grid_size)}$)", fontsize=FONT_SIZE, y=0.98)
         fig.canvas.draw()
         rgba = np.asarray(fig.canvas.buffer_rgba(), dtype=np.uint8)
         frame = rgba[:, :, :3].copy()

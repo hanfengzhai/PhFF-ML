@@ -252,7 +252,7 @@ class SlitCrackDemo:
                 ticks = np.linspace(vmin, vmax, 5)
             cbar = fig.colorbar(im_row, cax=cax, ticks=ticks)
             cbar.ax.yaxis.set_major_formatter(FormatStrFormatter("%.2f"))
-            cbar.ax.tick_params(labelsize=12)
+            cbar.ax.tick_params(labelsize=15)
         fig.subplots_adjust(left=0.10, right=0.88, bottom=0.08, top=0.98)
         fig.savefig(
             os.path.join(self.output_dir, "field_moments.png"),

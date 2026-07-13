@@ -143,8 +143,8 @@ class CrackEvaluator:
             self._three_panel(axes[row, 0], axes[row, 1], axes[row, 2],
                               targets[i], preds[i], vmin, vmax,
                               titles=("True", "Pred", "|Err|"))
-            axes[row, 0].set_ylabel(f"Step {target_indices[i]}", fontsize=10)
-        plt.suptitle(f"Eval: {config_name} (model={os.path.basename(model_path)})", fontsize=12)
+            axes[row, 0].set_ylabel(f"Step {target_indices[i]}", fontsize=15)
+        plt.suptitle(f"Eval: {config_name} (model={os.path.basename(model_path)})", fontsize=15)
         plt.tight_layout()
         plt.savefig(summary_path, dpi=150, bbox_inches="tight")
         plt.close()

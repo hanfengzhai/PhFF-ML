@@ -321,24 +321,24 @@ def plot_dual_diagnostic(series, path, seq_len=SEQ_LEN):
         ax.axvline(seq_len, color="0.45", linestyle=":", linewidth=1.2, zorder=0)
     ax_mae.text(
         seq_len + 1, ax_mae.get_ylim()[1] * 0.92,
-        f"prediction starts\n(step {seq_len})", fontsize=10, color="0.35", va="top")
+        f"prediction starts\n(step {seq_len})", fontsize=15, color="0.35", va="top")
 
-    ax_mae.set_ylabel(r"Mean $|\Delta\phi|$ [%]", fontsize=14)
+    ax_mae.set_ylabel(r"Mean $|\Delta\phi|$ [%]", fontsize=15)
     ax_mae.set_title(
         r"Phase-field match from step "
-        f"{seq_len} (earlier steps are GT history, not model output)", fontsize=13)
+        f"{seq_len} (earlier steps are GT history, not model output)", fontsize=15)
     ax_mae.grid(True, alpha=0.3)
-    ax_mae.tick_params(labelsize=13)
+    ax_mae.tick_params(labelsize=15)
 
     gt_proxy = plt.Line2D([], [], color="0.2", linestyle="-", linewidth=1.6, label="Ground truth")
     pred_proxy = plt.Line2D([], [], color="0.2", linestyle="--", linewidth=3.0, label="Prediction")
-    ax_eta.legend(handles=[gt_proxy, pred_proxy], fontsize=13, loc="upper right")
-    ax_eta.set_xlabel("Time step", fontsize=14)
-    ax_eta.set_ylabel(r"Damage ratio $\eta$ [%]", fontsize=14)
+    ax_eta.legend(handles=[gt_proxy, pred_proxy], fontsize=15, loc="upper right")
+    ax_eta.set_xlabel("Time step", fontsize=15)
+    ax_eta.set_ylabel(r"Damage ratio $\eta$ [%]", fontsize=15)
     ax_eta.set_title(
-        r"Hard-threshold $\eta$ (phi $\geq$ 0.5 pixel count; interface-sensitive)", fontsize=14)
+        r"Hard-threshold $\eta$ (phi $\geq$ 0.5 pixel count; interface-sensitive)", fontsize=15)
     ax_eta.grid(True, alpha=0.3)
-    ax_eta.tick_params(labelsize=13)
+    ax_eta.tick_params(labelsize=15)
 
     listed = mcolors.ListedColormap(colors)
     norm = mcolors.BoundaryNorm(np.arange(n + 1) - 0.5, listed.N)
@@ -346,7 +346,7 @@ def plot_dual_diagnostic(series, path, seq_len=SEQ_LEN):
     sm.set_array([])
     cbar = fig.colorbar(sm, ax=[ax_mae, ax_eta])
     cbar.set_ticks([])
-    cbar.set_label("Test simulations", fontsize=14)
+    cbar.set_label("Test simulations", fontsize=15)
 
     os.makedirs(os.path.dirname(os.path.abspath(path)) or ".", exist_ok=True)
     fig.savefig(path, dpi=400, bbox_inches="tight")

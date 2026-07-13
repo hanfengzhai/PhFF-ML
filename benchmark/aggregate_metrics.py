@@ -14,9 +14,9 @@ import numpy as np
 _REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if _REPO_ROOT not in __import__("sys").path:
     __import__("sys").path.insert(0, _REPO_ROOT)
-from src.plot_style import ensure_plot_style
+from src.plot_style import ensure_plot_style, FONT_SIZE
 
-_FONT_SIZE = 15
+_FONT_SIZE = FONT_SIZE
 
 _BACKBONE_LABELS = {
     "cnn2d_convgru": "CNN2D--ConvGRU (baseline)",

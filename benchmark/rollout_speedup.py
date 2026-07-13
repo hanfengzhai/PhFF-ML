@@ -34,7 +34,7 @@ for path in (_ML_PKG, _ML_ROOT, _REPO_ROOT):
 
 from adhoc_plot_damage_ratio_512 import build_model  # noqa: E402
 from dataset_phase_disp import PHASE_SHIFT, PhaseDispDataset  # noqa: E402
-from src.plot_style import ensure_plot_style  # noqa: E402
+from src.plot_style import ensure_plot_style, FONT_SIZE  # noqa: E402
 
 CASES = {
     "256": {
@@ -56,7 +56,7 @@ CASES = {
     },
 }
 
-_FONT_SIZE = 15
+_FONT_SIZE = FONT_SIZE
 
 
 def _config_dir(data_root, config_id):

@@ -3,9 +3,7 @@
 
 from __future__ import annotations
 
-import argparse
-import json
-import os
+import argparse, json, os
 from glob import glob
 
 import matplotlib.pyplot as plt
@@ -14,9 +12,8 @@ import numpy as np
 _REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if _REPO_ROOT not in __import__("sys").path:
     __import__("sys").path.insert(0, _REPO_ROOT)
-from src.plot_style import ensure_plot_style
+from src.plot_style import ensure_plot_style, FONT_SIZE
 
-_FONT_SIZE = 15
 _PLATEAU_THRESHOLD = 0.99
 _BREAKTHROUGH_RATIO = 0.1
 
@@ -52,13 +49,11 @@ def _stage_boundaries(config):
     p1 = int(config.get("phi_stage_epochs", 30))
     p2 = p1 + int(config.get("disp_stage_epochs", 60))
     p3 = p2 + int(config.get("finetune_epochs", 10))
-    return [
-        (p1, r"$\phi$ stage end"),
-        (p1 + 1, "disp unlock"),
-        (p2, "disp stage end"),
-        (p2 + 1, "joint unlock"),
-        (p3, "finetune end"),
-    ]
+    return [(p1, r"$\phi$ stage end"),
+            (p1 + 1, "disp unlock"),
+            (p2, "disp stage end"),
+            (p2 + 1, "joint unlock"),
+            (p3, "finetune end")]
 
 
 def _plot_loss_panel(ax, runs, train_key, test_key, ylabel, title, stage_config=None):
@@ -74,28 +69,27 @@ def _plot_loss_panel(ax, runs, train_key, test_key, ylabel, title, stage_config=
         for epoch, _ in _stage_boundaries(stage_config):
             if epoch <= len(runs[0]["losses"][train_key]):
                 ax.axvline(epoch, color="0.5", linestyle=":", linewidth=1.0, alpha=0.7)
-    ax.set_xlabel("Epoch", fontsize=_FONT_SIZE)
-    ax.set_ylabel(ylabel, fontsize=_FONT_SIZE)
+    ax.set_xlabel("Epoch", fontsize=FONT_SIZE)
+    ax.set_ylabel(ylabel, fontsize=FONT_SIZE)
     ax.set_yscale("log")
-    ax.set_title(title, fontsize=_FONT_SIZE)
-    ax.tick_params(axis="both", labelsize=_FONT_SIZE)
+    ax.set_title(title, fontsize=FONT_SIZE)
+    ax.tick_params(axis="both", labelsize=FONT_SIZE)
     ax.grid(True, alpha=0.3)
 
 
 def _plot_comparison(runs, out_path, title, stage_config=None):
     ensure_plot_style()
     fig, axes = plt.subplots(1, 3, figsize=(15.5, 5))
-    panels = (
-        ("train_phi", "test_phi", r"$\mathcal{L}(\phi')$", r"Phase $\phi'$"),
-        ("train_ux", "test_ux", r"$\mathcal{L}(u_x')$", r"Displacement $u_x$"),
-        ("train_uy", "test_uy", r"$\mathcal{L}(u_y')$", r"Displacement $u_y$"))
+    panels = (("train_phi", "test_phi", r"$\mathcal{L}(\phi')$", r"Phase $\phi'$"),
+              ("train_ux",  "test_ux",  r"$\mathcal{L}(u_x')$",  r"Displacement $u_x$"),
+              ("train_uy",  "test_uy",  r"$\mathcal{L}(u_y')$",  r"Displacement $u_y$"))
     for ax, (tr, te, ylab, panel_title) in zip(axes, panels):
         _plot_loss_panel(ax, runs, tr, te, ylab, panel_title, stage_config=stage_config)
     handles, labels = axes[0].get_legend_handles_labels()
     if handles:
         fig.legend(handles, labels, loc="upper center", ncol=min(4, len(handles)),
-                   fontsize=11, bbox_to_anchor=(0.5, 1.02))
-    fig.suptitle(title, fontsize=_FONT_SIZE + 1, y=1.08)
+                   fontsize=FONT_SIZE, bbox_to_anchor=(0.5, 1.02))
+    fig.suptitle(title, fontsize=FONT_SIZE, y=1.08)
     fig.tight_layout()
     fig.savefig(out_path, dpi=200, bbox_inches="tight")
     plt.close(fig)
@@ -192,8 +186,7 @@ def _write_summary_markdown(summaries, out_path):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Aggregate training-dynamics benchmark runs.")
-    parser.add_argument("--results_root",
-                        default=os.path.join(_REPO_ROOT, "benchmark", "results", "training_dynamics"))
+    parser.add_argument("--results_root", default=os.path.join(_REPO_ROOT, "benchmark", "results", "training_dynamics"))
     parser.add_argument("--out_dir", default=None)
     args = parser.parse_args()
     out_dir = args.out_dir or os.path.join(args.results_root, "aggregate")
@@ -213,20 +206,15 @@ if __name__ == "__main__":
 
     if epoch_runs:
         stage_cfg = epoch_runs[0]["config"]
-        _plot_comparison(
-            epoch_runs,
+        _plot_comparison(epoch_runs,
             os.path.join(out_dir, "epoch_sweep_loss.png"),
             "Epoch-length sweep (Adam, scaled 30/60/10 schedule)",
-            stage_config=stage_cfg,
-        )
+            stage_config=stage_cfg)
 
     if opt_runs:
         stage_cfg = opt_runs[0]["config"]
-        _plot_comparison(
-            opt_runs,
+        _plot_comparison(opt_runs,
             os.path.join(out_dir, "optimizer_sweep_loss.png"),
             f"Optimizer sweep ({stage_cfg.get('n_epochs', 100)} epochs, fixed schedule)",
-            stage_config=stage_cfg,
-        )
-
+            stage_config=stage_cfg)
     print(f"Wrote aggregate outputs to {out_dir}")
