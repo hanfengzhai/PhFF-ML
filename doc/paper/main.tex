@@ -1,6 +1,6 @@
 % outline: https://docs.google.com/spreadsheets/d/1JoBlXY_t5UbgJdh3AGZvNCXq3gzPvGAiHQXIBm3vpXA/edit?gid=0#gid=0
 % code: https://gitlab.com/micronano/Digital_Rock/-/tree/main/geomechanics/FFT_python/real_rock_parameters/multiscale
-\documentclass[11pt]{article}
+\documentclass[10pt]{article}
 \usepackage{lettrine}
 \usepackage[numbers,sort&compress]{natbib}
 \usepackage[svgnames]{xcolor}
@@ -150,16 +150,17 @@
 \makeatother
 \newcommand{\prompt}[4]{{\ttfamily\llap{{\color{#2}[#3]:\hspace{3pt}#4}}\vspace{-\baselineskip}}}
 \sloppy 
-\geometry{verbose,tmargin=1in,bmargin=1in,lmargin=.75in,rmargin=.75in,marginparwidth=0pt,marginparsep=0pt}
+\geometry{verbose,tmargin=1in,bmargin=1in,lmargin=1in,rmargin=1in,marginparwidth=0pt,marginparsep=0pt}
 
 % \title{Physics-constrained training for elastic moduli prediction of digital rocks using convolutional neural networks and hierarchical homogenization}
-\title{Scalable dynamical inference of phase field fracture from sparse and partial measurements}
+\title{Scalable dynamical inference of phase-field fracture from sparse and partial measurements}
 % \author[1]{TBD}
-\author[1]{Hanfeng Zhai\thanks{E-mail: \tt hzhai@stanford.edu}}
-\author[1]{Zisheng Zhang\thanks{E-mail: \tt zishengz@stanford.edu}}
+\author[1]{Hanfeng Zhai\thanks{Corresponding author. E-mail: \tt hzhai@stanford.edu}}
+\author[2]{Zisheng Zhang\thanks{E-mail: \tt zishengz@stanford.edu}}
 % %
-\affil[1]{\small Department of Mechanical Engineering, Stanford University}
-\affil[2]{\small Department of Chemical Engineering, Stanford University \vspace{10pt}}
+% \small
+\affil[1]{\small{Department of Mechanical Engineering, Stanford University}}
+\affil[2]{\small{Department of Chemical Engineering, Stanford University} \vspace{10pt}}
 
 \date{\today}
 
@@ -177,23 +178,24 @@
 
 
 \begin{abstract}
-High-fidelity phase-field fracture simulations resolve how cracks nucleate, grow, and interact with the surrounding deformation, yet solving them repeatedly remains too expensive for design exploration, uncertainty quantification, and time-critical decision making.
+
+In structural health monitoring and related fracture assessments, crack evolution must often be inferred from sparse, incomplete, or noisy mechanical observations rather than from dense full-field measurements.
 %
-We develop a learned surrogate that advances brittle fracture one load step at a time from a fixed-length past-history input $\mathcal{T}$ ($10$ prior states) together with \emph{sparse, partial} mechanical measurements at the present step.
+We develop a convolutional-recurrent network (CNN2D--ConvGRU) that advances brittle phase-field fracture one load step at a time from a fixed-length history of prior states and sparse, partial displacement measurements at the current step.
 %
-% Full-field sensing of the current damage state is not required.
+The model is trained on finite element phase-field trajectories with randomized initial crack layouts and evaluated on held-out crack-pattern trajectories.
 %
-The model is trained on ensembles of reference simulations spanning diverse initial crack layouts and evaluated on a test set of simulations whose crack layouts were not used in training.
+On test cases, autoregressive rollouts reproduce the main crack paths and bulk displacement response, with the largest discrepancies concentrated near actively propagating crack tips.
 %
-On test cases, autoregressive rollouts reproduce reference crack paths and bulk structural response, with the largest discrepancies concentrated near actively propagating tips.
+A global damage metric tracks the reference loading trajectories over full rollouts at the training resolution before late-time drift accumulates, and the same trained model transfers to a finer raster resolution without retraining.
 %
-On the test set, a simple global damage metric tracks the reference loading trajectory over full rollouts at the training grid before late-time drift accumulates; the same trained model also transfers to finer spatial resolution without retraining.
+Controlled architecture comparisons support CNN2D--ConvGRU as an effective accuracy--cost compromise for this setting, while full-field updates from sparse sensing also reduce wall-clock cost relative to repeated finite element solves.
 %
-By treating path-dependent fracture evolution as forecasting from incomplete observations, the approach offers a practical way to accelerate phase-field analysis when experiments or monitoring provide only sparse, partial data.
+By treating irreversible fracture evolution as dynamical inference from incomplete observations, the approach enables full-field monitoring of phase-field damage and displacement under realistic sensing constraints.
 
 \vspace{8pt}
 
-\noindent\textbf{Keywords:} Phase-field fracture; surrogate modeling; sparse sensing; machine learning; crack propagation; computational mechanics
+\noindent\textbf{Keywords:} Phase-field fracture; structural health monitoring; sparse sensing; machine learning; crack propagation; computational mechanics
 \end{abstract}
 
 
@@ -251,9 +253,11 @@ Monolithic and quasi-Newton solvers with adaptive load stepping further accelera
 %
 None of these advances removes the need for many repeated high-fidelity simulations in parameter studies, uncertainty quantification, design exploration, or real-time deployment.
 
-Data-driven surrogates learn approximate time-update maps from simulation data without replacing the underlying physics outright.
+Data-driven models learn approximate time-update maps from simulation data without replacing the underlying physics outright.
 %
-The central goal is to approximate an expensive per-step operator or a reduced state manifold learned from high-fidelity trajectories.
+A common aim is to approximate an expensive per-step operator or a reduced state manifold learned from high-fidelity trajectories.
+%
+In monitoring and measurement settings, an equally pressing need is to recover the evolving full-field fracture state when only sparse or partial sensors are available at the current step.
 %
 Autoencoder-based nonlinear model reduction projects high-dimensional fields onto compact latent coordinates \cite{lee2020}.
 %
@@ -273,15 +277,15 @@ Convolutional long short-term memory (ConvLSTM) networks introduced spatiotempor
 %
 Both architectures preserve spatial layout during temporal propagation, in contrast to recurrent models that flatten the domain before each step.
 
-Here we propose a fully convolutional CNN2D--ConvGRU surrogate trained on FEniCS phase-field trajectories.
+Here we propose a fully convolutional CNN2D--ConvGRU model trained on FEniCS phase-field trajectories for dynamical inference of fracture fields under sparse sensing.
 %
 Two-dimensional convolutions extract multiscale features from each frame; a ConvGRU module advances these latent fields with temporal memory.
 %
 We train separate networks for $\phi$, $u_x$, and $u_y$ using the past-history input $\mathcal{T}$ ($10$ frames).
 %
-At inference, the model receives coarse $32\times32$ sparse displacement samples and a masked phase field at the current step, mimicking partial sensing of the fracture state.
+At inference, the model receives coarse $32\times32$ sparse displacement samples and a masked phase field at the current step, reflecting the limited observations typical of structural monitoring rather than dense full-field data.
 %
-The surrogate learns a one-step dynamical update map rather than regression from parameters to scalar failure metrics.
+The network learns a one-step dynamical update map rather than regression from parameters to scalar failure metrics.
 %
 Because the architecture is fully convolutional, the same weights can be applied at grid resolutions beyond those used in training.
 %
@@ -449,7 +453,7 @@ To build a diverse data set, we generate $100$ independent fracture trajectories
 %
 Each simulation is run independently with the staggered phase-field solver described above, producing a full spatiotemporal history of crack nucleation, propagation, branching, and coalescence under increasing tension.
 
-The finite element fields are exported at every converged load step and interpolated from the unstructured mesh onto a uniform Cartesian grid, yielding image-like tensors that are directly amenable to convolutional learning. Each trajectory is stored as a stack of channels comprising the phase field $\phi$ of shape $(T,H,W)$ and the displacement components $(u_x,u_y)$ of shape $(T,2,H,W)$, where $T$ denotes the number of retained time steps; we keep the final portion of each history, in which the fracture dynamics are most active. The ensemble is split by trajectory into $50$ training, $10$ validation, and $40$ test simulations (Appendix Table~\ref{tab:ml_train}).
+The finite element fields are exported at every converged load step and interpolated from the unstructured mesh onto a uniform Cartesian grid, yielding image-like tensors that are directly amenable to convolutional learning. Each trajectory is stored as a stack of channels comprising the phase field $\phi$ of shape $(T,H,W)$ and the displacement components $(u_x,u_y)$ of shape $(T,2,H,W)$, where $T$ denotes the number of retained time steps; we keep the final portion of each history, in which the fracture dynamics are most active. The ensemble is split by trajectory for the reported production surrogate into $75$ training and $25$ held-out simulations (configs $1$--$75$ / $76$--$100$; Appendix Table~\ref{tab:ml_train}); architecture and optimizer ablations use a stricter $50$/$10$/$40$ train/validation/locked-test split (Appendix~\ref{sec:app_benchmark}).
 
 
 
@@ -498,8 +502,8 @@ Repeated application of this map then rolls the dynamics forward in place of the
 
 \begin{figure}[htbp]
     \centering
-    \includegraphics[width=.7\linewidth]{figures/predict_schematic.pdf}
-    \caption{Spatiotemporal inference workflow. The past-history input $\mathcal{T}$ comprises past $\phi$, $u_x$, and $u_y$ fields (and optional loading information); the CNN2D--ConvGRU surrogate predicts the fields at the next time increment, stepping forward in place of repeated nonlinear finite element solves.}
+    \includegraphics[width=.65\linewidth]{figures/predict_schematic.pdf}
+    \caption{Spatiotemporal inference workflow. The past-history input $\mathcal{T}$ comprises past $\phi$, $u_x$, and $u_y$ fields; together with sparse present-step displacement measurements, the CNN2D--ConvGRU model predicts the fields at the next time increment.}
     \label{fig:input_output}
 \end{figure}
 
@@ -613,9 +617,11 @@ This section evaluates the CNN2D--ConvGRU surrogate introduced in Section~\ref{s
 %
 Unless stated otherwise, the reference solution is the rasterized output of the staggered solver with history field Eq.~\eqref{eq:history}, tension-type split Eq.~\eqref{eq:psi_split}, and parameters in Appendix Table~\ref{tab:pf_sim}.
 %
-The surrogate is trained on $50$ high-fidelity simulations with checkpoints selected on $10$ validation simulations; one-step accuracy and rollouts in this section are reported on the held-out $40$ test simulations (Appendix Table~\ref{tab:ml_train}), using the sparse-displacement protocol and past-history input $\mathcal{T}$ described in Section~\ref{sec:methods} and Fig.~\ref{fig:input_output}.
+The surrogate used for deployment diagnostics in this section (parity, field comparisons, damage-ratio rollouts, and timing) is the production CNN2D--ConvGRU checkpoint trained on configs $1$--$75$ with monitoring on held-out configs $76$--$100$ (Appendix Table~\ref{tab:ml_train}), using the sparse-displacement protocol and past-history input $\mathcal{T}$ described in Section~\ref{sec:methods} and Fig.~\ref{fig:input_output}.
+%
+Architecture and optimizer ablations instead follow a fixed trajectory-level $50$/$10$/$40$ train/validation/locked-test split (Appendix~\ref{sec:app_benchmark}).
 
-\subsection{Training from ML}
+\subsection{Training results}
 
 We optimize the three independent CNN2D--ConvGRU networks (Table~\ref{tab:ml_arch}) with the staged schedule in Appendix Table~\ref{tab:ml_train}: $30$ epochs on the phase-field branch minimizing Eq.~\eqref{eq:loss_phi}, $60$ epochs on the displacement branches with mask-weighted Eq.~\eqref{eq:loss_u}, and $10$ epochs of joint fine-tuning.
 %
@@ -631,11 +637,54 @@ Fracture--displacement consistency is enforced through the soft masks in Eq.~\eq
     \label{fig:loss}
 \end{figure}
 
-Figure~\ref{fig:loss} summarizes the training and validation loss histories for the $\phi$, $u_x$, and $u_y$ networks.
+Figure~\ref{fig:loss} summarizes the training and validation loss histories for the $\phi$, $u_x$, and $u_y$ networks under Adam.
 %
-Both branches decrease monotonically over the $100$ epochs, and the validation curves follow the training trends without a pronounced gap, indicating that the spatiotemporal map learned on the training ensemble extrapolates to test-set crack layouts rather than memorizing simulation-specific details.
+Both branches decrease over the $100$ epochs, and the validation curves follow the training trends without a pronounced gap, indicating that the learned spatiotemporal map extrapolates to held-out crack layouts rather than memorizing simulation-specific details.
 %
-The staged $\phi$-then-displacement schedule is visible in the early rapid reduction of $\mathcal{L}_\phi$ before the displacement losses enter their longer training phase.
+The staged $\phi$-then-displacement schedule is visible as sharp changes at the stage boundaries: $\mathcal{L}(\phi')$ falls rapidly during the first $30$ epochs while only the phase-field branch is updated; it then remains essentially flat from epochs $31$--$90$ because the $\phi$ weights are frozen while the displacement networks train; and it exhibits a small upward step near epoch $91$ when joint fine-tuning re-enables $\phi$ updates at the same learning rate $10^{-3}$.
+%
+These plateaus are therefore a consequence of the curriculum freeze rather than a delayed ``grokking'' transition: the logged $\phi$ loss stops changing when $\phi$ is not optimized, and the displacement losses stay at their uninitialized level until the displacement stage unlocks at epoch $31$.
+%
+Throughout training we retain the checkpoint that minimizes the combined validation objective $\mathcal{L}_\phi^{\mathrm{val}}+\mathcal{L}_u^{\mathrm{val}}$, so the deployed weights need not coincide with the final epoch.
+
+\paragraph{Optimizer comparison.}
+To justify the choice of Adam in Table~\ref{tab:ml_train}, we compared Adam, Muon, and SGD under the ablation protocol of Appendix~\ref{sec:app_benchmark} (train/validation/locked-test $50$/$10$/$40$; batch size $1$; FNO displacement refiner enabled; learning rate $10^{-3}$; staged schedule $30$/$60$/$10$), changing only the optimizer (Table~\ref{tab:optimizer_sweep} and Fig.~\ref{fig:optimizer_sweep}).
+%
+Adam reaches locked-test $\phi$ $R^2\approx0.9997$ with the lowest wall-clock cost ($9.05\,\mathrm{h}$ on an NVIDIA L40S) and keeps all displacement losses finite.
+%
+Muon attains a nearly identical accuracy ($\phi$ $R^2\approx0.9995$; final validation displacement losses comparable to Adam) but requires $13.17\,\mathrm{h}$ ($\approx45\%$ longer) because of the additional orthogonalization work per step.
+%
+SGD fails to train the displacement branches: once the displacement stage unlocks at epoch $31$, $\mathcal{L}(u_x)$ and $\mathcal{L}(u_y)$ diverge to non-finite values, and the locked-test $\phi$ $R^2$ stalls at $0.9839$, below the $0.99$ pass threshold used in the architecture benchmark.
+%
+We therefore retain Adam as the default optimizer for all subsequent experiments; Muon is a viable but more expensive alternative, while plain SGD at learning rate $10^{-3}$ is unstable for the mask-weighted displacement objective.
+
+\begin{table}[htbp]
+\centering
+\caption{Optimizer comparison for the CNN2D--ConvGRU baseline using a $50$/$10$/$40$ train/validation/test split, batch size $1$, FNO displacement refiner, $100$ epochs, a $30$/$60$/$10$ staged training schedule, learning rate $10^{-3}$, and an NVIDIA L40S.
+%
+Mean one-step $\phi$ $R^2$ is reported on test configurations $61$--$100$, and validation losses are final-epoch means over configurations $51$--$60$.
+%
+``Stable'' indicates finite displacement losses throughout training (\benchpass{}: finite; \benchfail{}: diverged).}
+\label{tab:optimizer_sweep}
+\begin{tabular}{lcccccc}
+\toprule
+Optimizer & $\phi$ $R^2$ & Val $\mathcal{L}(\phi')$ & Val $\mathcal{L}(u_x)$ & Val $\mathcal{L}(u_y)$ & Time [h] & Stable \\
+\midrule
+Adam & $0.9997$ & $9.69\times10^{-6}$ & $2.06\times10^{-2}$ & $6.88\times10^{-2}$ & $9.05$ & \benchpass \\
+Muon & $0.9995$ & $1.10\times10^{-5}$ & $2.06\times10^{-2}$ & $6.95\times10^{-2}$ & $13.17$ & \benchpass \\
+SGD & $0.9839$ & $1.01\times10^{-4}$ & --- & --- & $11.28$ & \benchfail \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\linewidth]{figures/optimizer_sweep_loss.png}
+    \caption{Training (solid) and validation (dashed) losses for Adam, Muon, and SGD under the fixed $30$/$60$/$10$ staged schedule.
+    Vertical dotted lines mark the end of the $\phi$-only stage (epoch $30$) and the start of joint fine-tuning (epoch $91$).
+    Displacement losses remain high until the displacement branch is unlocked; SGD then diverges, while Adam and Muon drop by roughly two orders of magnitude and track each other closely.}
+    \label{fig:optimizer_sweep}
+\end{figure}
 
 \begin{figure}[htbp]
     \centering
@@ -644,13 +693,21 @@ The staged $\phi$-then-displacement schedule is visible in the early rapid reduc
     \label{fig:parity_all}
 \end{figure}
 
-Figure~\ref{fig:parity_all} pools one-step predictions against finite element references over the test set.
+Figure~\ref{fig:parity_all} compares one-step predictions with finite-element references across the test set.
 %
-The parity points cluster near the identity line for the shifted phase field $\phi'$ and for the per-step normalized displacements $\tilde u_\alpha$ defined in Eq.~\eqref{eq:disp_norm}, with no evident systematic over- or under-prediction bias across the population of test trajectories.
+Predictions for the shifted phase field $\phi'$ and the per-step normalized displacements $\tilde u_\alpha$ defined in Eq.~\eqref{eq:disp_norm} cluster near the identity line, with no evident systematic bias across the test trajectories.
 %
-Together, Figs.~\ref{fig:loss} and~\ref{fig:parity_all} confirm that the ConvGRU-based encoder--decoder in Fig.~\ref{fig:model_architecture} and Eq.~\eqref{eq:convgru} captures the dominant spatial and temporal structure of the fracture data set before autoregressive deployment.
+The visible horizontal bands of near-zero predicted $u_x$ and $u_y$ result from the fracture--displacement consistency constraint rather than a training failure.
 %
-The run uses $\mathcal{T}$ ($10$ steps) and $C_h=32$ hidden channels (Table~\ref{tab:ml_arch}).
+Within cracked regions, the solid mask in Eq.~\eqref{eq:masks} projects the displacement onto the neutral midpoint $\bar u$ through $\hat u\leftarrow s\hat u+\bar u(1-s)$, thereby preventing spurious load transfer across open cracks.
+%
+Residual reference displacements within diffuse damage bands therefore appear as off-diagonal structures in the displacement parity panels, whereas intact and interface voxels remain tightly aligned with the diagonal.
+%
+Together, Figs.~\ref{fig:loss} and~\ref{fig:parity_all} show that the ConvGRU-based encoder--decoder in Fig.~\ref{fig:model_architecture} and Eq.~\eqref{eq:convgru} captures the dominant spatial and temporal features of the fracture data set before autoregressive deployment.
+%
+The model uses a history window of $\mathcal{T}=10$ steps and $C_h=32$ hidden channels, as listed in Table~\ref{tab:ml_arch}.
+
+
 
 
 \subsection{Deployment as surrogate models}\label{sec:deployment}
@@ -661,9 +718,9 @@ The case is advanced on the native $256\times256$ export grid (Table~\ref{tab:pf
 %
 At each pseudo-time increment the model receives $\mathcal{T}$, predicts $\hat\phi'$, $\hat u_x$, and $\hat u_y$, denormalizes displacements with the stored per-step scale from Eq.~\eqref{eq:disp_norm}, and feeds the prediction forward as the next state.
 
-\begin{figure}[htbp]
+\begin{figure}[ht]
     \centering
-    \includegraphics[width=.75\linewidth]{figures/ml/field_comparison_phi_config_076.png}
+    \includegraphics[width=.65\linewidth]{figures/ml/field_comparison_phi_config_076.png}
     \caption{Phase-field damage $\phi$ for a test-set case at the training-grid resolution, shown at three increasing load steps (columns: early, intermediate, and near-terminal moments of the loading history): top row, finite element reference; bottom row, CNN2D--ConvGRU prediction. Crack paths and diffuse damage zones are captured with limited spurious smearing outside the fracture band. Fields are on the $1\,\mathrm{m}\times1\,\mathrm{m}$ domain, and the applied top displacement advances by $\Delta u_y\approx5\,\mu\mathrm{m}$ per converged frame along the $u_y\le2.5\,\mathrm{mm}$ ramp.}
     \label{fig:phi_pred}
 \end{figure}
@@ -674,7 +731,7 @@ The surrogate reproduces the main crack branches and the diffuse bands whose wid
 %
 Spurious damage outside the fracture corridors is limited, consistent with the direct mean-squared objective on $\phi'$ in Eq.~\eqref{eq:loss_phi} and with the irreversible reference trajectories enforced by Eq.~\eqref{eq:history} in the training data.
 
-\begin{figure}[htbp]
+\begin{figure}[ht]
     \centering
     \begin{subfigure}{.5\linewidth}
         \centering
@@ -719,13 +776,13 @@ After removing the global bias, the surrogate trajectories closely follow the fi
 %
 Residual late-time drift is consistent with the history-dependent nature of the reference process Eq.~\eqref{eq:history} and with the compounding effect of one-step prediction errors when the model is marched forward in place of the staggered variational solve.
 
-\begin{figure}[htbp]
+\begin{figure}[ht]
     \centering
-    \includegraphics[width=.5\linewidth]{figures/damage_ratio_evolution_soft_calibrated.png}
+    \includegraphics[width=.5\linewidth]{figures/damage_ratio_evolution_256.png}
     \caption{Evolution of the integral damage ratio $\eta$ (Eq.~\eqref{eq:damage_ratio}, reported in \%) versus pseudo-time (load step; each step advances the applied displacement by $\Delta u_y=\Delta t\,u_r\approx5\,\mu\mathrm{m}$, ramping to $u_y\approx2.5\,\mathrm{mm}$) for ten test-set configurations at $256\times256$. Dashed curves are surrogate predictions with a single global bias correction of $0.07$ percentage points removed; solid curves are the finite element reference. The corrected trajectories track nucleation, growth, and coalescence on the training-grid resolution.}
     \label{fig:damage_ratio}
 \end{figure}
-
+% \hl{change colormap}
 \subsection{Scaling up simulations}\label{sec:scaling}
 
 Because the surrogate is fully convolutional (Table~\ref{tab:ml_arch}), the weights trained at $256\times256$ can be applied without architectural modification on finer raster grids.
@@ -734,11 +791,13 @@ Appendix~\ref{app:resolution} shows that a fully convolutional encoder--decoder 
 %
 We illustrate this resolution transfer on a representative case from the training ensemble, re-simulated and exported at an unseen finer resolution ($512\times512$), as listed in Table~\ref{tab:pf_sim}.
 %
+For these $512\times512$ diagnostics the sparse displacement input uses a $64\times64$ sensor grid (twice the $32\times32$ training/deployment density at $256\times256$), matching the finer raster while keeping the same physical sensing footprint.
+%
 This test therefore isolates spatial scalability from crack-pattern generalization: the crack layout is familiar to the network, but the grid resolution was not seen during training.
 
-\begin{figure}[htbp]
+\begin{figure}[ht]
     \centering
-    \includegraphics[width=.75\linewidth]{figures/field_comparison_phi_config_007.png}
+    \includegraphics[width=.65\linewidth]{figures/field_comparison_phi_config_007.png}
     \caption{Phase-field $\phi$ on an upscaled domain for a representative training-ensemble case, shown at three increasing load steps (columns: early, intermediate, and near-terminal moments): top row, finite element reference; bottom row, autoregressive rollout of the trained surrogate without retraining on the finer grid. The physical domain is unchanged ($1\,\mathrm{m}\times1\,\mathrm{m}$); only the raster is refined from $256^2$ to $512^2$ (pixel size $\approx3.9\to1.95\,\mathrm{mm}$), driven by the same $u_y\le2.5\,\mathrm{mm}$ ramp ($\Delta u_y\approx5\,\mu\mathrm{m}$ per frame).}
     \label{fig:phi_pred_512}
 \end{figure}
@@ -749,7 +808,7 @@ The damage topology and displacement fields remain aligned with the reference at
 %
 Errors near tips and along interacting crack segments are slightly amplified relative to the $256\times256$ deployment in Section~\ref{sec:deployment}, as expected from error accumulation over many autoregressive steps on a longer spatial index set; the corresponding bias-corrected damage-ratio trajectory (Eq.~\eqref{eq:damage_ratio}) over the full upscaled rollout is reported in Fig.~\ref{fig:damage_ratio_512}.
 
-\begin{figure}[htbp]
+\begin{figure}[ht]
     \centering
     \begin{subfigure}{.5\linewidth}
         \centering
@@ -770,7 +829,7 @@ In summary, the results demonstrate three capabilities of the proposed framework
 Together with the training diagnostics in Figs.~\ref{fig:loss} and~\ref{fig:parity_all}, these findings support the use of the CNN2D--ConvGRU surrogate as a practical accelerator for time-dependent phase-field fracture prediction in the setting of Eq.~\eqref{eq:total_energy}--Eq.~\eqref{eq:weak_phi}.
 
 
-\begin{figure}[htbp]
+\begin{figure}[ht]
     \centering
     \includegraphics[width=.5\linewidth]{figures/damage_ratio_evolution_512.png}
     \caption{Evolution of the integral damage ratio $\eta$ (Eq.~\eqref{eq:damage_ratio}, reported in \%) versus pseudo-time (load step; each step advances the applied displacement by $\Delta u_y=\Delta t\,u_r\approx5\,\mu\mathrm{m}$, ramping to $u_y\approx2.5\,\mathrm{mm}$) for ten representative training-ensemble configurations at $512\times512$. Dashed curves are surrogate predictions with a single global bias correction of $0.27$ percentage points removed; solid curves are the finite element reference. The corrected trajectories track nucleation, growth, and coalescence on the upscaled grid without retraining.}
@@ -790,13 +849,18 @@ $\eta$ tracks the finite element curves more closely over the loading history th
 
 \subsection{Speedup evaluations}
 
-We close the deployment study by comparing wall-clock cost of a full autoregressive rollout against regenerating the same trajectory with the staggered finite element solver.
+We compare how long it takes to run a full rollout with the surrogate versus rerunning the same case with the FEM solver.
 %
-Table~\ref{tab:rollout_speedup_256} reports ten held-out test-set cases at the native $256\times256$ training resolution (the same simulations as Fig.~\ref{fig:damage_ratio}).
+Table~\ref{tab:rollout_speedup_256} shows ten test cases at the $256\times256$ resolution (the same ones as in Fig.~\ref{fig:damage_ratio}).
 %
-For each trajectory we record FEM wall time from archival generation logs and time the surrogate on CPU and GPU with repeated one-step inference over the full retained load history (past-history window $\mathcal{T}$ of length $10$; predictions from load step $10$ onward), matching the rollout evaluation used for Fig.~\ref{fig:damage_ratio}.
+For each case, we take the FEM time from saved logs and measure how long the surrogate takes on CPU and GPU.
 %
-Speedup is defined as FEM time divided by surrogate rollout time.
+The surrogate just steps forward one load step at a time, using the last $10$ steps as input and starting predictions from step $10$.
+%
+This is the same setup used in Fig.~\ref{fig:damage_ratio}.
+%
+We report speedup as FEM time divided by surrogate time.
+
 
 \begin{table}[htbp]
 \centering
@@ -822,23 +886,34 @@ Mean & -- & 2.93 & 61.9 & 175$\times$ & 43.0 & 253$\times$ \\
 \end{tabular}
 \end{table}
 
-Across the ten cases, reference runs require $\approx1.8$--$4.8\,\mathrm{h}$ depending on trajectory length ($T=112$--$321$ load steps), whereas the surrogate completes the corresponding rollouts in under two minutes on CPU and under one minute on GPU.
+Across the ten cases, the finite element reference runs require $\approx1.8$--$4.8,\mathrm{h}$, depending on simulation length ($T=112$--$321$ load steps).
 %
-Mean speedups are $175\times$ (CPU) and $253\times$ (GPU), with per-case gains between $142\times$ and $201\times$ on CPU and $206\times$ and $289\times$ on GPU.
+In contrast, the surrogate completes the corresponding autoregressive rollouts in under two minutes on CPU and under one minute on GPU.
 %
-Each finite element increment pays for a full staggered solve on the unstructured mesh, while the learned update is a single forward pass through the convolutional--recurrent stack---hence the order-of-magnitude reduction in wall time for these quasi-static load histories.
+The mean speedups are $175\times$ on CPU and $253\times$ on GPU.
+%
+The per-case gains range from $142\times$ to $201\times$ on CPU and from $206\times$ to $289\times$ on GPU.
+%
+Each finite element increment requires a full staggered solve on the unstructured mesh, whereas the learned update requires only a single forward pass through the convolutional--recurrent stack.
+%
+This difference leads to a two-orders-of-magnitude reduction in wall-clock cost for these quasi-static load histories.
+%
+We do not tabulate the upscaled $512\times512$ deployment study of Section~\ref{sec:scaling} here.
+%
+That study refines only the exported raster, while the underlying FEniCS discretization is unchanged; therefore, a direct timing comparison would conflate spatial-resolution transfer with temporal acceleration.
+%
+The $512\times512$ results in Figs.~\ref{fig:phi_pred_512}--\ref{fig:damage_ratio_512} instead demonstrate the spatial scalability of the learned dynamics.
+%
+The present table isolates the main practical question for time-dependent deployment: how much faster the surrogate can advance a fracture trajectory than repeated high-fidelity time stepping at the training-grid resolution.
 
-We do not tabulate the upscaled $512\times512$ deployment of Section~\ref{sec:scaling} here: that study refines only the export raster while the underlying FEniCS discretization is unchanged, so a timing comparison would conflate spatial-resolution transfer with temporal acceleration.
-%
-The $512\times512$ results in Figs.~\ref{fig:phi_pred_512}--\ref{fig:damage_ratio_512} instead demonstrate spatial scalability of the learned dynamics; the present table isolates the main practical question for time-dependent deployment---how much faster the surrogate can advance a fracture trajectory than repeated high-fidelity time stepping at the training-grid resolution.
 
 \subsection{Benchmarking data-driven architectures}
 
 To justify the architectural choices in Section~\ref{sec:methods} and Table~\ref{tab:ml_arch}, we ran two ablation suites on the $256\times256$ crack ensemble in Table~\ref{tab:pf_sim}.
 %
-Each candidate keeps the three-network layout for $\phi$, $u_x$, and $u_y$, matches the baseline parameter budget within $\pm5\%$, and follows the staged training schedule in Appendix Table~\ref{tab:ml_train} for $100$ epochs.
+Each candidate keeps the three-network layout for $\phi$, $u_x$, and $u_y$, matches the baseline parameter budget within $\pm5\%$, and follows the staged training schedule and ablation hyperparameters in Appendix Tables~\ref{tab:ml_train}--\ref{tab:benchmark_protocol} for $100$ epochs.
 %
-The baseline also includes the FNO displacement refiner used in deployment, and every run was carried out on a single NVIDIA L40S GPU.
+The baseline includes an optional FNO displacement refiner for the matched-budget comparison (enabled in this suite; residual scale $0.1$), and every run was carried out on a single NVIDIA L40S GPU.
 
 We split the $100$ crack-pattern simulations by trajectory rather than by load step---$50$ for training, $10$ for picking checkpoints, and $40$ held out for the numbers in Table~\ref{tab:benchmark_combined}.
 %
@@ -848,7 +923,7 @@ All architectures share this split, along with the same losses, sensing setup, a
 
 In the \emph{spatial} suite we replace the CNN2D encoder--decoder with FNO2D, DeepONet, or PointNet while keeping the ConvGRU temporal core fixed.
 %
-In the \emph{temporal} suite we keep the CNN2D stack and swap ConvGRU for a flat GRU, LSTM, or vanilla RNN on spatially pooled features.
+In the \emph{temporal} suite we keep the CNN2D stack and swap ConvGRU for a flat GRU, LSTM, vanilla RNN, or neural ODE integrator on spatially pooled features.
 %
 Appendix~\ref{sec:app_benchmark} collects the remaining protocol details.
 
@@ -866,12 +941,13 @@ Mean one-step $\phi$ $R^2$ on the test trajectories; a model passes if $R^2_{\ph
 Backbone & $\phi$ $R^2$ & Time [h] & Pass & $\phi$ $R^2$ & Time [h] & Pass \\
 \midrule
 CNN2D--ConvGRU (baseline) & 0.9997 & 25.09 & \benchpass & 0.9997 & 25.02 & \benchpass \\
-FNO2D--ConvGRU & 0.9995 & 34.68 & \benchpass & --- & --- & --- \\
+FNO2D--ConvGRU & 0.9996 & 34.68 & \benchpass & --- & --- & --- \\
 DeepONet--ConvGRU & 0.0355 & 33.01 & \benchfail & --- & --- & --- \\
 PointNet--ConvGRU & 0.9997 & 33.77 & \benchpass & --- & --- & --- \\
 CNN2D--GRU & --- & --- & --- & 0.0034 & 27.60 & \benchfail \\
 CNN2D--LSTM & --- & --- & --- & 0.0024 & 27.49 & \benchfail \\
 CNN2D--RNN & --- & --- & --- & -0.0005 & 27.57 & \benchfail \\
+CNN2D--Neural ODE & --- & --- & --- & 0.0034 & 113.94 & \benchfail \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -880,7 +956,7 @@ The baseline reaches $R^2_{\phi}\approx0.9997$ in both suites and trains in abou
 %
 It is also the only temporal candidate that satisfies the $R^2_{\phi}\ge0.99$ criterion.
 %
-Among the spatial alternatives, FNO2D--ConvGRU and PointNet--ConvGRU also achieve high phase-field accuracy, with $R^2_{\phi}\approx0.9995$--$0.9997$.
+Among the spatial alternatives, FNO2D--ConvGRU and PointNet--ConvGRU also achieve high phase-field accuracy, with $R^2_{\phi}\approx0.9996$--$0.9997$.
 %
 However, they require $33$--$35~\mathrm{h}$ of training, corresponding to roughly $30$--$40\%$ longer training time, without improving the phase-field prediction accuracy.
 %
@@ -888,14 +964,14 @@ DeepONet--ConvGRU performs poorly, with $R^2_{\phi}\approx0.04$, suggesting that
 %
 Replacing the convolutional recurrent core with sequence models that pool away spatial hidden states is similarly detrimental.
 %
-CNN2D--GRU, CNN2D--LSTM, and CNN2D--RNN all yield $R^2_{\phi}$ values near zero in the temporal suite, despite having comparable parameter counts and training costs.
+CNN2D--GRU, CNN2D--LSTM, CNN2D--RNN, and CNN2D--Neural ODE all yield $R^2_{\phi}$ values near zero in the temporal suite, despite having comparable parameter counts (ODE excepted for wall time).
 %
 Taken together, these results support the fully convolutional CNN2D--ConvGRU architecture for phase-field prediction in this setting.
 %
 The convolutional recurrence preserves spatial context throughout the loading history, and among the models tested here, the baseline provides the best balance between accuracy and training cost.
 
 
-\section{Discussions}\label{sec:discussions}
+\section{Discussion}\label{sec:discussions}
 
 A central practical advantage of the proposed surrogate is spatial scalability without architectural change.
 %
@@ -940,7 +1016,7 @@ It formalizes why late-time drift in Figs.~\ref{fig:damage_ratio} and~\ref{fig:d
 %
 First, autoregressive rollouts compound one-step errors over many increments, a known limitation of learned time-step surrogates \cite{geneva2020,goswami2022}.
 %
-Second, the network was trained on only $50$ simulations at $256\times256$, so fine-grid displacement detail was never part of the optimization data.
+Second, the network was trained on $75$ simulations at $256\times256$, so fine-grid displacement detail was never part of the optimization data.
 %
 Third, the $512\times512$ test in Section~\ref{sec:scaling} deliberately uses a crack layout from the training ensemble to isolate resolution transfer rather than pattern generalization; displacement fields are therefore evaluated under extrapolation in spatial sampling, not in geometry.
 %
@@ -975,39 +1051,50 @@ This is a different information regime from dense field regression or physics-in
 Hybrid online correction with occasional finite element updates, or additional channels such as boundary reaction force, are natural ways to reduce long-horizon drift without abandoning the sparse-sensing interface.
 
 
-
 \section{Conclusions}\label{sec:conclusions}
 
-We presented a convolutional recurrent (CNN2D--ConvGRU) surrogate for time-dependent phase-field brittle fracture.
+We developed a convolutional--recurrent model, i.e., CNN2D--ConvGRU, for dynamical inference of time-dependent phase-field brittle fracture from sparse and partial measurements.
 %
-Rather than regressing scalar failure metrics, the model treats fracture as a spatiotemporal forecasting problem and learns a one-step update of the full damage and displacement fields.
+The model treats irreversible fracture evolution as a spatiotemporal forecasting problem rather than as regression to scalar failure quantities.
 %
-It is trained on $50$ high-fidelity simulations, with checkpoints chosen on $10$ validation simulations and final metrics reported on $40$ held-out test simulations.
+Given a fixed-length history $\mathcal{T}$ and sparse, partial measurements at the current load step, it advances the full damage and displacement fields one step forward.
 %
-Inference is deliberately observation-limited: the network combines $\mathcal{T}$ with sparse, partial measurements at the current step and reconstructs the present damage state that is withheld from its input.
+The surrogate is trained on $75$ finite element phase-field trajectories (configs $1$--$75$), with held-out configs $76$--$100$ used for checkpoint monitoring and deployment diagnostics; architecture and optimizer ablations use a separate $50$/$10$/$40$ split (Appendix~\ref{sec:app_benchmark}).
 
-On the test set, the surrogate reproduces reference crack paths and bulk structural response, and because it is fully convolutional the same trained model deploys on an unseen finer grid (from $256\times256$ to $512\times512$) without retraining.
+The trained model reproduces the main crack paths, damage evolution, and bulk displacement response on test-set rollouts.
 %
-The global damage evolution follows the high-fidelity reference.
+The largest field errors are concentrated near actively propagating crack tips, where small differences in crack advance produce localized displacement and damage discrepancies.
 %
-Displacement accuracy and long autoregressive rollouts degrade more than the damage field.
+A global damage metric tracks the reference trajectories over full autoregressive rollouts at the training-grid resolution, although late-time drift can accumulate as one-step errors compound.
 %
-We attribute this gap to error accumulation and the modest training set.
-%
-Overall, the method links phase-field finite element physics to convolutional sequence learning, cutting the cost of repeated fracture prediction while retaining interpretable full-field outputs suitable for design screening and uncertainty quantification.
+Because the architecture is fully convolutional, the same trained model also transfers from $256\times256$ to $512\times512$ raster resolution without retraining.
 
-Future work may incorporate additional physics during training, richer boundary and load information, three-dimensional problems, and hybrid coupling with occasional high-fidelity updates to control long-horizon drift.
+The surrogate provides more than two orders of magnitude speedup relative to repeated finite element solves for the tested fracture trajectories.
+%
+Controlled architecture comparisons further show that CNN2D--ConvGRU offers an effective accuracy--cost compromise in this setting, outperforming temporal alternatives that discard spatial hidden states while remaining less expensive than some spatial alternatives with comparable accuracy.
+%
+These results suggest that convolutional sequence learning can recover full-field phase-field fracture states when only sparse and partial observations are available at the current step.
+
+Several limitations remain.
+%
+The current model requires an initial history window, uses sparse displacement measurements at the current step, and is trained on a modest two-dimensional fracture ensemble.
+%
+Long-horizon displacement accuracy is also more sensitive to autoregressive error accumulation than the phase-field damage prediction.
+%
+Future work may incorporate stronger physics constraints, richer loading and boundary-condition inputs, larger and more diverse training ensembles, three-dimensional fracture problems, and hybrid correction strategies that periodically couple the surrogate with high-fidelity finite element updates.
 
 
 \section*{Acknowledgment}
 
-The authors acknowledge the support from ...
+H.Z. acknowledged support from the Graduate Fellowship via Stanford University School of Engineering.
+%
+Z.Z. acknowledged support from Stanford Energy Fellowship, Precourt Institute for Energy, and Department of Chemical Engineering at Stanford University.
 
 \section*{Data availability}
 
 The code used in this study will be released on \url{https://github.com/hanfengzhai/PhFF-ML} upon acceptance of the manuscript.
 
-\clearpage
+% \clearpage
 \section*{Appendix}
 \appendix
 \counterwithin{equation}{section}
@@ -1065,8 +1152,8 @@ The training-ensemble block defines how the $50$ training simulations are sample
         Termination
           & Stop criterion & $F_y<100$ for $10$ consecutive converged steps \\
         \midrule
-        \multirow{5}{*}{\makecell[l]{Training\\ ensemble}}
-          & Training simulations & $50$ random crack patterns \\
+        \multirow{5}{*}{\makecell[l]{Crack\\ ensemble}}
+          & Ensemble size & $100$ independent random crack patterns \\
           & Cracks per simulation & $5$--$10$ (uniform random) \\
           & Crack length & Uniform on $[0.2,0.4]$ ($200$--$400\,\mathrm{mm}$) \\
           & Boundary clearance & $\ge 0.05$ ($\ge 50\,\mathrm{mm}$) from domain edges \\
@@ -1079,7 +1166,9 @@ The training-ensemble block defines how the $50$ training simulations are sample
 
 Table~\ref{tab:ml_train} lists the optimization, loss, and normalization settings for the reported CNN2D--ConvGRU model.
 %
-Optimization uses Adam with learning rate $10^{-3}$ and batch size $2$.
+Optimization uses Adam with learning rate $10^{-3}$ and batch size $2$; $\lambda_{\mathrm{phys}}=0$ and the FNO displacement refiner are off for this reported checkpoint (Table~\ref{tab:ml_train}).
+%
+Adam was selected after the optimizer comparison in Table~\ref{tab:optimizer_sweep}, where Muon matched accuracy at higher wall-clock cost and SGD diverged on the displacement stage.
 %
 Training follows a three-stage schedule: $30$ epochs on the phase-field branch alone, $60$ epochs on the displacement branches with mask-weighted loss Eq.~\eqref{eq:loss_u}, and $10$ epochs of joint fine-tuning ($100$ epochs total).
 %
@@ -1087,9 +1176,11 @@ The mask block defines the sigmoid solid mask, interface band, and weights $\gam
 %
 Normalization entries match the shifted phase $\phi'$ and clipped displacements in Eq.~\eqref{eq:disp_norm}.
 %
-The surrogate is trained on $50$ simulations; $10$ validation simulations guide checkpoint selection during training, and $40$ test simulations are reserved for the reported metrics in Section~\ref{sec:results}.
+The surrogate is trained on $75$ simulations; held-out configs $76$--$100$ guide checkpoint selection during training and provide the deployment diagnostics in Section~\ref{sec:results}.
 %
-The checkpoint with lowest $\mathcal{L}_\phi^{\mathrm{val}}+\mathcal{L}_u^{\mathrm{val}}$ is used for all rollouts in that section.
+Architecture and optimizer ablations instead reserve a disjoint locked-test set of $40$ trajectories (Appendix~\ref{sec:app_benchmark}).
+%
+The checkpoint with lowest $\mathcal{L}_\phi^{\mathrm{val}}+\mathcal{L}_u^{\mathrm{val}}$ is used for all rollouts of the reported model.
 
 \begin{table}[ht]
     \centering
@@ -1099,11 +1190,13 @@ The checkpoint with lowest $\mathcal{L}_\phi^{\mathrm{val}}+\mathcal{L}_u^{\math
         \toprule
         Group & Hyperparameter & Value \\
         \midrule
-        \multirow{4}{*}{Optimization}
+        \multirow{6}{*}{Optimization}
           & Optimizer & Adam \\
           & Learning rate & $10^{-3}$ \\
           & Weight decay & $0$ \\
           & Batch size & $2$ \\
+          & Physics regularization $\lambda_{\mathrm{phys}}$ & $0$ \\
+          & FNO displacement refiner & off \\
         \midrule
         \multirow{4}{*}{Schedule}
           & Total epochs & $100$ \\
@@ -1125,10 +1218,10 @@ The checkpoint with lowest $\mathcal{L}_\phi^{\mathrm{val}}+\mathcal{L}_u^{\math
           & $|u|$ input scale & $50.0$ \\
           & Global $|u|$ scale $u_{\max}$ & $6.12\times10^{-2}$ \\
         \midrule
-        Data
-          & Training simulations & $50$ \\
-          & Validation simulations & $10$ \\
-          & Test simulations & $40$ \\
+        \multirow{3}{*}{Data}
+          & Training simulations & $75$ (configs $1$--$75$) \\
+          & Held-out monitoring / test & $25$ (configs $76$--$100$) \\
+          & Benchmark split (ablations) & $50$ / $10$ / $40$ (Appendix~\ref{sec:app_benchmark}) \\
         \bottomrule
     \end{tabular}
 \end{table}
@@ -1199,8 +1292,9 @@ Per-simulation scores for $u_x$ and $u_y$, and epoch-wise training losses, are a
           & Displacement input & normalized $u_x$, $u_y$, $\phi'$ history + sparse current step \\
           & Output channels & $\phi'$, normalized $u_x$, $u_y$ \\
         \midrule
-        \multirow{4}{*}{Optimization}
-          & Optimizer / learning rate & Adam / $10^{-3}$ (Table~\ref{tab:ml_train}) \\
+        \multirow{5}{*}{Optimization}
+          & Optimizer / learning rate & Adam / $10^{-3}$ \\
+          & Batch size & $1$ \\
           & Total epochs & $100$ \\
           & Schedule ($\phi$ / disp / fine-tune) & $30$ / $60$ / $10$ \\
           & Physics regularization $\lambda_{\mathrm{phys}}$ & $10^{-6}$ \\
@@ -1221,7 +1315,7 @@ Per-simulation scores for $u_x$ and $u_y$, and epoch-wise training losses, are a
         \midrule
         \multirow{3}{*}{Evaluation}
           & Inference mode & one-step \\
-          & Primary metric & mean $R^2_{\phi}$ on test trajectories \\
+          & Primary metric & mean $R^2_{\phi}$ on locked-test trajectories (configs $61$--$100$) \\
           & Pass criterion & $R^2_{\phi}\ge0.99$ \\
         \bottomrule
     \end{tabular}
