@@ -179,7 +179,7 @@
 
 \begin{abstract}
 
-In structural health monitoring and related fracture assessments, crack evolution must often be inferred from sparse, incomplete, or noisy mechanical observations rather than from dense full-field measurements.
+In structural health monitoring and related fracture assessments, crack evolution must often be inferred from sparse or incomplete mechanical observations rather than from dense full-field measurements.
 %
 We develop a convolutional-recurrent network (CNN2D--ConvGRU) that advances brittle phase-field fracture one load step at a time from a fixed-length history of prior states and sparse, partial displacement measurements at the current step.
 %
@@ -187,9 +187,9 @@ The model is trained on finite element phase-field trajectories with randomized 
 %
 On test cases, autoregressive rollouts reproduce the main crack paths and bulk displacement response, with the largest discrepancies concentrated near actively propagating crack tips.
 %
-A global damage metric tracks the reference loading trajectories over full rollouts at the training resolution before late-time drift accumulates, and the same trained model transfers to a finer raster resolution without retraining.
+A global damage metric tracks the reference loading trajectories over full rollouts at the training resolution before late-time drift accumulates, and the same trained model transfers without retraining to a finer $512\times512$ raster---an unseen resolution, but on familiar crack configurations rather than fully unseen cases.
 %
-Controlled architecture comparisons support CNN2D--ConvGRU as an effective accuracy--cost compromise for this setting, while full-field updates from sparse sensing also reduce wall-clock cost relative to repeated finite element solves.
+Controlled architecture comparisons support CNN2D--ConvGRU as an effective accuracy--cost compromise for this setting; relative to repeated finite element solves, full-field updates from sparse sensing achieve mean speedups of $175\times$ on CPU and $253\times$ on GPU.
 %
 By treating irreversible fracture evolution as dynamical inference from incomplete observations, the approach enables full-field monitoring of phase-field damage and displacement under realistic sensing constraints.
 
