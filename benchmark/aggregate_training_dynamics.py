@@ -56,42 +56,58 @@ def _stage_boundaries(config):
             (p3, "finetune end")]
 
 
-def _plot_loss_panel(ax, runs, train_key, test_key, ylabel, title, stage_config=None):
+def _pretty_optimizer_name(run):
+    """Adam / Muon / SGD (drop run-dir suffixes like _ep100)."""
+    opt = str(run.get("config", {}).get("optimizer") or run.get("label") or "")
+    opt = opt.split("_")[0]
+    return {"adam": "Adam", "muon": "Muon", "sgd": "SGD",
+            "adamw": "AdamW", "lion": "Lion", "rmsprop": "RMSprop",
+            "adagrad": "Adagrad"}.get(opt.lower(), opt.capitalize() or "Unknown")
+
+
+def _plot_loss_panel(ax, runs, train_key, test_key, ylabel, title=None, stage_config=None):
     for run in runs:
         hist = run["losses"]
+        name = _pretty_optimizer_name(run)
         epochs = np.arange(1, len(hist[train_key]) + 1)
-        ax.plot(epochs, hist[train_key], label=f"{run['label']} train", linewidth=1.5)
+        ax.plot(epochs, hist[train_key], label=f"{name} (train)", linewidth=1.5)
         if hist.get(test_key):
             ax.plot(epochs, hist[test_key], linestyle="--", linewidth=1.5,
-                    label=f"{run['label']} val")
+                    label=f"{name} (report)")
     if stage_config:
-        ymax = ax.get_ylim()[1]
-        for epoch, _ in _stage_boundaries(stage_config):
-            if epoch <= len(runs[0]["losses"][train_key]):
+        # Only mark stage unlocks (end of phi-only; start of joint fine-tune).
+        p1 = int(stage_config.get("phi_stage_epochs", 30))
+        p2 = p1 + int(stage_config.get("disp_stage_epochs", 60))
+        n = len(runs[0]["losses"][train_key])
+        for epoch in (p1, p2 + 1):
+            if 1 <= epoch <= n:
                 ax.axvline(epoch, color="0.5", linestyle=":", linewidth=1.0, alpha=0.7)
     ax.set_xlabel("Epoch", fontsize=FONT_SIZE)
     ax.set_ylabel(ylabel, fontsize=FONT_SIZE)
     ax.set_yscale("log")
-    ax.set_title(title, fontsize=FONT_SIZE)
+    if title:
+        ax.set_title(title, fontsize=FONT_SIZE)
     ax.tick_params(axis="both", labelsize=FONT_SIZE)
     ax.grid(True, alpha=0.3)
 
 
-def _plot_comparison(runs, out_path, title, stage_config=None):
+def _plot_comparison(runs, out_path, title=None, stage_config=None):
     ensure_plot_style()
-    fig, axes = plt.subplots(1, 3, figsize=(15.5, 5))
-    panels = (("train_phi", "test_phi", r"$\mathcal{L}(\phi')$", r"Phase $\phi'$"),
-              ("train_ux",  "test_ux",  r"$\mathcal{L}(u_x')$",  r"Displacement $u_x$"),
-              ("train_uy",  "test_uy",  r"$\mathcal{L}(u_y')$",  r"Displacement $u_y$"))
-    for ax, (tr, te, ylab, panel_title) in zip(axes, panels):
-        _plot_loss_panel(ax, runs, tr, te, ylab, panel_title, stage_config=stage_config)
+    fig, axes = plt.subplots(1, 3, figsize=(12.5, 3.8))
+    panels = (("train_phi", "test_phi", r"$\mathcal{L}(\phi')$"),
+              ("train_ux",  "test_ux",  r"$\mathcal{L}(u_x')$"),
+              ("train_uy",  "test_uy",  r"$\mathcal{L}(u_y')$"))
+    for ax, (tr, te, ylab) in zip(axes, panels):
+        _plot_loss_panel(ax, runs, tr, te, ylab, title=None, stage_config=stage_config)
     handles, labels = axes[0].get_legend_handles_labels()
+    if title:
+        fig.suptitle(title, fontsize=FONT_SIZE, y=1.02)
+    fig.subplots_adjust(left=0.07, right=0.99, bottom=0.16, top=0.96, wspace=0.32)
     if handles:
-        fig.legend(handles, labels, loc="upper center", ncol=min(4, len(handles)),
-                   fontsize=FONT_SIZE, bbox_to_anchor=(0.5, 1.02))
-    fig.suptitle(title, fontsize=FONT_SIZE, y=1.08)
-    fig.tight_layout()
-    fig.savefig(out_path, dpi=200, bbox_inches="tight")
+        axes[-1].legend(handles, labels, loc="center left", ncol=1,
+                        fontsize=FONT_SIZE, bbox_to_anchor=(1.02, 0.5),
+                        frameon=True, borderaxespad=0.0, handlelength=1.6)
+    fig.savefig(out_path, dpi=200, bbox_inches="tight", pad_inches=0.02)
     plt.close(fig)
 
 
@@ -161,8 +177,8 @@ def _write_summary_markdown(summaries, out_path):
              "",
              "Automated notes for discussing loss plateaus, staged unlocking, and grokking-like transitions.",
              "",
-             "| Run | Optimizer | Epochs | Val $\\mathcal{L}(u_x)$ final | $u_x$ plateau | $u_x$ breakthrough | Checkpoints |",
-             "|-----|-----------|--------|------------------------------|---------------|--------------------|-------------|"]
+             "| Run | Optimizer | Epochs | Report $\\mathcal{L}(u_x)$ final | $u_x$ plateau | $u_x$ breakthrough | Checkpoints |",
+             "|-----|-----------|--------|--------------------------------|---------------|--------------------|-------------|"]
     for row in summaries:
         lines.append(f"| {row['label']} | {row.get('optimizer', 'adam')} | {row['n_epochs']} | "
                         f"{row['final_test_ux']:.3e} | {row['ux_plateau_epochs']} | "
@@ -175,7 +191,7 @@ def _write_summary_markdown(summaries, out_path):
         "$\\phi$-only stage ends; the vertical dotted lines mark stage boundaries.",
         "- **Loss plateau**: long flat regions in $u_x,u_y$ before a sharp drop suggest the "
         "optimizer is traversing a flat energy basin before finding a descent channel.",
-        "- **Grokking analogy**: if validation loss drops long after training loss on $\\phi$, "
+        "- **Grokking analogy**: if report-set loss drops long after training loss on $\\phi$, "
         "compare checkpoints saved at stage boundaries (`models/checkpoints/epoch_XXXX.pth`).",
         "- **Optimizer comparison**: sign-based methods (Lion) and orthogonalized updates (Muon) "
         "can change how quickly the model escapes the displacement plateau.",
@@ -215,6 +231,6 @@ if __name__ == "__main__":
         stage_cfg = opt_runs[0]["config"]
         _plot_comparison(opt_runs,
             os.path.join(out_dir, "optimizer_sweep_loss.png"),
-            f"Optimizer sweep ({stage_cfg.get('n_epochs', 100)} epochs, fixed schedule)",
+            title=None,
             stage_config=stage_cfg)
     print(f"Wrote aggregate outputs to {out_dir}")

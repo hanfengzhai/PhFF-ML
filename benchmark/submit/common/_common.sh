@@ -68,7 +68,7 @@ bench_submit_default_paths() {
     : "${BENCHMARK_SUITE:=both}"
     : "${DEVICE:=cuda}"
     : "${N_EPOCHS:=100}"
-    : "${BATCH_SIZE:=1}"
+    : "${BATCH_SIZE:=2}"
     export DATA_ROOT BENCHMARK_RESULTS_ROOT BENCHMARK_SUITE DEVICE N_EPOCHS BATCH_SIZE
 }
 

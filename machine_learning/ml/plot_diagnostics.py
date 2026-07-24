@@ -393,20 +393,22 @@ class PlotDiagnostics:
         plt.close(fig)
 
     @staticmethod
-    def plot_damage_ratio_evolution(series, path, cmap_name="coolwarm"):
+    def plot_damage_ratio_evolution(series, path, cmap_name="tab10"):
         """Damage-ratio-vs-time for several test simulations.
 
         ``series`` is a list of dicts, one per simulation, each with keys
         ``config_id`` (int), ``steps`` (1D), ``gt_ratio`` (1D), ``pred_ratio`` (1D).
         Ground truth is drawn as a thin solid line; prediction as a thicker dashed
-        line in the same per-simulation colour drawn from the ``coolwarm`` map.
+        line in the same per-simulation colour drawn from ``cmap_name`` (default
+        categorical ``tab10``).
         """
         ensure_plot_style()
         if not series:
             return
         n = len(series)
         cmap = plt.get_cmap(cmap_name)
-        colors = [cmap(i / max(n - 1, 1)) for i in range(n)]
+        n_colors = getattr(cmap, "N", n) or n
+        colors = [cmap(i % n_colors) for i in range(n)]
         fig, ax = plt.subplots(figsize=(7.5, 5.5))
         for color, s in zip(colors, series):
             steps = np.asarray(s["steps"], dtype=float)

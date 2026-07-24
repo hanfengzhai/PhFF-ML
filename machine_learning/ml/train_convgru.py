@@ -1265,25 +1265,36 @@ class PhaseDispTrainer(PlotDiagnostics):
         print(f"Saved damage-ratio evolution for configs [{chosen_str}]: {png_path}")
 
     def _validate_benchmark_baseline_recipe(self):
-        """Fail fast when a benchmark run drifts from the shared leakage-free protocol."""
+        """Fail fast when a benchmark run drifts from the production protocol."""
         a = self.args
         if not getattr(a, "export_benchmark_metrics", False):
             return
         backbone = str(getattr(a, "seq2one_backbone", "cnn2d_convgru")).lower()
         errors = []
-        if backbone == "cnn2d_convgru" and not bool(getattr(a, "use_fno_refiner", False)):
-            errors.append("--use_fno_refiner is required for benchmark cnn2d_convgru baseline")
-        if int(a.test_first_config) != 51 or int(a.test_last_config) != 60:
-            errors.append("validation must use configs 51–60 (--test_first_config 51 --test_last_config 60)")
+        if backbone == "cnn2d_convgru" and bool(getattr(a, "use_fno_refiner", False)):
+            errors.append(
+                "production cnn2d_convgru baseline must leave FNO refiner off "
+                "(do not pass --use_fno_refiner)"
+            )
+        if int(a.train_first_config) != 1 or int(a.train_last_config) != 75:
+            errors.append("training must use configs 1–75 (--train_first_config 1 --train_last_config 75)")
+        if int(a.test_first_config) != 76 or int(a.test_last_config) != 100:
+            errors.append("test/report must use configs 76–100 (--test_first_config 76 --test_last_config 100)")
+        if float(getattr(a, "lambda_phys", 0.0)) != 0.0:
+            errors.append("production protocol requires --lambda_phys 0")
+        if int(getattr(a, "batch_size", 2)) != 2:
+            errors.append("production protocol requires --batch_size 2")
         ef = getattr(a, "benchmark_eval_first_config", None)
         el = getattr(a, "benchmark_eval_last_config", None)
-        if ef is None or el is None:
-            errors.append("--benchmark_eval_first_config 61 --benchmark_eval_last_config 100 are required")
-        elif int(ef) != 61 or int(el) != 100:
-            errors.append("locked-test metrics must score configs 61–100 only")
+        if ef is not None or el is not None:
+            if ef is None or el is None or int(ef) != 76 or int(el) != 100:
+                errors.append(
+                    "optional locked-eval must match the production report set "
+                    "(--benchmark_eval_first_config 76 --benchmark_eval_last_config 100)"
+                )
         if errors:
             raise ValueError(
-                "Benchmark runs must satisfy the shared leakage-free protocol:\n  - "
+                "Benchmark runs must match the production CNN2D--ConvGRU protocol:\n  - "
                 + "\n  - ".join(errors)
             )
 

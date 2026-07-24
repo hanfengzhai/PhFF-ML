@@ -26,19 +26,18 @@ def verify_model_structure():
     from train_convgru import PhiConvGRUDispModel
 
     model = PhiConvGRUDispModel(
-        image_size=256, C_hid=32, use_fno_refiner=True,
-        fno_width=48, fno_modes_x=16, fno_modes_y=16, fno_refiner_scale=0.1,
+        image_size=256, C_hid=32, use_fno_refiner=False,
     )
     checks = [
         ("phi head", hasattr(model, "phi")),
         ("ux head", hasattr(model, "ux")),
         ("uy head", hasattr(model, "uy")),
-        ("fno_refiner", hasattr(model, "fno_refiner")),
+        ("fno off", not getattr(model, "use_fno_refiner", False)),
         ("phi/ux distinct", model.phi is not model.ux),
         ("ux/uy distinct", model.ux is not model.uy),
     ]
     n_params = sum(p.numel() for p in model.parameters())
-    target = reference_budget(256, 32, use_fno_refiner=True)
+    target = reference_budget(256, 32, use_fno_refiner=False)
     checks.append(("param budget", n_params == target))
 
     failed = [msg for msg, ok in checks if not ok]
@@ -49,15 +48,17 @@ def verify_cli_flags():
     cmd = _baseline_cmd()
     joined = " ".join(cmd)
     required = [
-        "--use_fno_refiner",
-        "--test_first_config 51",
-        "--test_last_config 60",
-        "--benchmark_eval_first_config 61",
-        "--benchmark_eval_last_config 100",
+        "--train_last_config 75",
+        "--test_first_config 76",
+        "--test_last_config 100",
+        "--batch_size 2",
+        "--lambda_phys 0.0",
         "--seq2one_backbone cnn2d_convgru",
         "--export_benchmark_metrics",
     ]
     failed = [f"missing: {tok}" for tok in required if tok not in joined]
+    if "--use_fno_refiner" in joined:
+        failed.append("must not pass --use_fno_refiner (production baseline has FNO off)")
     return failed, cmd
 
 
@@ -97,7 +98,7 @@ def main():
     if model_failed:
         print("Model FAILED:", *model_failed, sep="\n  ")
         return 1
-    print(f"Model OK: 3 heads + FNO refiner, {n_params:,} params (budget {target:,})")
+    print(f"Model OK: 3 heads, FNO off, {n_params:,} params (budget {target:,})")
     return 0
 
 

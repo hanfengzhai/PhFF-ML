@@ -40,7 +40,8 @@ class Lion(torch.optim.Optimizer):
 
 def _build_muon(params, lr, weight_decay):
     try:
-        from muon import MuonWithAuxAdam
+        from muon import MuonWithAuxAdam, SingleDeviceMuonWithAuxAdam
+        import torch.distributed as dist
     except ImportError as exc:
         raise ImportError(
             "Muon optimizer requires the optional 'muon' package "
@@ -60,7 +61,11 @@ def _build_muon(params, lr, weight_decay):
             weight_decay=weight_decay,
         ),
     ]
-    return MuonWithAuxAdam(groups)
+    # KellerJordan MuonWithAuxAdam requires an initialized process group.
+    # Use the single-device variant for local / single-GPU training jobs.
+    if dist.is_available() and dist.is_initialized():
+        return MuonWithAuxAdam(groups)
+    return SingleDeviceMuonWithAuxAdam(groups)
 
 
 def build_optimizer(name, params, lr, weight_decay=0.0, sgd_momentum=0.9):

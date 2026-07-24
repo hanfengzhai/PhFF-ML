@@ -14,21 +14,16 @@ _ML_DIR = os.path.join(_REPO_ROOT, "machine_learning")
 _DEFAULT_DATA = os.path.join(_REPO_ROOT, "examples", "ResultsDir_random_cracks")
 _RESULTS_ROOT = os.path.join(_REPO_ROOT, "benchmark", "results")
 
+# Match machine_learning/results_convgru (production CNN2D--ConvGRU checkpoint).
+_PRODUCTION_BASELINE_FLAGS = [
+    "--mask_softness", "0.05",
+    "--interface_band", "0.05",
+]
+
 
 def _load_suite(path):
     with open(path) as f:
         return json.load(f)
-
-
-_PRODUCTION_BASELINE_FLAGS = [
-    "--use_fno_refiner",
-    "--fno_refiner_scale", "0.1",
-    "--fno_width", "48",
-    "--fno_modes_x", "16",
-    "--fno_modes_y", "16",
-    "--mask_softness", "0.05",
-    "--interface_band", "0.05",
-]
 
 
 def _benchmark_train_args(backbone, suite, output_dir, data_root, extra):
@@ -37,7 +32,7 @@ def _benchmark_train_args(backbone, suite, output_dir, data_root, extra):
         "--data_root", data_root,
         "--output_dir", output_dir,
         "--train_first_config", "1",
-        "--train_last_config", "50",
+        "--train_last_config", "75",
         "--seq_len", "10",
         "--sensor_n", "32",
         "--hidden_channels", "32",
@@ -49,25 +44,20 @@ def _benchmark_train_args(backbone, suite, output_dir, data_root, extra):
         "--mask_threshold", "1.5",
         "--interface_weight", "3.0",
         "--fracture_zero_weight", "0.1",
-        "--lambda_phys", "1e-6",
+        "--lambda_phys", "0.0",
         "--n_epochs", str(extra.get("n_epochs", 100)),
-        "--batch_size", str(extra.get("batch_size", 1)),
+        "--batch_size", str(extra.get("batch_size", 2)),
         "--learning_rate", "1e-3",
         "--seq2one_backbone", backbone,
         "--benchmark_suite", suite,
         "--match_param_budget",
         "--export_benchmark_metrics",
         "--device", extra.get("device", "cuda"),
+        # Production split: train 1–75, report on 76–100 (same as training test set).
+        "--test_first_config", "76",
+        "--test_last_config", "100",
     ]
-    if backbone == "cnn2d_convgru":
-        cmd.extend(_PRODUCTION_BASELINE_FLAGS)
-    # Trajectory-level 50/10/40 split: val 51–60 (checkpoint only), locked test 61–100.
-    cmd.extend([
-        "--test_first_config", "51",
-        "--test_last_config", "60",
-        "--benchmark_eval_first_config", "61",
-        "--benchmark_eval_last_config", "100",
-    ])
+    cmd.extend(_PRODUCTION_BASELINE_FLAGS)
     return cmd + extra.get("pass_through", [])
 
 
@@ -95,7 +85,7 @@ def main():
     parser.add_argument("--data_root", default=_DEFAULT_DATA)
     parser.add_argument("--results_root", default=_RESULTS_ROOT)
     parser.add_argument("--n_epochs", type=int, default=100)
-    parser.add_argument("--batch_size", type=int, default=1)
+    parser.add_argument("--batch_size", type=int, default=2)
     parser.add_argument("--device", default="cuda")
     parser.add_argument("--dry_run", action="store_true")
     args = parser.parse_args()

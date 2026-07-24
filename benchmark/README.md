@@ -1,7 +1,9 @@
 # Architecture benchmark (spatial / temporal)
 
-Compare phase-field surrogate backbones on **256×256** data with identical training
-hyperparameters. Train configs **1–50**; evaluate configs **51–100**.
+Compare phase-field surrogate backbones on **256×256** data with the **production**
+CNN2D--ConvGRU recipe (`machine_learning/results_convgru`). Train configs **1–75**;
+report on configs **76–100**. Batch size **2**, FNO displacement refiner **off**,
+`λ_phys = 0`.
 
 ## Suites
 
@@ -11,11 +13,7 @@ hyperparameters. Train configs **1–50**; evaluate configs **51–100**.
 | **temporal** | ConvGRU, GRU, LSTM, RNN, neural ODE | CNN2D encoder/decoder |
 
 Parameter counts are matched to the production `cnn2d_convgru` baseline (±5%) via
-`--match_param_budget`, including the optional **FNO displacement refiner** on the baseline.
-
-The `cnn2d_convgru` baseline uses the same training recipe as
-`machine_learning/submit/common/train_model_run.sh` (FNO refiner, validation configs 51–55).
-Held-out benchmark metrics are scored on configs 51–100.
+`--match_param_budget` (**without** the FNO refiner; budget ≈ 251 619).
 
 **Hardware:** Architecture comparisons (especially `train_wall_seconds`) assume a
 single **NVIDIA L40S** GPU. MC3 jobs use partition `gpu-L40S`; Sherlock jobs add
@@ -37,8 +35,8 @@ python3 benchmark/verify_baseline_recipe.py
 ```
 
 SLURM jobs run this automatically. After `cnn2d_convgru` finishes, check
-`train_config.json`: `"use_fno_refiner": true` and `"param_budget_target": 4982261`
-(three ConvGRU heads + FNO refiner). Values near **252k** mean the old broken recipe.
+`train_config.json`: `"use_fno_refiner": false`, `"batch_size": 2`,
+`"train_last_config": 75`, and `"param_budget_target": 251619`.
 
 ## Run locally
 
@@ -49,17 +47,17 @@ python3 benchmark/train_suite.py --device cuda
 # One suite, dry-run commands
 python3 benchmark/train_suite.py --suite spatial --dry_run
 
-# Single backbone via production trainer (backward-compatible defaults unchanged)
+# Single backbone via production trainer
 cd machine_learning
 python3 ml/train_convgru.py \
   --data_root ../examples/ResultsDir_random_cracks \
   --output_dir ../benchmark/results/spatial/fno2d_convgru \
-  --train_first_config 1 --train_last_config 50 \
-  --test_first_config 51 --test_last_config 100 \
+  --train_first_config 1 --train_last_config 75 \
+  --test_first_config 76 --test_last_config 100 \
   --seq2one_backbone fno2d_convgru \
   --match_param_budget --export_benchmark_metrics \
   --schedule_mode phi_then_disp --mask_type sigmoid \
-  --batch_size 1 --n_epochs 100
+  --lambda_phys 0.0 --batch_size 2 --n_epochs 100
 ```
 
 ## Outputs
@@ -79,42 +77,10 @@ Writes `benchmark/results/aggregate/{spatial,temporal}_{r2,mape,train_time}.png`
 
 ## SLURM
 
-Submit from **repo root** (see [`benchmark/submit/README.md`](submit/README.md)):
+From repo root on MC3:
 
 ```bash
-# Both suites
-sbatch benchmark/submit/mc3/run_benchmark.sh
-CONDA_ENV=torch_env sbatch benchmark/submit/sherlock/run_benchmark.sh
-sbatch -A marlowe-m000233 -p preempt benchmark/submit/marlowe/run_benchmark.sh
-
-# One suite
 sbatch benchmark/submit/mc3/run_spatial_benchmark.sh
-sbatch benchmark/submit/sherlock/run_temporal_benchmark.sh
-
-# Back-compat (PHFF_CLUSTER=mc3|sherlock|marlowe)
-PHFF_CLUSTER=sherlock sbatch benchmark/submit/run_benchmark.sh
-```
-
-Cluster guides: [`doc/instructions/benchmark.md`](../doc/instructions/benchmark.md),
-[`doc/instructions/train_convgru.md`](../doc/instructions/train_convgru.md).
-
-## Backward compatibility
-
-Default `train_convgru.py` behaviour is unchanged (`--seq2one_backbone cnn2d_convgru`,
-test configs 51–55). Benchmark flags are opt-in only.
-
-## Training dynamics
-
-Two separate jobs:
-
-```bash
-# Job 1: epoch sweep (100 / 500 / 1000, Adam)
-sbatch benchmark/submit/mc3/run_training_dynamics_epochs.sh
-
-# Job 2: optimizer comparison (Adam / SGD / Muon, 100 epochs)
+sbatch benchmark/submit/mc3/run_temporal_benchmark.sh
 sbatch benchmark/submit/mc3/run_training_dynamics_optimizers.sh
 ```
-
-Muon requires `pip install git+https://github.com/KellerJordan/Muon.git` in the training env.
-
-Plots: `benchmark/results/training_dynamics/aggregate/{epoch_sweep_loss,optimizer_sweep_loss}.png`

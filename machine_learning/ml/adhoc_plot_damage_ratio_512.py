@@ -302,8 +302,8 @@ def plot_dual_diagnostic(series, path, seq_len=SEQ_LEN):
 
     plot_series = mask_teacher_forced_for_plot(series, seq_len=seq_len)
     n = len(plot_series)
-    cmap = plt.get_cmap("coolwarm")
-    colors = [cmap(i / max(n - 1, 1)) for i in range(n)]
+    cmap = plt.get_cmap("tab10")
+    colors = [cmap(i % cmap.N) for i in range(n)]
 
     fig, (ax_mae, ax_eta) = plt.subplots(2, 1, figsize=(7.5, 8.5), sharex=True)
     fig.subplots_adjust(hspace=0.12, right=0.86)

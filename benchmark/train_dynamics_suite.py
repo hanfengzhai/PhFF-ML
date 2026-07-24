@@ -15,12 +15,8 @@ _DEFAULT_DATA = os.path.join(_REPO_ROOT, "examples", "ResultsDir_random_cracks")
 _RESULTS_ROOT = os.path.join(_REPO_ROOT, "benchmark", "results", "training_dynamics")
 _CONFIG_PATH = os.path.join(os.path.dirname(__file__), "configs", "training_dynamics_suite.json")
 
+# Match machine_learning/results_convgru (production CNN2D--ConvGRU checkpoint).
 _PRODUCTION_BASELINE_FLAGS = [
-    "--use_fno_refiner",
-    "--fno_refiner_scale", "0.1",
-    "--fno_width", "48",
-    "--fno_modes_x", "16",
-    "--fno_modes_y", "16",
     "--mask_softness", "0.05",
     "--interface_band", "0.05",
 ]
@@ -64,7 +60,7 @@ def _build_train_cmd(output_dir, data_root, extra):
         "--data_root", data_root,
         "--output_dir", output_dir,
         "--train_first_config", "1",
-        "--train_last_config", "50",
+        "--train_last_config", "75",
         "--seq_len", "10",
         "--sensor_n", "32",
         "--hidden_channels", "32",
@@ -76,9 +72,9 @@ def _build_train_cmd(output_dir, data_root, extra):
         "--mask_threshold", "1.5",
         "--interface_weight", "3.0",
         "--fracture_zero_weight", "0.1",
-        "--lambda_phys", "1e-6",
+        "--lambda_phys", "0.0",
         "--n_epochs", str(n_epochs),
-        "--batch_size", str(extra.get("batch_size", 1)),
+        "--batch_size", str(extra.get("batch_size", 2)),
         "--learning_rate", str(extra.get("learning_rate", 1e-3)),
         "--optimizer", optimizer,
         "--seq2one_backbone", spec.get("backbone", "cnn2d_convgru"),
@@ -89,10 +85,8 @@ def _build_train_cmd(output_dir, data_root, extra):
         "--checkpoint_schedule", "auto",
         "--checkpoint_interval", str(extra.get("checkpoint_interval", 25)),
         "--device", extra.get("device", "cuda"),
-        "--test_first_config", "51",
-        "--test_last_config", "60",
-        "--benchmark_eval_first_config", "61",
-        "--benchmark_eval_last_config", "100",
+        "--test_first_config", "76",
+        "--test_last_config", "100",
     ]
     cmd.extend(_PRODUCTION_BASELINE_FLAGS)
     return cmd
@@ -150,7 +144,7 @@ def main():
     parser.add_argument("--results_root", default=_RESULTS_ROOT)
     parser.add_argument("--optimizer_epochs", type=int, default=None,
                         help="Epoch count for optimizer sweep (default: reference_epochs from config).")
-    parser.add_argument("--batch_size", type=int, default=1)
+    parser.add_argument("--batch_size", type=int, default=2)
     parser.add_argument("--learning_rate", type=float, default=1e-3)
     parser.add_argument("--checkpoint_interval", type=int, default=25)
     parser.add_argument("--device", default="cuda")
