@@ -51,3 +51,6 @@ examples/data_geomat_random_load/
 *.mp4
 *.gif
 *.mov
+
+# Overleaf Git token (never commit)
+.overleaf_token

@@ -1,0 +1,64 @@
+\documentclass[11pt,a4paper,roman]{moderncv}
+% \usepackage[english]{babel}
+% \usepackage{soul}
+\moderncvstyle{classic}
+\moderncvcolor{green}
+\usepackage[utf8]{inputenc}
+\usepackage[scale=0.75]{geometry}
+
+% ---------- personal data ----------
+\name{Hanfeng}{Zhai}
+\title{Cover Letter --- Submission to Computer Methods in Applied Mechanics and Engineering}
+\address{Department of Mechanical Engineering}{Stanford University}{USA}
+\phone[mobile]{+1-607-319-1318}
+\email{hzhai@stanford.edu}
+
+\begin{document}
+
+% ---------- recipient / meta ----------
+\recipient{Editor-in-Chief}{Computer Methods in Applied Mechanics and Engineering}
+\date{\today}
+\opening{Dear Editor-in-Chief,}
+\closing{Sincerely,}
+\enclosure[Enclosures]{Manuscript, figures, supplementary material}
+\makelettertitle
+
+We are pleased to submit our manuscript entitled ``Scalable dynamical inference of phase-field fracture from sparse and partial measurements'' for consideration in \emph{Computer Methods in Applied Mechanics and Engineering}.
+
+This work develops a convolutional recurrent surrogate for time-dependent phase-field fracture.
+%
+Given a short history of prior states and sparse, partial current measurements, the model advances the full damage and displacement fields one load step at a time.
+%
+It is trained on randomized finite element phase-field simulations and tested on held-out crack-pattern trajectories.
+
+
+
+The manuscript contributes to data-driven computational mechanics in three ways.
+%
+First, it formulates irreversible, path-dependent fracture evolution as a spatiotemporal forecasting problem from incomplete observations.
+%
+Second, it demonstrates autoregressive full-field surrogate deployment for phase-field fracture, including resolution transfer without retraining, with the largest errors localized near actively propagating crack tips.
+%
+Third, it provides controlled speedup and architecture studies that compare the proposed CNN2D--ConvGRU surrogate against FNO-, DeepONet-, PointNet-, GRU-, LSTM-, and RNN-based alternatives.
+%
+The results support CNN2D--ConvGRU as an effective accuracy--cost compromise for this phase-field fracture setting.
+
+
+We believe that the manuscript is well aligned with \emph{Computer Methods in Applied Mechanics and Engineering}.
+%
+It should be of interest to readers working in computational fracture mechanics, phase-field methods, reduced-order modeling, and data-driven surrogate methods for mechanics.
+
+
+The manuscript is original, is not under consideration elsewhere, and has been approved for submission by all authors.
+%
+The authors declare no competing interests.
+%
+Data and code will be made available to reviewers upon request and will be released publicly upon acceptance.
+
+
+We appreciate your consideration.
+
+\vspace{0.5cm}
+\makeletterclosing
+
+\end{document}
