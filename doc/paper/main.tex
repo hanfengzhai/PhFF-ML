@@ -4,7 +4,8 @@
 \usepackage{lettrine}
 \usepackage[
   style=numeric-comp,
-  sorting=nyt,
+  sorting=none,
+  sortcites=true,
   maxbibnames=99,
   giveninits=true,
   doi=true,
@@ -213,22 +214,31 @@
 
 \begin{abstract}
 
-In structural health monitoring and related fracture assessments, crack evolution must often be inferred from sparse or incomplete mechanical observations rather than from dense full-field measurements.
+In structural health monitoring and fracture assessment, evolving crack fields must often be inferred from sparse mechanical measurements rather than dense full-field observations.
 %
-We develop a convolutional-recurrent network (CNN2D--ConvGRU) that, at each load step, reconstructs the current full-field phase and displacement state from a fixed-length history of prior states and sparse, partial displacement measurements available at that step.
+We develop a convolutional-recurrent framework (CNN2D--ConvGRU) for measurement-conditioned reconstruction of time-dependent phase-field brittle fracture.
 %
-The model is trained on finite element phase-field trajectories with randomized initial crack layouts and evaluated on held-out report-set crack-pattern trajectories.
+The framework learns an approximate, observation-conditioned update map for the regularized fracture evolution.
 %
-On report-set cases, sequential deployments with sparse measurement assimilation reproduce the main crack paths and bulk displacement response, with the largest discrepancies concentrated near actively propagating crack tips.
+At each load step, it maps a fixed-length history of phase and displacement fields, together with sparse displacement measurements at the current step, to the current full-field phase and displacement state.
 %
-The mean phase-field damage tracks the reference loading trajectories over full deployments at the training raster before late-time drift accumulates.
+During sequential deployment, new measurements are assimilated at every load step. The framework therefore serves as a state-inference surrogate rather than an autonomous time integrator.
 %
-The same trained model is also evaluated without retraining on a finer $512\times512$ raster of the same physical domain and FEM mesh, using a proportionally refined $64\times64$ measurement grid.
+% It is trained on 75 finite-element phase-field trajectories with randomized initial crack configurations and evaluated on 25 held-out trajectories.
 %
-Controlled architecture comparisons support CNN2D--ConvGRU as an effective accuracy--cost compromise for this setting; relative to repeated finite element solves, full-field updates from sparse sensing achieve mean speedups of $175\times$ on CPU and $253\times$ on GPU.
+Across the held-out cases, the reconstructed fields reproduce the crack paths, damage evolution, and bulk displacement response.
 %
-By treating irreversible fracture evolution as measurement-conditioned state inference from incomplete observations, the approach enables full-field monitoring of phase-field damage and displacement under realistic sensing constraints.
-
+The largest discrepancies remain localized near propagating crack tips and steep displacement gradients, while some drift accumulates during late-stage sequential reconstruction.
+%
+The trained weights are further evaluated without retraining on a $512 \times 512$ raster after training at $256 \times 256$, using the same physical domain and finite-element discretization with a proportionally refined measurement grid.
+%
+For the tested crack configurations, this empirical raster-and-sensing transfer preserves the principal damage topology and global damage evolution, although fine-scale displacement errors increase near crack tips.
+%
+Controlled comparisons with alternative spatial and temporal architectures show that CNN2D--ConvGRU provides a favorable balance between reconstruction accuracy and computational cost for the problem considered.
+%
+Compared with repeated finite-element solutions, sequential full-field reconstruction achieves mean speedups of $175\times$ on CPU and $253\times$ on GPU.
+%
+These results demonstrate that convolutional sequence learning can efficiently reconstruct evolving full-field fracture states from sparse and partial observations while retaining the spatial structure and history dependence of phase-field fracture.
 \vspace{8pt}
 
 \noindent\textbf{Keywords:} Phase-field fracture; structural health monitoring; sparse sensing; machine learning; crack propagation; computational mechanics
@@ -238,8 +248,8 @@ By treating irreversible fracture evolution as measurement-conditioned state inf
 
 
 \clearpage
-\tableofcontents
-\clearpage
+% \tableofcontents
+% \clearpage
 
 \section{Introduction}\label{sec:introduction}
 
@@ -287,8 +297,10 @@ Revised degradation laws and strength-aware variants sharpen nucleation and peak
 %
 Monolithic and quasi-Newton solvers with adaptive load stepping further accelerate difficult fracture simulations \cite{farrell2017,kristensen2020}.
 %
-None of these advances removes the need for many repeated high-fidelity simulations in parameter studies, uncertainty quantification, design exploration, or real-time deployment.
+However, existing phase-field fracture methods remain too computationally expensive for applications requiring repeated, time-dependent predictions, creating a need for an efficient surrogate capable of accurately reconstructing evolving crack fields.
 
+Therefore, we develop a surrogate model for time-dependent crack propagation.
+%
 Data-driven models learn approximate time-update maps from simulation data without replacing the underlying physics outright.
 %
 A common aim is to approximate an expensive per-step operator or a reduced state manifold learned from high-fidelity trajectories.
@@ -323,7 +335,7 @@ At inference, the model receives coarse $32\times32$ sparse displacement samples
 %
 The network learns a measurement-conditioned reconstruction of the current fields rather than an autonomous time-step map that advances without current-step observations.
 %
-All learned layers are convolutional, so the same weights can be evaluated at different raster sizes.
+All learned layers are convolutional, so the same weights can be evaluated at different resolutions.
 %
 Resolution transfer is treated as an empirical test rather than a theoretical invariance.
 %
@@ -363,9 +375,11 @@ We interpret the unit square as a physical specimen of size $1\,\mathrm{m}\times
 %
 Displacements in mm and the diffuse-band length scales below are referenced to this size.
 %
-The $300\times300$ mesh then corresponds to an element size of $\approx 3.3\,\mathrm{mm}$, and the regularization length $\ell=10^{-2}$ to $10\,\mathrm{mm}$.
+The FEniCS mesh uses $300$ cells per side ($\approx 3.3\,\mathrm{mm}$ elements).
 %
-That length spans a few elements across each diffuse crack band.
+This is the solver mesh, not the later ML raster ($256\times256$ or $512\times512$).
+%
+The regularization length $\ell=10^{-2}$ is $10\,\mathrm{mm}$, so a diffuse crack band spans a few elements.
 %
 The total energy combines an elastic contribution degraded by damage and a fracture surface energy of the Ambrosio--Tortorelli (AT2) type,
 %
@@ -911,7 +925,7 @@ At each load step the model receives $\mathcal{T}$ and the current sparse measur
 
 \begin{figure}[ht]
     \centering
-    \includegraphics[width=.65\linewidth]{figures/ml/field_comparison_phi_config_076.png}
+    \includegraphics[width=.65\linewidth]{figures/ml/field_comparison_phi_config_077.png}
     \caption{Phase-field damage $\phi$ for a report-set case at the training-grid resolution, shown at three increasing load steps (columns: early, intermediate, and near-terminal moments of the loading history): top row, finite element reference; bottom row, CNN2D--ConvGRU reconstruction. Crack paths and diffuse damage zones are captured with limited spurious smearing outside the fracture band. Fields are on the $1\,\mathrm{m}\times1\,\mathrm{m}$ domain, and the applied top displacement advances by $\Delta u_y\approx5\,\mu\mathrm{m}$ per converged frame along the $u_y\le2.5\,\mathrm{mm}$ ramp.}
     \label{fig:phi_pred}
 \end{figure}
@@ -924,18 +938,20 @@ The per-frame increment is $\Delta u_y=\Delta t\,u_r\approx5\,\mu\mathrm{m}$.
 %
 The model reproduces the main crack branches and the diffuse bands whose width is set by $\ell$ in Table~\ref{tab:pf_sim}.
 %
+By the near-terminal column the segments have coalesced into a spanning damage band across the specimen.
+%
 Spurious damage outside the fracture corridors is limited, consistent with Eq.~\eqref{eq:loss_phi} and with irreversibility from Eq.~\eqref{eq:history} in the training data.
 
 \begin{figure}[ht]
     \centering
     \begin{subfigure}{.5\linewidth}
         \centering
-        \includegraphics[width=\linewidth]{figures/ml/field_comparison_ux_config_076.png}
+        \includegraphics[width=\linewidth]{figures/ml/field_comparison_ux_config_077.png}
         \label{fig:ux_pred}\caption{}
     \end{subfigure}\hfill
     \begin{subfigure}{.5\linewidth}
         \centering
-        \includegraphics[width=\linewidth]{figures/ml/field_comparison_uy_config_076.png}
+        \includegraphics[width=\linewidth]{figures/ml/field_comparison_uy_config_077.png}
         \label{fig:uy_pred}\caption{}
     \end{subfigure}
     \caption{Displacement fields at $256\times256$: (a) $u_x$; (b) $u_y$.
@@ -1150,7 +1166,6 @@ In the \emph{temporal} suite we keep the CNN2D stack and swap ConvGRU for a flat
 %
 Appendix~\ref{sec:app_benchmark} collects the remaining protocol details.
 
-Table~\ref{tab:benchmark_combined} reports mean $\phi$ $R^2$ on the report set, training wall time, and whether each model meets $R^2_{\phi}\ge0.99$ on that set.
 
 \begin{table}[htbp]
 \centering
@@ -1175,6 +1190,8 @@ CNN2D--Neural ODE & -- & -- & -- & $0.0031$ & $66.65$ & \benchfail \\
 \end{tabular}
 \end{table}
 
+Table~\ref{tab:benchmark_combined} reports mean $\phi$ $R^2$ on the report set, training wall time, and whether each model meets $R^2_{\phi}\ge0.99$ on that set.
+%
 In the spatial suite of Table~\ref{tab:benchmark_combined}, CNN2D--ConvGRU, FNO2D--ConvGRU, and PointNet--ConvGRU all pass with $R^2_{\phi}\ge0.9996$.
 %
 DeepONet--ConvGRU fails ($R^2_{\phi}\approx0.058$).
@@ -1289,7 +1306,7 @@ The model treats irreversible fracture evolution as reconstruction of the curren
 %
 Given a fixed-length history $\mathcal{T}$ and sparse, partial measurements at the current load step, it reconstructs the full damage and displacement fields; sequential deployment assimilates sparse measurements at every load step.
 %
-Training uses $75$ trajectories and all final reported diagnostics use the $25$ held-out report trajectories (Appendix Table~\ref{tab:ml_train} and Appendix~\ref{sec:app_benchmark}).
+% Training uses $75$ trajectories and all final reported diagnostics use the $25$ held-out report trajectories (Appendix Table~\ref{tab:ml_train} and Appendix~\ref{sec:app_benchmark}).
 
 The trained model reproduces the main crack paths, damage evolution, and bulk displacement response on report-set deployments.
 %
@@ -1339,7 +1356,7 @@ The code used in this study will be released on \url{https://github.com/hanfengz
 
 \section{Phase-field simulation and data-set parameters}\label{sec:app_pf_sim}
 
-Table~\ref{tab:pf_sim} collects every numerical setting used by the FEniCS reference solver and by the randomized crack ensemble that generates the training trajectories.
+% Table~\ref{tab:pf_sim} collects every numerical setting used by the FEniCS reference solver and by the randomized crack ensemble that generates the training trajectories.
 
 \begin{table}[ht]
     \centering
@@ -1412,7 +1429,7 @@ It also lists the export rasters: $256\times256$ for deployment and $512\times51
 
 \section{Training and loss hyperparameters}\label{sec:app_ml_train}
 
-Table~\ref{tab:ml_train} lists the optimization, loss, and normalization settings for the reported CNN2D--ConvGRU model.
+% Table~\ref{tab:ml_train} lists the optimization, loss, and normalization settings for the reported CNN2D--ConvGRU model.
 
 \begin{table}[ht]
     \centering
@@ -1511,7 +1528,7 @@ Table~\ref{tab:benchmark_combined} reports the mean $R^2_{\phi}$ averaged over t
 %
 Wall-clock training time is recorded on a single NVIDIA L40S GPU and includes the full $100$-epoch staged schedule.
 
-Table~\ref{tab:benchmark_protocol} collects the shared hyperparameters.
+% Table~\ref{tab:benchmark_protocol} collects the shared hyperparameters.
 %
 Per-simulation scores for $u_x$ and $u_y$, and epoch-wise training losses, are archived with the benchmark outputs but are not used in Table~\ref{tab:benchmark_combined}.
 

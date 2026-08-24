@@ -1,14 +1,25 @@
 \documentclass[11pt,a4paper,roman]{moderncv}
-% \usepackage[english]{babel}
-% \usepackage{soul}
 \moderncvstyle{classic}
 \moderncvcolor{green}
 \usepackage[utf8]{inputenc}
 \usepackage[scale=0.75]{geometry}
 
+% Overleaf reuses output.aux across main documents. If main.tex (biblatex)
+% was compiled last, ignore leftover biblatex aux commands here.
+\makeatletter
+\providecommand{\abx@aux@refcontext}[1]{}
+\providecommand{\abx@aux@defaultrefcontext}[3]{}
+\providecommand{\abx@aux@cite}[2]{}
+\providecommand{\abx@aux@segm}[3]{}
+\providecommand{\abx@aux@defaultlabelprefix}[1]{}
+\providecommand{\abx@aux@page}[2]{}
+\providecommand{\abx@aux@fnpage}[2]{}
+\providecommand{\abx@aux@backref}[1]{}
+\makeatother
+
 % ---------- personal data ----------
 \name{Hanfeng}{Zhai}
-\title{Cover Letter --- Submission to Computer Methods in Applied Mechanics and Engineering}
+\title{Cover Letter: Submission to Computer Methods in Applied Mechanics and Engineering}
 \address{Department of Mechanical Engineering}{Stanford University}{USA}
 \phone[mobile]{+1-607-319-1318}
 \email{hzhai@stanford.edu}
@@ -16,45 +27,43 @@
 \begin{document}
 
 % ---------- recipient / meta ----------
-\recipient{Editor-in-Chief}{Computer Methods in Applied Mechanics and Engineering}
+\recipient{Editor}{Computer Methods in Applied Mechanics and Engineering}
 \date{\today}
-\opening{Dear Editor-in-Chief,}
+\opening{Dear Editor,}
 \closing{Sincerely,}
-\enclosure[Enclosures]{Manuscript, figures, supplementary material}
 \makelettertitle
 
 We are pleased to submit our manuscript entitled ``Scalable dynamical inference of phase-field fracture from sparse and partial measurements'' for consideration in \emph{Computer Methods in Applied Mechanics and Engineering}.
 
-This work develops a convolutional recurrent surrogate for time-dependent phase-field fracture.
+Phase-field fracture simulations resolve crack growth but are costly to repeat for monitoring and design studies.
 %
-Given a short history of prior states and sparse, partial current measurements, the model advances the full damage and displacement fields one load step at a time.
+In practice, only sparse displacement measurements are often available, while the present damage field is unknown.
 %
-It is trained on randomized finite element phase-field simulations and tested on held-out crack-pattern trajectories.
+This manuscript develops a CNN2D--ConvGRU surrogate that reconstructs the current full-field phase and displacement state from a short field history and sparse current-step sensing.
+%
+It is a measurement-conditioned state-inference model, not an autonomous time integrator.
 
-
-
-The manuscript contributes to data-driven computational mechanics in three ways.
+The model is trained on finite-element phase-field trajectories with randomized initial crack layouts and evaluated on held-out cases.
 %
-First, it formulates irreversible, path-dependent fracture evolution as a spatiotemporal forecasting problem from incomplete observations.
+Sequential deployments reproduce crack paths, damage evolution, and bulk displacement response.
 %
-Second, it demonstrates autoregressive full-field surrogate deployment for phase-field fracture, including resolution transfer without retraining, with the largest errors localized near actively propagating crack tips.
+The largest discrepancies remain near propagating tips and steep displacement gradients, with some late-time drift under long sequential chains.
 %
-Third, it provides controlled speedup and architecture studies that compare the proposed CNN2D--ConvGRU surrogate against FNO-, DeepONet-, PointNet-, GRU-, LSTM-, and RNN-based alternatives.
+The same trained weights transfer to a finer raster without retraining, preserving principal damage topology while fine-scale displacement errors increase near tips.
 %
-The results support CNN2D--ConvGRU as an effective accuracy--cost compromise for this phase-field fracture setting.
+Controlled architecture comparisons favor CNN2D--ConvGRU over FNO, DeepONet, PointNet, and flat recurrent or neural-ODE temporal alternatives under a matched parameter budget.
+%
+Relative to repeated finite-element solves, sequential reconstruction achieves mean speedups of $175\times$ on CPU and $253\times$ on GPU for the tested trajectories.
 
-
-We believe that the manuscript is well aligned with \emph{Computer Methods in Applied Mechanics and Engineering}.
+We believe the manuscript fits \emph{Computer Methods in Applied Mechanics and Engineering}.
 %
-It should be of interest to readers working in computational fracture mechanics, phase-field methods, reduced-order modeling, and data-driven surrogate methods for mechanics.
-
+It should interest readers in computational fracture mechanics, phase-field methods, and data-driven surrogates for mechanics.
 
 The manuscript is original, is not under consideration elsewhere, and has been approved for submission by all authors.
 %
 The authors declare no competing interests.
 %
-Data and code will be made available to reviewers upon request and will be released publicly upon acceptance.
-
+Data and code will be made available to reviewers upon request and released publicly upon acceptance.
 
 We appreciate your consideration.
 
