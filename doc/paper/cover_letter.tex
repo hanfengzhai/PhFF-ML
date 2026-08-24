@@ -1,8 +1,7 @@
-\documentclass[11pt,a4paper,roman]{moderncv}
-\moderncvstyle{classic}
-\moderncvcolor{green}
+\documentclass[11pt,a4paper]{article}
 \usepackage[utf8]{inputenc}
-\usepackage[scale=0.75]{geometry}
+\usepackage[margin=1in]{geometry}
+\usepackage{parskip}
 
 % Overleaf reuses output.aux across main documents. If main.tex (biblatex)
 % was compiled last, ignore leftover biblatex aux commands here.
@@ -17,57 +16,44 @@
 \providecommand{\abx@aux@backref}[1]{}
 \makeatother
 
-% ---------- personal data ----------
-\name{Hanfeng}{Zhai}
-\title{Cover Letter: Submission to Computer Methods in Applied Mechanics and Engineering}
-\address{Department of Mechanical Engineering}{Stanford University}{USA}
-\phone[mobile]{+1-607-319-1318}
-\email{hzhai@stanford.edu}
-
 \begin{document}
 
-% ---------- recipient / meta ----------
-\recipient{Editor}{Computer Methods in Applied Mechanics and Engineering}
-\date{\today}
-\opening{Dear Editor,}
-\closing{Sincerely,}
-\makelettertitle
+\noindent\today
 
-We are pleased to submit our manuscript entitled ``Scalable dynamical inference of phase-field fracture from sparse and partial measurements'' for consideration in \emph{Computer Methods in Applied Mechanics and Engineering}.
+\vspace{1em}
+\noindent Dear Editors,
 
-Phase-field fracture simulations resolve crack growth but are costly to repeat for monitoring and design studies.
-%
-In practice, only sparse displacement measurements are often available, while the present damage field is unknown.
-%
-This manuscript develops a CNN2D--ConvGRU surrogate that reconstructs the current full-field phase and displacement state from a short field history and sparse current-step sensing.
-%
-It is a measurement-conditioned state-inference model, not an autonomous time integrator.
+We are pleased to submit our manuscript, ``Scalable dynamical inference of phase-field fracture from sparse and partial measurements,'' for consideration as an original research paper in \emph{Engineering Fracture Mechanics}.
 
-The model is trained on finite-element phase-field trajectories with randomized initial crack layouts and evaluated on held-out cases.
-%
-Sequential deployments reproduce crack paths, damage evolution, and bulk displacement response.
-%
-The largest discrepancies remain near propagating tips and steep displacement gradients, with some late-time drift under long sequential chains.
-%
-The same trained weights transfer to a finer raster without retraining, preserving principal damage topology while fine-scale displacement errors increase near tips.
-%
-Controlled architecture comparisons favor CNN2D--ConvGRU over FNO, DeepONet, PointNet, and flat recurrent or neural-ODE temporal alternatives under a matched parameter budget.
-%
-Relative to repeated finite-element solves, sequential reconstruction achieves mean speedups of $175\times$ on CPU and $253\times$ on GPU for the tested trajectories.
+In structural health monitoring and fracture assessment, evolving crack and damage fields must often be inferred from sparse displacement measurements when full-field damage is unavailable.
+We develop a CNN2D--ConvGRU framework that reconstructs the current phase and displacement fields from a short field history together with sparse current-step sensing.
+The present damage channel is withheld at inference, so the model performs measurement-conditioned state inference rather than autonomous time integration.
+New sparse measurements are assimilated at every load step, which keeps the reconstructed fracture fields tied to the measured response.
 
-We believe the manuscript fits \emph{Computer Methods in Applied Mechanics and Engineering}.
-%
-It should interest readers in computational fracture mechanics, phase-field methods, and data-driven surrogates for mechanics.
+The main contributions are:
+\begin{itemize}
+\item The framework turns partial observability into complete fracture fields.
+It reconstructs phase and displacement across the whole specimen from sparse current-step measurements, rather than predicting only a scalar failure value or a crack path alone.
+\item Reference trajectories are generated with a variational phase-field finite-element solver on randomized initial crack layouts.
+On held-out cases, sequential deployment reproduces the main crack paths, damage evolution, bulk displacement response, and mean damage trends.
+The largest discrepancies remain near propagating tips, with some late-time drift under long sequential chains.
+\item Repeated high-fidelity phase-field solves are costly for monitoring, inspection, and design studies that require many time-dependent predictions.
+For the tested trajectories, sequential reconstruction is on average $175\times$ faster on CPU and $253\times$ faster on GPU than repeated finite-element solutions.
+\end{itemize}
 
-The manuscript is original, is not under consideration elsewhere, and has been approved for submission by all authors.
-%
-The authors declare no competing interests.
-%
-Data and code will be made available to reviewers upon request and released publicly upon acceptance.
+This study combines phase-field brittle fracture with sparse sensing motivated by structural health monitoring.
+It reports quantitative, field-level validation against high-fidelity references on crack paths, damage evolution, and displacement response.
+We believe the paper is a strong fit for \emph{Engineering Fracture Mechanics} and will interest readers working on computational fracture mechanics, crack propagation, and damage evolution.
 
-We appreciate your consideration.
+Thank you for your consideration.
 
-\vspace{0.5cm}
-\makeletterclosing
+\vspace{1.5em}
+\noindent Sincerely,
+
+\vspace{1.5em}
+\noindent Hanfeng Zhai, Corresponding Author\\
+Department of Mechanical Engineering\\
+Stanford University\\
+\texttt{hzhai@stanford.edu}
 
 \end{document}

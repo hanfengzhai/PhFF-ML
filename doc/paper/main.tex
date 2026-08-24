@@ -203,7 +203,7 @@
 \renewcommand{\headrulewidth}{3.5pt}%
 \pagestyle{fancy}
 \fancyhf{}
-\lhead{Machine learning phase-field fracture}
+\lhead{Phase-field fracture inference}
 \rhead{Zhai and Zhang, 2026}
 \cfoot{\thepage}
 
@@ -218,15 +218,11 @@ In structural health monitoring and fracture assessment, evolving crack fields m
 %
 We develop a convolutional-recurrent framework (CNN2D--ConvGRU) for measurement-conditioned reconstruction of time-dependent phase-field brittle fracture.
 %
-The framework learns an approximate, observation-conditioned update map for the regularized fracture evolution.
-%
 At each load step, it maps a fixed-length history of phase and displacement fields, together with sparse displacement measurements at the current step, to the current full-field phase and displacement state.
 %
-During sequential deployment, new measurements are assimilated at every load step. The framework therefore serves as a state-inference surrogate rather than an autonomous time integrator.
+During sequential deployment, new measurements are assimilated at every load step, so the framework serves as a state-inference surrogate rather than an autonomous time integrator.
 %
-% It is trained on 75 finite-element phase-field trajectories with randomized initial crack configurations and evaluated on 25 held-out trajectories.
-%
-Across the held-out cases, the reconstructed fields reproduce the crack paths, damage evolution, and bulk displacement response.
+Across held-out phase-field trajectories with randomized initial crack layouts, the reconstructed fields reproduce crack paths, damage evolution, and bulk displacement response.
 %
 The largest discrepancies remain localized near propagating crack tips and steep displacement gradients, while some drift accumulates during late-stage sequential reconstruction.
 %
@@ -234,14 +230,12 @@ The trained weights are further evaluated without retraining on a $512 \times 51
 %
 For the tested crack configurations, this empirical raster-and-sensing transfer preserves the principal damage topology and global damage evolution, although fine-scale displacement errors increase near crack tips.
 %
-Controlled comparisons with alternative spatial and temporal architectures show that CNN2D--ConvGRU provides a favorable balance between reconstruction accuracy and computational cost for the problem considered.
+These results show that full-field phase-field fracture states can be recovered from sparse and partial observations while retaining the spatial structure and history dependence of irreversible crack growth.
 %
-Compared with repeated finite-element solutions, sequential full-field reconstruction achieves mean speedups of $175\times$ on CPU and $253\times$ on GPU.
-%
-These results demonstrate that convolutional sequence learning can efficiently reconstruct evolving full-field fracture states from sparse and partial observations while retaining the spatial structure and history dependence of phase-field fracture.
+Relative to repeated finite-element solutions, sequential reconstruction achieves mean speedups of $175\times$ on CPU and $253\times$ on GPU for the tested trajectories.
 \vspace{8pt}
 
-\noindent\textbf{Keywords:} Phase-field fracture; structural health monitoring; sparse sensing; machine learning; crack propagation; computational mechanics
+\noindent\textbf{Keywords:} Phase-field fracture; crack propagation; damage evolution; sparse sensing; structural health monitoring; machine learning
 \end{abstract}
 
 
@@ -297,10 +291,10 @@ Revised degradation laws and strength-aware variants sharpen nucleation and peak
 %
 Monolithic and quasi-Newton solvers with adaptive load stepping further accelerate difficult fracture simulations \cite{farrell2017,kristensen2020}.
 %
-However, existing phase-field fracture methods remain too computationally expensive for applications requiring repeated, time-dependent predictions, creating a need for an efficient surrogate capable of accurately reconstructing evolving crack fields.
-
-Therefore, we develop a surrogate model for time-dependent crack propagation.
+However, existing phase-field fracture methods remain too computationally expensive for applications requiring repeated, time-dependent predictions, such as monitoring, inspection, and design studies that need evolving crack fields rather than scalar failure indicators alone.
 %
+Therefore, we develop a data-driven framework for reconstructing time-dependent phase-field fracture states from sparse measurements.
+
 Data-driven models learn approximate time-update maps from simulation data without replacing the underlying physics outright.
 %
 A common aim is to approximate an expensive per-step operator or a reduced state manifold learned from high-fidelity trajectories.
@@ -315,11 +309,15 @@ Convolutional encoder--decoder architectures predict and evolve gridded state fi
 %
 Graph neural networks operate on unstructured mesh connectivity and can learn dynamics directly on simulation graphs \cite{pfaff2021, zhai2025}.
 %
-Within computational mechanics, related ideas appear in field forecasting for multiphase flow, graph surrogates for polycrystal plasticity, and operator-learning approaches to brittle fracture \cite{wen2021,zhai2025,goswami2022}.
+Within data-driven fracture mechanics, related work includes operator-learning approaches to brittle crack paths and learned surrogates for gridded fracture fields \cite{wen2021,zhai2025,goswami2022}.
+%
+Most prior studies target dense field regression, crack-path prediction from boundary or loading inputs, or autonomous time stepping without current-step sensing.
+%
+The present work instead treats irreversible phase-field fracture as a measurement-conditioned inference problem: given past field snapshots and sparse displacement sensors at the current step, reconstruct the current damage and displacement fields while the present-phase damage channel is withheld.
 %
 Phase-field simulations are a natural match for this grid-based view because the damage and displacement components can be rasterized as multichannel images.
 %
-A time-dependent fracture run then becomes a measurement-conditioned inference problem: given past field snapshots and sparse sensors at the current step, reconstruct the current full-field state.
+A time-dependent fracture run then becomes sequential state reconstruction under partial observability rather than a closed-loop surrogate integrator.
 %
 Convolutional long short-term memory (ConvLSTM) networks introduced spatiotemporal recurrence with convolutional state transitions \cite{shi2015}, and convolutional gated recurrent units (ConvGRU) provide a closely related gated update with a reduced parameter count \cite{ballas2016}.
 %
@@ -339,7 +337,9 @@ All learned layers are convolutional, so the same weights can be evaluated at di
 %
 Resolution transfer is treated as an empirical test rather than a theoretical invariance.
 %
-Mask-weighted losses emphasize crack bands; test-set simulations check generalization beyond the training ensemble.
+Mask-weighted losses emphasize crack bands; held-out trajectories check generalization beyond the training crack ensemble.
+%
+The reported diagnostics focus on field-level fracture quantities, including crack topology, mean damage evolution, and displacement response, rather than scalar failure metrics alone.
 %
 % Figs.~\ref{fig:input_output} and~\ref{fig:model_architecture} summarize the workflow; Section~\ref{sec:methods} gives the variational solver, data set, and training protocol.
 
@@ -792,7 +792,9 @@ That property is tested against flat GRU, LSTM, RNN, and neural ODE alternatives
 
 \section{Results}\label{sec:results}
 
-This section evaluates the CNN2D--ConvGRU surrogate introduced in Section~\ref{sec:methods} against the FEniCS phase-field finite element trajectories governed by Eq.~\eqref{eq:weak_u}--Eq.~\eqref{eq:weak_phi}.
+This section evaluates the CNN2D--ConvGRU framework introduced in Section~\ref{sec:methods} against FEniCS phase-field finite element trajectories governed by Eq.~\eqref{eq:weak_u}--Eq.~\eqref{eq:weak_phi}.
+%
+The emphasis is on field-level fracture quantities, including crack topology, damage evolution, and displacement response, under the sparse-sensing protocol of Fig.~\ref{fig:input_output}.
 %
 Unless stated otherwise, the reference solution is the rasterized output of the staggered solver with history field Eq.~\eqref{eq:history}, volumetric--deviatoric split Eq.~\eqref{eq:psi_split}, and parameters in Appendix Table~\ref{tab:pf_sim}.
 %
@@ -1144,7 +1146,7 @@ The present table isolates the main practical question for deployment: how much 
 
 \subsection{Benchmarking data-driven architectures}\label{sec:architecture_benchmark}
 
-To select the architecture in Section~\ref{sec:methods} and Table~\ref{tab:ml_arch}, we ran two suites on the $256\times256$ crack ensemble in Table~\ref{tab:pf_sim} under the production protocol.
+To support the CNN2D--ConvGRU choice in Section~\ref{sec:methods} and Table~\ref{tab:ml_arch} for sparse-sensing phase-field fracture, we ran two supplementary suites on the $256\times256$ crack ensemble in Table~\ref{tab:pf_sim} under the production protocol.
 %
 Each candidate keeps the three-network layout for $\phi$, $u_x$, and $u_y$.
 %
@@ -1219,7 +1221,7 @@ Convolutional recurrence is required by the temporal suite, it attains the highe
 
 \section{Discussion}\label{sec:discussions}
 
-A central practical advantage of the proposed model is evaluation on finer or coarser rasters without architectural change \cite{lecun1998,ballas2016,shi2015,geneva2020}.
+A central practical advantage of the proposed framework for fracture monitoring is evaluation on finer or coarser rasters without architectural change \cite{lecun1998,ballas2016,shi2015,geneva2020}.
 %
 Section~\ref{sec:methods} already notes that convolutional weights transfer across raster size only as an empirical property.
 %
@@ -1308,7 +1310,7 @@ Given a fixed-length history $\mathcal{T}$ and sparse, partial measurements at t
 %
 % Training uses $75$ trajectories and all final reported diagnostics use the $25$ held-out report trajectories (Appendix Table~\ref{tab:ml_train} and Appendix~\ref{sec:app_benchmark}).
 
-The trained model reproduces the main crack paths, damage evolution, and bulk displacement response on report-set deployments.
+On held-out deployments, the trained model reproduces the main crack paths, damage evolution, and bulk displacement response.
 %
 The largest field errors are concentrated near actively propagating crack tips, where small differences in crack advance produce localized displacement and damage discrepancies.
 %
@@ -1317,16 +1319,12 @@ The mean phase-field damage $\bar{\phi}$ tracks the reference trajectories over 
 Empirically, the same trained weights also transfer from $256\times256$ to $512\times512$ without retraining, using a proportionally refined $64\times64$ measurement grid.
 %
 We interpret this as a simultaneous raster-and-sensing generalization test on the same FEM discretization, not as a theoretical resolution-invariance property.
-
-The model provides more than two orders of magnitude speedup relative to repeated finite element solves for the tested fracture trajectories.
 %
-Controlled architecture comparisons further show that CNN2D--ConvGRU offers an effective accuracy--cost compromise in this setting.
+These results suggest that full-field phase-field fracture states can be recovered when only sparse and partial observations are available at the current step, with principal crack topology and global damage evolution preserved in the tested cases.
 %
-It outperforms temporal alternatives that discard spatial hidden states.
+The approach also provides more than two orders of magnitude speedup relative to repeated finite element solves for the tested fracture trajectories.
 %
-It also matches or exceeds FNO2D and PointNet spatial encoders while remaining cheaper than FNO2D, so Fourier operator layers are not useful here.
-%
-These results suggest that convolutional sequence learning can recover full-field phase-field fracture states when only sparse and partial observations are available at the current step.
+Controlled architecture comparisons in Section~\ref{sec:architecture_benchmark} further show that CNN2D--ConvGRU offers an effective accuracy--cost compromise for this sparse-sensing fracture setting.
 
 Several limitations remain.
 %
