@@ -214,7 +214,7 @@
 
 \begin{abstract}
 
-In structural health monitoring and fracture assessment, evolving crack fields must often be inferred from sparse mechanical measurements rather than dense full-field observations.
+Evolving crack fields in materials and components must often be inferred from sparse mechanical measurements rather than dense full-field observations.
 %
 We develop a convolutional-recurrent framework (CNN2D--ConvGRU) for measurement-conditioned reconstruction of time-dependent phase-field brittle fracture.
 %
@@ -235,7 +235,7 @@ These results show that full-field phase-field fracture states can be recovered 
 Relative to repeated finite-element solutions, sequential reconstruction achieves mean speedups of $175\times$ on CPU and $253\times$ on GPU for the tested trajectories.
 \vspace{8pt}
 
-\noindent\textbf{Keywords:} Phase-field fracture; crack propagation; damage evolution; sparse sensing; structural health monitoring; machine learning
+\noindent\textbf{Keywords:} Phase-field fracture; crack propagation; damage evolution; sparse sensing; computational modelling
 \end{abstract}
 
 
@@ -263,15 +263,15 @@ Phase-field fracture regularizes Griffith's energetic picture by replacing sharp
 %
 Governing equations follow from stationarity of a degraded elastic energy plus a fracture-surface functional, with irreversibility enforced to prevent healing \cite{bourdin2007,miehe2010a,miehe2010b}.
 %
-The same representation handles branching, merging, and coalescence without remeshing \cite{karma2004,spatschek2011,miehe2010a,ambati2015}.
+The same representation handles branching, merging, and coalescence without remeshing \cite{karma2001,spatschek2011,miehe2010a,ambati2015}.
 %
-The variational framework also extends to coupled problems such as hydraulic fracture, hydrogen-assisted cracking, and fatigue \cite{lee2017,martinez2018,carrara2019fatigue}.
+The variational framework also extends to coupled problems such as hydraulic fracture, hydrogen-assisted cracking, and fatigue \cite{lee2016,martinez2018,carrara2019fatigue}.
 %
 In practice, the coupled displacement--phase-field problem is solved with staggered finite element updates on a fixed background mesh \cite{miehe2010a,miehe2010b}.
 %
 Irreversibility and history-dependent internal variables make crack evolution path dependent, so each load increment requires a constrained nonlinear solve rather than a single static boundary-value problem \cite{gerasimov2019,miehe2010a}.
 %
-Because cracks are represented implicitly, the method scales to interacting two- and three-dimensional networks without remeshing when branches merge or coalesce \cite{karma2004,ambati2015}.
+Because cracks are represented implicitly, the method scales to interacting two- and three-dimensional networks without remeshing when branches merge or coalesce \cite{karma2001,ambati2015}.
 %
 These features have driven adoption in problems where topology changes, constraint effects, and coupled driving fields must be treated together.
 
@@ -279,19 +279,19 @@ These strengths come with substantial computational cost.
 %
 The regularization length must be well resolved, which demands fine meshes near diffuse crack bands and large nonlinear systems on long load paths \cite{ambati2015,bourdin2007}.
 %
-Irreversible, path-dependent evolution requires repeated staggered or monolithic solves over many load increments \cite{miehe2010a,gerasimov2019}.
+Irreversible, path-dependent evolution requires repeated staggered or monolithic solves over many load increments \cite{miehe2010a,gerasimov2016}.
 %
-Predictions can be sensitive to degradation, tension--compression splitting, and nucleation modeling \cite{tanne2018,sargado2017,kumar2020}.
+Predictions can be sensitive to degradation, tension--compression splitting, and nucleation modeling \cite{sargado2018,ambati2015,tanne2018,kumar2020}.
 %
 Adaptive mesh refinement concentrates degrees of freedom near evolving crack bands \cite{heister2015,Hirshikesh2019}.
 %
 Hybrid and operator-split schemes improve robustness under compression while retaining staggered efficiency \cite{ambati2015,miehe2010a}.
 %
-Revised degradation laws and strength-aware variants sharpen nucleation and peak-load predictions \cite{sargado2017,tanne2018,kumar2020}.
+Revised degradation laws and strength-aware variants sharpen nucleation and peak-load predictions \cite{sargado2018,tanne2018,kumar2020}.
 %
 Monolithic and quasi-Newton solvers with adaptive load stepping further accelerate difficult fracture simulations \cite{farrell2017,kristensen2020}.
 %
-However, existing phase-field fracture methods remain too computationally expensive for applications requiring repeated, time-dependent predictions, such as monitoring, inspection, and design studies that need evolving crack fields rather than scalar failure indicators alone.
+However, existing phase-field fracture methods remain too computationally expensive for repeated, time-dependent modelling of evolving crack fields, rather than scalar failure indicators alone.
 %
 Therefore, we develop a data-driven framework for reconstructing time-dependent phase-field fracture states from sparse measurements.
 
@@ -299,7 +299,7 @@ Data-driven models learn approximate time-update maps from simulation data witho
 %
 A common aim is to approximate an expensive per-step operator or a reduced state manifold learned from high-fidelity trajectories.
 %
-In monitoring and measurement settings, an equally pressing need is to recover the evolving full-field fracture state when only sparse or partial sensors are available at the current step.
+In applied and numerical settings, an equally pressing need is to recover the evolving full-field fracture state when only sparse or partial sensors are available at the current step.
 %
 Autoencoder-based nonlinear model reduction projects high-dimensional fields onto compact latent coordinates \cite{lee2020}.
 %
@@ -309,7 +309,7 @@ Convolutional encoder--decoder architectures predict and evolve gridded state fi
 %
 Graph neural networks operate on unstructured mesh connectivity and can learn dynamics directly on simulation graphs \cite{pfaff2021, zhai2025}.
 %
-Within data-driven fracture mechanics, related work includes operator-learning approaches to brittle crack paths and learned surrogates for gridded fracture fields \cite{wen2021,zhai2025,goswami2022}.
+Related data-driven work includes field forecasting for gridded continuum problems, graph surrogates for polycrystal plasticity, and operator learning for brittle crack paths \cite{wen2021,zhai2025,goswami2022}.
 %
 Most prior studies target dense field regression, crack-path prediction from boundary or loading inputs, or autonomous time stepping without current-step sensing.
 %
@@ -329,7 +329,7 @@ Two-dimensional convolutions extract multiscale features from each frame; a Conv
 %
 We train separate networks for $\phi$, $u_x$, and $u_y$ using the past-history input $\mathcal{T}$ ($10$ frames).
 %
-At inference, the model receives coarse $32\times32$ sparse displacement samples and a masked phase field at the current step, reflecting the limited observations typical of structural monitoring rather than dense full-field data.
+At inference, the model receives coarse $32\times32$ sparse displacement samples and a masked phase field at the current step, reflecting partial observations of a cracked specimen rather than dense full-field data.
 %
 The network learns a measurement-conditioned reconstruction of the current fields rather than an autonomous time-step map that advances without current-step observations.
 %
@@ -794,7 +794,7 @@ That property is tested against flat GRU, LSTM, RNN, and neural ODE alternatives
 
 This section evaluates the CNN2D--ConvGRU framework introduced in Section~\ref{sec:methods} against FEniCS phase-field finite element trajectories governed by Eq.~\eqref{eq:weak_u}--Eq.~\eqref{eq:weak_phi}.
 %
-The emphasis is on field-level fracture quantities, including crack topology, damage evolution, and displacement response, under the sparse-sensing protocol of Fig.~\ref{fig:input_output}.
+The emphasis is on field-level cracking quantities, including crack topology, damage evolution, and displacement response, under the sparse-sensing protocol of Fig.~\ref{fig:input_output}.
 %
 Unless stated otherwise, the reference solution is the rasterized output of the staggered solver with history field Eq.~\eqref{eq:history}, volumetric--deviatoric split Eq.~\eqref{eq:psi_split}, and parameters in Appendix Table~\ref{tab:pf_sim}.
 %
@@ -1221,7 +1221,7 @@ Convolutional recurrence is required by the temporal suite, it attains the highe
 
 \section{Discussion}\label{sec:discussions}
 
-A central practical advantage of the proposed framework for fracture monitoring is evaluation on finer or coarser rasters without architectural change \cite{lecun1998,ballas2016,shi2015,geneva2020}.
+A central practical advantage of the proposed framework for computational modelling of cracking is evaluation on finer or coarser rasters without architectural change \cite{lecun1998,ballas2016,shi2015,geneva2020}.
 %
 Section~\ref{sec:methods} already notes that convolutional weights transfer across raster size only as an empirical property.
 %
@@ -1320,7 +1320,7 @@ Empirically, the same trained weights also transfer from $256\times256$ to $512\
 %
 We interpret this as a simultaneous raster-and-sensing generalization test on the same FEM discretization, not as a theoretical resolution-invariance property.
 %
-These results suggest that full-field phase-field fracture states can be recovered when only sparse and partial observations are available at the current step, with principal crack topology and global damage evolution preserved in the tested cases.
+These results suggest that full-field phase-field crack states can be recovered when only sparse and partial observations are available at the current step, with principal crack topology and global damage evolution preserved in the tested cases.
 %
 The approach also provides more than two orders of magnitude speedup relative to repeated finite element solves for the tested fracture trajectories.
 %
