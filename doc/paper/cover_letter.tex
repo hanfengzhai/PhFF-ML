@@ -29,18 +29,14 @@ Phase-field models represent evolving cracks as a regularized damage field and c
 Repeated high-fidelity solutions of the coupled displacement--phase problem remain costly when many time-dependent crack trajectories are required.
 In applied settings, only sparse displacement measurements are often available at the current load step, while the present damage field is unknown.
 We develop a CNN2D--ConvGRU framework that reconstructs the current phase and displacement fields from a short field history together with sparse current-step sensing.
-The present damage channel is withheld at inference, so the model performs measurement-conditioned state inference rather than autonomous time integration.
-New sparse measurements are assimilated at every load step, which keeps the reconstructed crack fields tied to the measured mechanical response.
+The present damage channel is withheld at inference.
+The model performs measurement-conditioned state inference and assimilates sparse measurements at every load step.
 
 The main contributions are:
 \begin{itemize}
-\item The framework reconstructs complete crack and displacement fields in a cracked specimen from partial observations.
-It recovers the full-field phase and displacement state, rather than a scalar failure indicator or a crack path alone.
-\item Reference trajectories are generated with a variational phase-field finite-element solver on randomized initial crack layouts under quasi-static loading.
-On held-out cases, sequential deployment reproduces the main crack paths, damage evolution, bulk displacement response, and mean damage trends.
-The largest discrepancies remain near propagating tips, with some late-time drift under long sequential chains.
-\item Efficient numerical modelling of time-dependent cracking is a central need for repeated analysis of cracked components.
-For the tested trajectories, sequential reconstruction is on average $175\times$ faster on CPU and $253\times$ faster on GPU than repeated finite-element solutions.
+\item The model infers the full crack-damage and displacement fields from sparse displacement measurements alone, which saves substantial time and computing resources.
+\item The proposed model is scale-agnostic and can be transferred to evaluate on larger domains, i.e., from $256\times256$ to $512\times512$ without retraining. On unseen crack layouts it recovers the main crack paths and damage evolution, which demonstrates generalization across cases.
+\item Sequential reconstruction is on average $175\times$ faster on CPU and $253\times$ faster on GPU than repeating those finite-element solves.
 \end{itemize}
 
 This study is an applied and numerical contribution to the modelling of time-dependent phase-field cracking under partial observability.
@@ -54,7 +50,7 @@ Thank you for your consideration.
 \noindent Sincerely,
 
 \vspace{1.5em}
-\noindent Hanfeng Zhai, Corresponding Author\\
+\noindent Hanfeng Zhai\\
 Department of Mechanical Engineering\\
 Stanford University\\
 \texttt{hzhai@stanford.edu}

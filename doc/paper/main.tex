@@ -214,13 +214,13 @@
 
 \begin{abstract}
 
-Evolving crack fields in materials and components must often be inferred from sparse mechanical measurements rather than dense full-field observations.
+Evolving crack fields in materials and components must often be inferred from sparse mechanical measurements.
 %
 We develop a convolutional-recurrent framework (CNN2D--ConvGRU) for measurement-conditioned reconstruction of time-dependent phase-field brittle fracture.
 %
 At each load step, it maps a fixed-length history of phase and displacement fields, together with sparse displacement measurements at the current step, to the current full-field phase and displacement state.
 %
-During sequential deployment, new measurements are assimilated at every load step, so the framework serves as a state-inference surrogate rather than an autonomous time integrator.
+During sequential deployment, new measurements are assimilated at every load step. The framework therefore serves as a state-inference surrogate.
 %
 Across held-out phase-field trajectories with randomized initial crack layouts, the reconstructed fields reproduce crack paths, damage evolution, and bulk displacement response.
 %
@@ -249,7 +249,7 @@ Relative to repeated finite-element solutions, sequential reconstruction achieve
 
 Failure and fracture govern stiffness loss and ultimate load capacity across structural alloys, ceramics, composites, and thin-film systems.
 %
-Predicting crack nucleation, propagation, and coalescence therefore remains a central challenge in solid mechanics because failure is often controlled by evolving discontinuities rather than by bulk strength alone \cite{griffith1921,irwin1957,rice1968,dugdale1960,barenblatt1962}.
+Predicting crack nucleation, propagation, and coalescence therefore remains a central challenge in solid mechanics because failure is often controlled by evolving discontinuities \cite{griffith1921,irwin1957,rice1968,dugdale1960,barenblatt1962}.
 %
 Crack growth is a free-discontinuity problem: paths may branch or merge, local tip fields couple to global constraint, and heterogeneous or dynamic settings add further history dependence \cite{rice1968,spatschek2011,bouchbinder2014}.
 %
@@ -269,7 +269,7 @@ The variational framework also extends to coupled problems such as hydraulic fra
 %
 In practice, the coupled displacement--phase-field problem is solved with staggered finite element updates on a fixed background mesh \cite{miehe2010a,miehe2010b}.
 %
-Irreversibility and history-dependent internal variables make crack evolution path dependent, so each load increment requires a constrained nonlinear solve rather than a single static boundary-value problem \cite{gerasimov2019,miehe2010a}.
+Irreversibility and history-dependent internal variables make crack evolution path dependent, so each load increment requires a constrained nonlinear solve \cite{gerasimov2019,miehe2010a}.
 %
 Because cracks are represented implicitly, the method scales to interacting two- and three-dimensional networks without remeshing when branches merge or coalesce \cite{karma2001,ambati2015}.
 %
@@ -291,7 +291,7 @@ Revised degradation laws and strength-aware variants sharpen nucleation and peak
 %
 Monolithic and quasi-Newton solvers with adaptive load stepping further accelerate difficult fracture simulations \cite{farrell2017,kristensen2020}.
 %
-However, existing phase-field fracture methods remain too computationally expensive for repeated, time-dependent modelling of evolving crack fields, rather than scalar failure indicators alone.
+However, existing phase-field fracture methods remain too computationally expensive for repeated, time-dependent modelling of evolving crack fields.
 %
 Therefore, we develop a data-driven framework for reconstructing time-dependent phase-field fracture states from sparse measurements.
 
@@ -317,7 +317,7 @@ The present work instead treats irreversible phase-field fracture as a measureme
 %
 Phase-field simulations are a natural match for this grid-based view because the damage and displacement components can be rasterized as multichannel images.
 %
-A time-dependent fracture run then becomes sequential state reconstruction under partial observability rather than a closed-loop surrogate integrator.
+A time-dependent fracture run then becomes sequential state reconstruction under partial observability.
 %
 Convolutional long short-term memory (ConvLSTM) networks introduced spatiotemporal recurrence with convolutional state transitions \cite{shi2015}, and convolutional gated recurrent units (ConvGRU) provide a closely related gated update with a reduced parameter count \cite{ballas2016}.
 %
@@ -329,17 +329,17 @@ Two-dimensional convolutions extract multiscale features from each frame; a Conv
 %
 We train separate networks for $\phi$, $u_x$, and $u_y$ using the past-history input $\mathcal{T}$ ($10$ frames).
 %
-At inference, the model receives coarse $32\times32$ sparse displacement samples and a masked phase field at the current step, reflecting partial observations of a cracked specimen rather than dense full-field data.
+At inference, the model receives coarse $32\times32$ sparse displacement samples and a masked phase field at the current step, reflecting partial observations of a cracked specimen.
 %
-The network learns a measurement-conditioned reconstruction of the current fields rather than an autonomous time-step map that advances without current-step observations.
+The network learns a measurement-conditioned reconstruction of the current fields.
 %
 All learned layers are convolutional, so the same weights can be evaluated at different resolutions.
 %
-Resolution transfer is treated as an empirical test rather than a theoretical invariance.
+Resolution transfer is treated as an empirical test.
 %
 Mask-weighted losses emphasize crack bands; held-out trajectories check generalization beyond the training crack ensemble.
 %
-The reported diagnostics focus on field-level fracture quantities, including crack topology, mean damage evolution, and displacement response, rather than scalar failure metrics alone.
+The reported diagnostics focus on field-level fracture quantities, including crack topology, mean damage evolution, and displacement response.
 %
 % Figs.~\ref{fig:input_output} and~\ref{fig:model_architecture} summarize the workflow; Section~\ref{sec:methods} gives the variational solver, data set, and training protocol.
 
@@ -377,7 +377,7 @@ Displacements in mm and the diffuse-band length scales below are referenced to t
 %
 The FEniCS mesh uses $300$ cells per side ($\approx 3.3\,\mathrm{mm}$ elements).
 %
-This is the solver mesh, not the later ML raster ($256\times256$ or $512\times512$).
+The later ML rasters are $256\times256$ or $512\times512$.
 %
 The regularization length $\ell=10^{-2}$ is $10\,\mathrm{mm}$, so a diffuse crack band spans a few elements.
 %
@@ -429,8 +429,6 @@ Mechanical equilibrium is solved using the degraded elastic stress.
 Crack evolution is driven by the nondecreasing history field in Eq.~\eqref{eq:history}.
 %
 Because the history-field substitution is not derived here from a single constrained incremental potential, Eqs.~\eqref{eq:weak_u}--\eqref{eq:weak_phi} are the governing equations of the finite-element implementation.
-%
-They are not presented as simultaneous Euler--Lagrange equations of Eq.~\eqref{eq:total_energy}.
 %
 In weak form, with $\boldsymbol{\sigma}(\mathbf{u})$ from Eq.~\eqref{eq:constitutive} and $g(\phi)=(1-\phi)^2$, the displacement subproblem reads: find $\mathbf{u}$ such that
 %
@@ -507,7 +505,7 @@ In the steady regime each converged frame advances the applied top displacement 
 %
 Over the full history the top edge reaches $u_y=t\,u_r=2.5\,\mathrm{mm}$, a nominal strain $\varepsilon=u_y/L=0.25\%$.
 %
-Because the model is quasi-static, this load parameter, rather than a physical clock, sets the time axis.
+Because the model is quasi-static, this load parameter sets the time axis.
 %
 Pre-existing cracks are imposed as Dirichlet constraints $\phi=1$ on the prescribed crack subdomains.
 %
@@ -523,9 +521,9 @@ computed from the undegraded Cauchy traction of the staggered displacement field
 %
 This definition matches the finite-element logging used to build Fig.~\ref{fig:schematic_Fu}(b) and the termination rule $F_y<100$ for ten consecutive converged steps.
 %
-It is \emph{not} the variational reaction associated with the degraded equilibrium form Eq.~\eqref{eq:weak_u}, which would instead use $g(\phi)\,\boldsymbol{\sigma}(\mathbf{u})\,\mathbf{n}$.
+The variational reaction associated with the degraded equilibrium form Eq.~\eqref{eq:weak_u} would use $g(\phi)\,\boldsymbol{\sigma}(\mathbf{u})\,\mathbf{n}$.
 %
-We therefore treat $F_y$ only as an implementation-defined load-path monitor and stopping criterion, not as the dual force of Eq.~\eqref{eq:weak_u}.
+We therefore treat $F_y$ only as an implementation-defined load-path monitor and stopping criterion.
 %
 The mesh resolution, material constants ($G_c$, $\ell$, $\lambda$, $\mu$), loading ramp, solver tolerances, and randomized crack-ensemble rules used to build the training corpus are listed in Appendix~\ref{sec:app_pf_sim} (Table~\ref{tab:pf_sim}).
 %
@@ -543,11 +541,11 @@ Figure~\ref{fig:schematic_Fu} summarizes the benchmark geometry, loading protoco
         \includegraphics[width=\linewidth]{figures/Fu_curve.png}
         \label{fig:Fu_curve}\caption{}
     \end{subfigure}
-    \caption{Phase-field fracture benchmark setup and implementation-defined load-path diagnostic used to generate the training trajectories. (a) Computational domain and loading protocol (schematic overlay, not a single saved snapshot); (b) top-boundary force diagnostic from Eq.~\eqref{eq:reaction} versus applied displacement, with visualization markers $t_0$--$t_3$.}
+    \caption{Phase-field fracture benchmark setup and implementation-defined load-path diagnostic used to generate the training trajectories. (a) Computational domain and loading protocol as a schematic overlay; (b) top-boundary force diagnostic from Eq.~\eqref{eq:reaction} versus applied displacement, with visualization markers $t_0$--$t_3$.}
     \label{fig:schematic_Fu}
 \end{figure}
 
-In Figure~\ref{fig:schematic_Fu}(a), pre-existing cracks and the phase-field damage are drawn together in one schematic to illustrate the setup; each converged save in the computation stores a single $\phi$ field, not a composite image.
+In Figure~\ref{fig:schematic_Fu}(a), pre-existing cracks and the phase-field damage are drawn together in one schematic to illustrate the setup; each converged save in the computation stores a single $\phi$ field.
 %
 Figure~\ref{fig:schematic_Fu}(b) plots the force diagnostic from Eq.~\eqref{eq:reaction} versus pseudo-time, equivalently the applied top displacement $u_y=t\,u_r\in[0,2.5]\,\mathrm{mm}$.
 %
@@ -584,7 +582,7 @@ The four columns are the fields at $t_0$, $t_1$, $t_2$, and $t_3$ on the force-d
 %
 Column $k$ shows $\phi$, $u_x$, and $u_y$ at pseudo-time $t_k$.
 %
-Training stacks use the same per-step raster data, not the illustrative overlay in Figure~\ref{fig:schematic_Fu}(a).
+Training stacks use the same per-step raster data as the solver export in Figure~\ref{fig:schematic_Fu}.
 
 
 
@@ -603,7 +601,7 @@ We denote by $\mathcal{T}$ the past-history input: the $10$ consecutive prior fi
 %
 Given $\mathcal{T}$ and sparse measurements at the current step, the network reconstructs the current phase and displacement fields.
 %
-In sequential deployment the same reconstruction is repeated at every load step with fresh sparse measurements; the model is not an autonomous time integrator that advances without current-step sensors.
+In sequential deployment the same reconstruction is repeated at every load step with fresh sparse measurements.
 
 \begin{figure}[htbp]
     \centering
@@ -625,7 +623,7 @@ The displacement is supplied only through a coarse measurement.
 %
 At each step, the full-resolution displacement is downsampled to a $32\times32$ sensor grid and bilinearly resampled to the working resolution.
 %
-This mimics a sparse sensor array rather than dense field knowledge.
+This mimics a sparse sensor array.
 %
 The model receives $\mathcal{T}$ and this sparse current-step sensing, while the current phase channel is masked out.
 %
@@ -785,7 +783,7 @@ Running three independent copies for $\phi$, $u_x$, and $u_y$ keeps the losses o
 %
 The schematic also clarifies why spatial context is retained throughout the loading history.
 %
-The recurrent state is a feature map rather than a pooled vector.
+The recurrent state is a feature map.
 %
 That property is tested against flat GRU, LSTM, RNN, and neural ODE alternatives in Section~\ref{sec:architecture_benchmark}.
 
@@ -824,7 +822,7 @@ No zero-displacement projection is applied inside the diffuse crack band.
 
 Figure~\ref{fig:loss} summarizes the training and report-set loss histories for the $\phi$, $u_x$, and $u_y$ networks under Adam.
 %
-Both branches decrease over the $100$ epochs, and the report-set curves follow the training trends without a pronounced gap, indicating that the learned spatiotemporal map extrapolates to unseen crack layouts rather than memorizing simulation-specific details.
+Both branches decrease over the $100$ epochs, and the report-set curves follow the training trends without a pronounced gap, indicating that the learned spatiotemporal map extrapolates to unseen crack layouts.
 %
 The staged $\phi$-then-displacement schedule appears as sharp changes at the stage boundaries.
 %
@@ -834,7 +832,7 @@ It then stays essentially flat from epochs $31$--$90$ because the $\phi$ weights
 %
 A small upward step near epoch $91$ marks joint fine-tuning, which re-enables $\phi$ updates at learning rate $10^{-3}$.
 %
-These plateaus follow from the curriculum freeze, not from a delayed ``grokking'' transition.
+These plateaus follow from the curriculum freeze.
 %
 The logged $\phi$ loss stops changing when $\phi$ is not optimized.
 %
@@ -895,7 +893,7 @@ Displacement losses stay high until the displacement branch unlocks at epoch $31
 %
 SGD improves after the same unlock but remains about one to two orders higher through the displacement and fine-tuning stages.
 %
-The vertical markers at epochs $30$ and $91$ coincide with the curriculum boundaries used for all three optimizers, so the gap after epoch $31$ is attributable to optimizer choice rather than to a change in schedule.
+The vertical markers at epochs $30$ and $91$ coincide with the curriculum boundaries used for all three optimizers, so the gap after epoch $31$ is attributable to optimizer choice.
 
 \begin{figure}[htbp]
     \centering
@@ -1012,7 +1010,7 @@ The underlying $300\times300$ finite-element mesh and physical model are unchang
 %
 Only the neural-network raster is refined.
 %
-For the $512\times512$ evaluation, sparse displacement sensing uses a $64\times64$ grid instead of $32\times32$.
+For the $512\times512$ evaluation, sparse displacement sensing uses a $64\times64$ grid.
 %
 The sensor-to-raster ratio is preserved (one sample per $8\times8$ block).
 %
@@ -1070,7 +1068,7 @@ Figure~\ref{fig:damage_ratio_512} reports $\bar{\phi}$ from Eq.~\eqref{eq:mean_p
 %
 The reconstructed trajectories again follow the FEM references through nucleation, growth, and coalescence.
 %
-Because Eq.~\eqref{eq:mean_phi} averages diffuse $\phi$ rather than thresholding it, the curves summarize the full sequential deployment without retraining.
+Because Eq.~\eqref{eq:mean_phi} averages diffuse $\phi$, the curves summarize the full sequential deployment without retraining.
 %
 $\bar{\phi}$ tracks the FEM curves more closely than the pointwise displacements in Figure~\ref{fig:disp_pred_512}(a) and (b), consistent with Fig.~\ref{fig:phi_pred_512}.
 
@@ -1255,13 +1253,11 @@ Appendix~\ref{app:sequential_error} records a conditional discrete Gr\"onwall es
 %
 History-window mismatches can accumulate when a local Lipschitz assumption holds on a restricted set of histories.
 %
-The estimate does not assert that the phase-field fracture evolution is globally Lipschitz, nor that the network is an autonomous time integrator.
-%
-It formalizes why late-time drift in Figs.~\ref{fig:damage_ratio} and~\ref{fig:damage_ratio_512} can grow with deployment length even when single-step errors remain small.
+The estimate formalizes why late-time drift in Figs.~\ref{fig:damage_ratio} and~\ref{fig:damage_ratio_512} can grow with deployment length even when single-step errors remain small.
 %
 Second, the network was trained on $75$ simulations at $256\times256$, so fine-raster displacement detail was never part of the optimization data.
 %
-Third, the $512\times512$ test in Section~\ref{sec:scaling} evaluates simultaneous transfer to a finer raster and a proportionally refined measurement grid rather than fully unseen crack-pattern generalization; displacement fields are therefore evaluated under extrapolation in spatial sampling.
+Third, the $512\times512$ test in Section~\ref{sec:scaling} evaluates simultaneous transfer to a finer raster and a proportionally refined measurement grid. Displacement fields are therefore evaluated under extrapolation in spatial sampling.
 %
 For trend-level failure screening, the results track where cracks grow and how global mean damage evolves.
 %
@@ -1275,13 +1271,13 @@ The ground truth trajectories (Sec.~\ref{sec:methods}) use adaptive pseudo-time 
 %
 The CNN2D--ConvGRU model nevertheless advances one frame index at a time: each call reconstructs the current checkpoint from $\mathcal{T}$ and sparse current-step measurements, without embedding a fixed $\Delta t$ in the network \cite{shi2015,ballas2016}.
 %
-In that sense the map is indexed on simulation checkpoints rather than on a prescribed clock, while path dependence in the training data is retained through the recurrent state and the history-field reference trajectories governed by Eq.~\eqref{eq:history}.
+In that sense the map is indexed on simulation checkpoints, while path dependence in the training data is retained through the recurrent state and the history-field reference trajectories governed by Eq.~\eqref{eq:history}.
 %
 A single trained model can therefore follow trajectories whose FEM save times differ across cases.
 %
 This helps explain why Fig.~\ref{fig:damage_ratio} tracks the reference well during nucleation and coalescence before gradual drift under long sequential chains.
 
-Deployment imposes two explicit inputs that should be stated as limitations rather than hidden assumptions.
+Deployment imposes two explicit inputs that should be stated as limitations.
 %
 The model cannot start from the boundary loading alone: it needs the past-history input $\mathcal{T}$ to get going, usually taken from the first few steps of a high-fidelity run or from an earlier sequential deployment (Fig.~\ref{fig:input_output}).
 %
@@ -1295,7 +1291,7 @@ The reported test results demonstrate empirical reconstruction accuracy within t
 %
 This matches the sparse and partial measurement setting emphasized in the Methods section.
 %
-This is a different information regime from dense field regression or physics-informed networks that ingest full state snapshots or PDE residuals at every step \cite{lee2020,raissi2019}.
+Dense field regression and physics-informed networks ingest full state snapshots or PDE residuals at every step \cite{lee2020,raissi2019}.
 %
 Hybrid online correction with occasional finite element updates, or additional channels such as boundary reaction force, are natural ways to reduce long-horizon drift without abandoning the sparse-sensing interface.
 
@@ -1304,7 +1300,7 @@ Hybrid online correction with occasional finite element updates, or additional c
 
 We developed a convolutional--recurrent model, i.e., CNN2D--ConvGRU, for measurement-conditioned inference of time-dependent phase-field brittle fracture from sparse and partial observations.
 %
-The model treats irreversible fracture evolution as reconstruction of the current full-field state rather than as regression to scalar failure quantities.
+The model treats irreversible fracture evolution as reconstruction of the current full-field state.
 %
 Given a fixed-length history $\mathcal{T}$ and sparse, partial measurements at the current load step, it reconstructs the full damage and displacement fields; sequential deployment assimilates sparse measurements at every load step.
 %
@@ -1318,7 +1314,7 @@ The mean phase-field damage $\bar{\phi}$ tracks the reference trajectories over 
 %
 Empirically, the same trained weights also transfer from $256\times256$ to $512\times512$ without retraining, using a proportionally refined $64\times64$ measurement grid.
 %
-We interpret this as a simultaneous raster-and-sensing generalization test on the same FEM discretization, not as a theoretical resolution-invariance property.
+We interpret this as a simultaneous raster-and-sensing generalization test on the same FEM discretization.
 %
 These results suggest that full-field phase-field crack states can be recovered when only sparse and partial observations are available at the current step, with principal crack topology and global damage evolution preserved in the tested cases.
 %

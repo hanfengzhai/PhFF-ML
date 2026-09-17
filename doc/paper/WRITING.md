@@ -24,7 +24,7 @@ These rules are **hard-coded** for all future writing in this paper project (and
 
 7. Provide equations as directly copyable LaTeX. Do not render formatted equations in chat replies.
 
-8. Prefer inline notation such as `$a_5$` rather than `\(a_5\)`.
+8. Prefer inline notation such as `$a_5$`. Do not use `\(a_5\)`.
 
 9. When revising a paragraph, separate the revised text sentence by sentence so each sentence can be edited independently.
 
@@ -43,6 +43,10 @@ These rules are **hard-coded** for all future writing in this paper project (and
 16. Preserve the technical meaning and avoid changing claims unless the original wording is inaccurate, repetitive, or unsupported.
 
 17. Normally place `%` between revised LaTeX lines (on its **own** line between sentences), but do **not** place `%` at the end of a sentence.
+
+18. Never define or pitch a thing by what it is not. Ban "it is X, not a Y", "X, not a Y", and foil uses of "rather than" / "instead of". State what it is or does. Factual scientific negation of a claim is allowed.
+
+19. Never write "Corresponding Author" (or "corresponding author") in a cover-letter signature. Sign with the name, affiliation, and email only.
 
 Correct:
 
