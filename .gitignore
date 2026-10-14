@@ -54,3 +54,6 @@ examples/data_geomat_random_load/
 
 # Overleaf Git token (never commit)
 .overleaf_token
+
+# Overleaf sync script stays local
+sync_overleaf*.sh
