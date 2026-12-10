@@ -1,0 +1,283 @@
+\documentclass[10pt,letterpaper]{article}
+
+\usepackage[margin=0.82in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{caption}
+\usepackage{titlesec}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage[obeyspaces,spaces]{url}
+\usepackage[colorlinks=true,linkcolor=black,urlcolor=blue!55!black,citecolor=black]{hyperref}
+
+\urlstyle{tt}
+\makeatletter
+\g@addto@macro\UrlBreaks{\do\/\do\_\do\.\do\-}
+\makeatother
+
+\captionsetup[table]{font=normalsize,labelfont=bf,skip=6pt}
+\renewcommand{\arraystretch}{1.16}
+\setlength{\parskip}{4pt}
+\setlength{\parindent}{0pt}
+
+\titleformat{\section}{\large\bfseries}{\thesection}{0.65em}{}
+\titleformat{\subsection}{\normalsize\bfseries}{\thesubsection}{0.55em}{}
+\titlespacing*{\section}{0pt}{10pt}{4pt}
+\titlespacing*{\subsection}{0pt}{7pt}{2.5pt}
+
+\definecolor{codebg}{HTML}{F7F9FB}
+\definecolor{codeframe}{HTML}{D0D7DE}
+\definecolor{codekw}{HTML}{1D4E89}
+\definecolor{codecmt}{HTML}{2A6F5B}
+\definecolor{codestr}{HTML}{8B2635}
+\definecolor{rulegray}{HTML}{444444}
+
+\lstdefinestyle{cleanpy}{
+  language=Python,
+  backgroundcolor=\color{codebg},
+  frame=single,
+  rulecolor=\color{codeframe},
+  framerule=0.5pt,
+  xleftmargin=4pt,
+  xrightmargin=4pt,
+  framexleftmargin=4pt,
+  framexrightmargin=4pt,
+  aboveskip=4pt,
+  belowskip=4pt,
+  basicstyle=\ttfamily\fontsize{8.8}{11.2}\selectfont\color{black},
+  keywordstyle=\bfseries\color{codekw},
+  commentstyle=\itshape\color{codecmt},
+  stringstyle=\color{codestr},
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+  breaklines=true,
+  tabsize=4,
+  upquote=true
+}
+\lstset{style=cleanpy}
+
+\newcommand{\code}[1]{\nolinkurl{#1}}
+
+\begin{document}
+
+\begin{center}
+  {\LARGE\bfseries PhFF-ML Code Refactor Report}\\[3pt]
+  {\large Round 1: Shared Surrogate Package, Equation Parity, and Layout Checks}\\[5pt]
+  {\normalsize Repository: \code{hanfengzhai/PhFF-ML} \quad $\cdot$ \quad Date: December 9, 2026}
+\end{center}
+\vspace{-4pt}
+\noindent\textcolor{rulegray}{\rule{\linewidth}{0.7pt}}
+\vspace{1pt}
+
+\section{Goal and scope}
+
+During recent paper edits, the active surrogate and plotting scripts in \code{PhFF-ML} grew quickly and picked up structural debt.
+%
+Every script held hard-coded account paths, so running the same workflow in another directory failed without manual edits.
+%
+Two evaluation scripts also copied the same model loader, sensor operator, and metric loops, which let small math errors drift away from the paper equations.
+%
+To fix these issues in Round 1, we moved all shared math into a new \code{src/surrogate/} package and deleted the duplicate scripts.
+%
+We then matched every loss and metric formula to the paper, renamed awkward identifiers into plain domain terms, and added an automated test and figure check suite.
+%
+All edits stay inside \code{PhFF-ML}, leaving saved checkpoints and finite-element archives untouched.
+
+\section{Summary of changes}
+
+Before editing individual scripts, we grouped the code into clean layers so each module owns one job.
+%
+Table~\ref{tab:changes} links each issue we found to the refactored module and explains why the update matters.
+
+\begin{table}[htbp]
+\centering
+\normalsize
+\caption{Main Round 1 updates across \code{src/}, \code{scripts/}, \code{config/}, and \code{tests/}.}
+\label{tab:changes}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{0.26\textwidth}>{\raggedright\arraybackslash}p{0.31\textwidth}>{\raggedright\arraybackslash}X@{}}
+\toprule
+Issue found & Updated modules & Reason for change \\
+\midrule
+Account paths baked into scripts & \code{config/figures.example.json}, \code{src/surrogate/schema.py} & Reads folders from a JSON manifest or environment variables on any machine \\
+Fixed field keys and scale fallback & \code{src/surrogate/schema.py}, \code{src/surrogate/evaluator.py} & Loads fields from a schema and raises an error if saved scale metadata is missing \\
+Fine-tuning loss used Gaussian decay & \code{src/surrogate/operators.py}, \code{scripts/finetune_sparse_sensors.py} & Matches paper Eqs.~(10)--(11) with Laplace interface decay and weighted sum division \\
+Rollout damage ratio used mean $\phi$ & \code{src/surrogate/metrics.py}, \code{src/surrogate/evaluator.py} & Matches paper Eq.~(12) using $\eta = \sum \phi / \sum (1 - \phi)$ \\
+Duplicate scripts and CLI imports & \code{scripts/run_sensitivity.py}, \code{src/surrogate/} & Removes two extra scripts and stops fine-tuning from importing CLI files \\
+Paper or reviewer names in code & \code{sensitivity_summary.py}, \code{render_figures.py}, \code{evaluator.py} & Replaces \code{paper/*}, \code{fig1_*}, \code{c1}/\code{c3}/\code{c4}/\code{stage2}, and short aliases with plain names \\
+Top-level \code{pyvista} broke plots & \code{src/visualization/domain_overview.py} & Loads \code{pyvista} only when reading VTU files so plotting works in lean setups \\
+Missing overlap and table checks & \code{src/visualization/style.py}, \code{scripts/check_figure_layout.py} & Saves opaque 8-bit RGB PNGs and checks fonts, overlaps, table sizes, and Appendix labels \\
+\texttt{def main()} hid live variables & \code{scripts/*.py} & Runs top-level steps under \texttt{if \_\_name\_\_ == "\_\_main\_\_":} for \texttt{python -i} debugging \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\clearpage
+\section{Core code logic}
+
+Each refactored module keeps its main math short and direct so any contributor can trace it quickly.
+%
+The four subsections below show how trajectories load, pass through sensor and loss operators, produce shared metrics, and clear automated layout checks.
+
+\subsection{Field and path configs}
+
+Baking array keys like \code{"phase_field"} or user folders into loops ties evaluation code to one dataset and one machine.
+%
+To remove that lock-in, \code{StateSpec} loads any scalar and vector fields from metadata, while \code{PathManifest} reads folder paths from JSON or environment variables.
+
+\begin{lstlisting}
+# src/surrogate/schema.py
+@dataclass(frozen=True)
+class StateSpec:
+    fields: Tuple[FieldSpec, ...]
+    scalar_field_name: str = "phi"
+    vector_field_names: Tuple[str, ...] = ("ux", "uy")
+
+    def load_trajectory(self, npz_path):
+        scalar_spec = self.scalar_spec()
+        with np.load(npz_path) as archive:
+            scalar = np.nan_to_num(np.asarray(archive[scalar_spec.npz_key], dtype=np.float32))
+            if scalar_spec.clip_bounds is not None:
+                scalar = np.clip(scalar, *scalar_spec.clip_bounds)
+            vecs = []
+            for vspec in self.vector_specs():
+                arr = np.asarray(archive[vspec.npz_key], dtype=np.float32)
+                if vspec.component_index is not None:
+                    arr = arr[:, vspec.component_index]
+                vecs.append(np.nan_to_num(arr))
+        vector = np.stack(vecs, axis=1)
+        t_len = min(scalar.shape[0], vector.shape[0])
+        return scalar[:t_len], vector[:t_len]
+\end{lstlisting}
+
+Our unit suite tests this loader on a separate temperature and 3D velocity archive, showing that no fracture names live inside the core path.
+%
+Once loaded, those trajectory arrays pass straight into the shared sensor and masked loss operators.
+
+\subsection{Sensors and masked loss}
+
+Evaluation and sparse fine-tuning both rely on the same sensor reconstruction and the same masked displacement loss.
+%
+Before this refactor, fine-tuning imported helpers from an evaluation CLI and computed a squared Gaussian weight with an unweighted mean.
+%
+In \code{src/surrogate/operators.py}, one sensor function solves the thin-plate-spline RBF basis matrix once per trajectory, and one loss function computes paper Eqs.~(10)--(11) directly.
+
+\begin{lstlisting}
+# src/surrogate/operators.py
+def compute_mask_weights(phi_shift, mask_spec):
+    """Solid mask w_s and Laplace crack-interface weight w_int (paper Eq. 10)."""
+    w_s = torch.sigmoid((mask_spec.tau - phi_shift) / max(mask_spec.beta, 1e-6))
+    w_int = torch.exp(-torch.abs(phi_shift - mask_spec.tau) / max(mask_spec.b, 1e-6))
+    return w_s, w_int
+
+def masked_vector_loss(pred_u, true_u, phi_shift, mask_spec):
+    """Weighted normalized displacement MSE (paper Eq. 11)."""
+    w_s, w_int = compute_mask_weights(phi_shift, mask_spec)
+    weight = (w_s + mask_spec.gamma_int * w_int).unsqueeze(1).expand_as(pred_u)
+    numerator = torch.sum(weight * (pred_u - true_u) ** 2)
+    denominator = torch.clamp(torch.sum(weight), min=mask_spec.eps)
+    return numerator / denominator
+\end{lstlisting}
+
+Because \code{MaskLossSpec.from_train_config(cfg)} reads $\tau$, $\beta$, $b$, and $\gamma_{\mathrm{int}}$ from \code{train_config.json}, training and fine-tuning now use identical weights.
+%
+Every model prediction then flows into one shared metrics file so plots and tables stay consistent.
+
+\subsection{Shared metrics}
+
+Earlier code kept two separate copies of $R^2$, and the rollout loop estimated the integral damage ratio from the raw spatial mean of $\phi$.
+%
+Paper Eq.~(12) defines that ratio as total damaged area divided by total intact area, which pulls away from the raw mean as cracks widen.
+%
+Putting all metric functions in \code{src/surrogate/metrics.py} gives evaluation and plotting one shared source of truth.
+
+\begin{lstlisting}
+# src/surrogate/metrics.py
+def compute_integral_damage_ratio(phi, eps=1e-12):
+    """Compute integral damage ratio eta(t) = sum(phi) / sum(1 - phi) (paper Eq. 12)."""
+    arr = np.clip(np.asarray(phi, dtype=np.float64), 0.0, 1.0)
+    spatial_axes = (-2, -1) if arr.ndim >= 2 else None
+    damaged = np.sum(arr, axis=spatial_axes)
+    intact = np.sum(1.0 - arr, axis=spatial_axes)
+    return damaged / np.maximum(intact, eps)
+\end{lstlisting}
+
+Each trajectory summary also keeps the three worst cases along with mean, median, and spread, so hard failure cases stay visible.
+%
+After evaluation finishes, the plotting tools turn those outputs into print-ready figures and check them automatically.
+
+\subsection{Figure export checks}
+
+Paper figures must share one Computer Modern font size ($8.50 \pm 0.15\,$pt), show zero text overlaps, and save opaque 8-bit RGB PNGs for fast TeX builds.
+%
+To make those rules automatic, \code{save_locked_width} locks the exact canvas width and strips alpha channels from PNGs, while \code{scripts/check_figure_layout.py} checks vector fonts, text ink boxes, table sizes, and Appendix counters together.
+
+\begin{lstlisting}
+# scripts/check_figure_layout.py
+def _line_ink_bbox(line):
+    """Clamp wide Computer Modern math symbol descenders to true glyph ink height."""
+    raw_spans = [sp for sp in line.get("spans", []) if sp["text"].strip()]
+    spans = [
+        sp for sp in raw_spans
+        if not sp["font"].split("+")[-1].startswith(("Cmex", "LMMathExtension"))
+    ] or raw_spans
+    dx, dy = line.get("dir", (1.0, 0.0))
+    horiz = abs(dx) >= abs(dy)
+    xs0, ys0, xs1, ys1 = [], [], [], []
+    for sp in spans:
+        x0, y0, x1, y1 = sp["bbox"]
+        if sp["font"].split("+")[-1].startswith(("Cmsy", "CMSY", "Cmex", "LMMathExtension")):
+            cap = 1.05 * sp["size"]
+            y1 = min(y1, y0 + cap) if horiz else y1
+            x1 = x1 if horiz else min(x1, x0 + cap)
+        xs0.append(x0)
+        ys0.append(y0)
+        xs1.append(x1)
+        ys1.append(y1)
+    return min(xs0), min(ys0), max(xs1), max(ys1)
+\end{lstlisting}
+
+All four CLI scripts in \code{scripts/} also run directly inside \texttt{if \_\_name\_\_ == "\_\_main\_\_":}, so \texttt{python -i} leaves loaded models, paths, and results open for live inspection.
+%
+That direct structure also made it quick to spot and fix a sibling \code{src/} namespace clash when loading the saved ConvGRU checkpoint during testing.
+
+\clearpage
+\section{Cluster tests}
+
+We synced the updated repository to the Slurm compute cluster and ran five checks on a compute node with Python~3.11.7 so no code ran locally.
+%
+Every stage passed on the live paper files and pretrained checkpoint, showing exact math parity and matching predictions (Table~\ref{tab:verify}).
+
+\begin{table}[htbp]
+\centering
+\normalsize
+\caption{Five-stage cluster test results on a Slurm compute node (Python 3.11.7).}
+\label{tab:verify}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{0.20\textwidth}>{\raggedright\arraybackslash}p{0.32\textwidth}>{\raggedright\arraybackslash}X>{\centering\arraybackslash}p{0.08\textwidth}@{}}
+\toprule
+Test stage & Target checked & Measured result & Status \\
+\midrule
+Bytecode compile & \code{py_compile} on \code{src/}, \code{scripts/}, \code{tests/} & Zero syntax errors & Pass \\
+Unit and naming suite & \texttt{pytest -v} on \code{tests/test_surrogate_pipeline.py} & 11/11 tests passed in 3.64\,s (paths, math, RGB, overlap, naming) & Pass \\
+Live layout check & \code{check_figure_layout.py} on \code{main_revise.tex} and \code{.pdf} & 8/8 figures ($8.48$--$8.50\,$pt), 8/8 tables ($9.96\,$pt), 0 Appendix issues & Pass \\
+Live figure render & \code{render_figures.py} (\code{sensitivity_summary}) & Locked width $825.88\,$pt, opaque RGB PNG ($3441 \times 2827$), visually clean & Pass \\
+Live checkpoint run & \code{eval_single_step_suite} on unseen case 77 (3 steps, 4 CPUs) & $R^2(\phi)=0.9999$, $R^2(u_x)=0.9990$, $R^2(u_y)=0.9997$, $\mathrm{IoU}=0.9969$ ($7.5\,$s) & Pass \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Running these live tests also caught three real bugs that we fixed right away.
+%
+We made \code{pyvista} load on demand in \code{domain_overview.py}, bridged the sibling \code{src/} path in \code{load_surrogate_model}, and fixed a space-dropping bug in the PDF table caption matcher.
+
+\section{Next steps}
+
+Round 1 covers the active surrogate package, plotting library, layout checks, and unit tests, and this report is pushed with the refactored code to \code{hanfengzhai/PhFF-ML} for direct review on GitHub.
+%
+Older FEniCS and legacy ML folders (\code{src/*_utils.py}, \code{evaluations/}, \code{machine_learning/}) stayed untouched in Round 1 and can be cleaned up in Round 2 whenever you want them aligned with the same layout.
+
+\end{document}

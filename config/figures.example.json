@@ -1,0 +1,10 @@
+{
+  "slit_demo_dir": "/path/to/PhFF-GeoMat/examples/demo_slit_crack",
+  "random_cracks_dir": "/path/to/PhFF-GeoMat/examples/ResultsDir_random_cracks",
+  "dense_512_dir": "/path/to/PhFF-GeoMat/examples/ResultsDir_random_cracks_512_dense10_24cracks",
+  "ml_root": "/path/to/PhFF-GeoMat/machine_learning/ml",
+  "results_dir": "/path/to/PhFF-GeoMat/machine_learning/results_convgru",
+  "sensitivity_dir": "/path/to/sensitivity_runs",
+  "optimizer_root": "/path/to/PhFF-GeoMat/benchmark/results/training_dynamics/optimizers",
+  "out_dir": "outputs/figures"
+}
