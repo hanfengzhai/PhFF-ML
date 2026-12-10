@@ -1,6 +1,6 @@
 # Architecture, Optimizer, and Rollout Benchmarks
 
-This directory runs controlled backbone comparisons, optimizer sweeps, and wall-time speedup measurements on the 256x256 fracture dataset using the exact production split (configs 1-75 for training, configs 76-100 for reporting), batch size 2, $\lambda_{\mathrm{phys}} = 0$, and the optional FNO displacement refiner turned off.
+This directory runs controlled backbone comparisons, optimizer sweeps, and wall-time speedup measurements on the 256×256 fracture dataset using the exact production split (configs 1-75 for training, configs 76-100 for reporting), batch size 2, λ<sub>phys</sub> = 0, and the optional FNO displacement refiner turned off.
 
 ## Benchmark suites
 
@@ -10,7 +10,7 @@ This directory runs controlled backbone comparisons, optimizer sweeps, and wall-
 | `temporal` | ConvGRU, GRU, LSTM, RNN, Neural ODE | CNN2D encoder and decoder | `configs/temporal_suite.json` |
 | `training_dynamics` | Adam, Muon, SGD optimizers (100 epochs, 30/60/10 schedule) | CNN2D-ConvGRU baseline | `configs/training_dynamics_suite.json` |
 
-All spatial and temporal backbones are capacity-matched within $\pm 5\%$ of the 251,619-parameter `CNN2D-ConvGRU` baseline via `--match_param_budget`.
+All spatial and temporal backbones are capacity-matched within ±5% of the 251,619-parameter `CNN2D-ConvGRU` baseline via `--match_param_budget`.
 Running `cnn2d_ode` additionally requires `torchdiffeq`.
 
 ## Commands

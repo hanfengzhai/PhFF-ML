@@ -6,12 +6,12 @@ For a complete standalone technical guide with architecture flowchart, logic cod
 
 ## Physical problem and surrogate model
 
-Brittle fracture is modeled on the unit square $\Omega = [-0.5, 0.5]^2$ with a continuous damage variable $\phi(\mathbf{x}, t) \in [0, 1]$ and displacement $\mathbf{u} = (u_x, u_y)^{\top}$.
-Reference trajectories minimize the Ambrosio-Tortorelli (AT2) energy functional with quadratic degradation $g(\phi) = (1 - \phi)^2$ and a volumetric-deviatoric tension-compression split solved in FEniCS on a $300 \times 300$ CG1 mesh.
+Brittle fracture is modeled on the unit square Ω = [-0.5, 0.5]² with a continuous damage variable φ(x, t) ∈ [0, 1] and displacement u = (u<sub>x</sub>, u<sub>y</sub>)<sup>T</sup>.
+Reference trajectories minimize the Ambrosio-Tortorelli (AT2) energy functional with quadratic degradation g(φ) = (1 - φ)² and a volumetric-deviatoric tension-compression split solved in FEniCS on a 300 × 300 CG1 mesh.
 
-At each load step $k$, three independent `CNN2D-ConvGRU` branches reconstruct $(\hat{\phi}_k, \hat{u}_{x,k}, \hat{u}_{y,k})$ from a 10-step field history $\mathcal{T} = (X_{k-10}, \ldots, X_{k-1})$ and coarse current-step displacement observations $\mathbf{u}_k^{\mathrm{c}}$ on a $32 \times 32$ grid (with current-step $\phi_k$ withheld).
-The $\phi$ branch minimizes normalized MSE on $\phi' = \phi + 1$, while the $u_x$ and $u_y$ branches minimize a solid- and crack-interface weighted MSE using smooth sigmoid and exponential masks ($\tau = 1.5$, $\beta = 0.05$, $b = 0.05$, $\gamma_{\mathrm{int}} = 3.0$).
-Global damage progress is quantified through the integral damage ratio $\eta(t) = \sum_i \phi_i(t) / \sum_i (1 - \phi_i(t))$.
+At each load step k, three independent `CNN2D-ConvGRU` branches predict (φ<sub>k</sub>, u<sub>x,k</sub>, u<sub>y,k</sub>) from a 10-step field history (X<sub>k-10</sub>, …, X<sub>k-1</sub>) and coarse current-step displacement observations u<sub>k</sub><sup>c</sup> on a 32 × 32 grid (with current-step φ<sub>k</sub> withheld).
+The φ branch minimizes normalized MSE on φ′ = φ + 1, while the u<sub>x</sub> and u<sub>y</sub> branches minimize a solid- and crack-interface weighted MSE using smooth sigmoid and exponential masks (τ = 1.5, β = 0.05, b = 0.05, γ<sub>int</sub> = 3.0).
+Global damage progress is quantified through the integral damage ratio η(t) = ∑<sub>i</sub> φ<sub>i</sub>(t) / ∑<sub>i</sub> (1 - φ<sub>i</sub>(t)).
 
 ## Repository layout
 

@@ -7,7 +7,7 @@ This directory contains the variational AT2 phase-field finite-element simulatio
 | Path | Role |
 | --- | --- |
 | `fracture_gen/` | Random precrack generator, staggered FEniCS solver loop, and compact `.npz` field exporter |
-| `run/demo_slit_crack.py` | Canonical SENT benchmark ($L = 1\,\mathrm{m}$, $a_0 = 0.5\,\mathrm{m}$) used in Fig. 1 |
+| `run/demo_slit_crack.py` | Canonical SENT benchmark (L = 1 m, a<sub>0</sub> = 0.5 m) used in Fig. 1 |
 | `run/gen_random_cracks.py` | CLI generating multi-crack trajectories (`step_data.npz` and `phase_evolution.npz`) |
 | `run/1_fracture_slit_crack_2D.py` | Standalone 2D slit-crack demo |
 | `run/2_fracture_sphere_hole_2D.py` | Standalone 2D circular-hole fracture demo |
