@@ -20,9 +20,9 @@ The repository uses five top-level folders:
 | Folder | Role |
 | --- | --- |
 | `configs/` | Shared JSON path manifest (`paths.json`) and benchmark suite configs (`spatial_suite.json`, `temporal_suite.json`, `training_dynamics_suite.json`) |
-| `docs/` | Technical code report (`code_report.pdf`, `code_report.tex`, `code_report.md`) and vector architecture flowchart |
+| `docs/` | Technical code report (`code_report.pdf`, `code_report.md`) and architecture flowchart |
 | `scripts/` | Runnable CLI entry points for FEniCS simulation, training, benchmarks, sensitivity sweeps, damage ratio, tables, figures, layout checks, and tests |
-| `src/` | Reusable Python packages: `fem/` (FEniCS AT2 solver), `models/` (`CNN2D-ConvGRU` and backbones), `surrogate/` (schemas, operators, metrics, evaluator), `benchmark/` (suite runners and aggregators), and `visualization/` (publication renderers and TikZ schematics) |
+| `src/` | Reusable Python packages: `fem/` (FEniCS AT2 solver), `models/` (`CNN2D-ConvGRU` and backbones), `surrogate/` (schemas, operators, metrics, evaluator), `benchmark/` (suite runners and aggregators), and `visualization/` (publication figure renderers) |
 | `tests/` | Automated unit, equation-parity, parameter-budget, table-export, overlap, and code-hygiene tests |
 
 ## Environment setup
@@ -117,11 +117,8 @@ python3 scripts/run_sensitivity.py --config configs/paths.json --block rollout_g
 # Export Tables 1, 2, C.1, C.2, and all inline quantitative diagnostics
 python3 scripts/export_tables.py --config configs/paths.json --out-dir outputs/tables
 
-# Render all publication figures (Figs. 1, 2, 4, 5, 6, 7, and C.1)
+# Render all data publication figures (Figs. 1, 2, 4, 5, 6, 7, and C.1)
 python3 scripts/render_figures.py --config configs/paths.json --figure all --out-dir outputs/figures
-
-# Compile Fig. 3 (native 8.5 pt Latin Modern TikZ schematic)
-pdflatex -output-directory outputs/figures src/visualization/schematics/cnn2d_convgru_schematic.tex
 
 # Verify uniform figure fonts and zero text overlaps
 python3 scripts/check_figure_layout.py --figures-dir outputs/figures

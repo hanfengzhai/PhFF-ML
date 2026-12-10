@@ -329,6 +329,8 @@ class TestSurrogatePipeline(unittest.TestCase):
             for prefix in ("data_geomat/", "evaluations/", "doc/paper/", "paper/", "config/"):
                 leaked = [p for p in tracked if p.startswith(prefix)]
                 self.assertEqual(leaked, [], f"Superseded tracked paths present under {prefix}: {leaked[:3]}")
+            tex_tracked = [p for p in tracked if p.endswith(".tex")]
+            self.assertEqual(tex_tracked, [], f"Tracked .tex files must not be pushed: {tex_tracked}")
         else:
             for removed in (
                 REPO_ROOT / "data_geomat",

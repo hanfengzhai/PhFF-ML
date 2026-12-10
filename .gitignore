@@ -28,7 +28,8 @@ examples/
 machine_learning/
 benchmark/
 
-# LaTeX auxiliary files
+# LaTeX source and auxiliary files (do not push .tex to code repo)
+*.tex
 *.fls
 *.fdb_latexmk
 *.aux
