@@ -16,9 +16,6 @@ import torch
 REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
-ML_ROOT = REPO_ROOT / "machine_learning" / "ml"
-if str(ML_ROOT) not in sys.path:
-    sys.path.insert(0, str(ML_ROOT))
 
 from src.surrogate import (
     FieldSpec,
@@ -181,8 +178,8 @@ class TestSurrogatePipeline(unittest.TestCase):
 
     def test_cnn2d_convgru_forward_and_parameter_budget(self):
         """Three-branch CNN2D-ConvGRU runs on 32x32 and 64x64 rasters at exact 251,619 params."""
-        from param_budget import reference_budget
-        from train_convgru import PhiConvGRUDispModel
+        from src.models.param_budget import reference_budget
+        from src.models.train_convgru import PhiConvGRUDispModel
 
         model = PhiConvGRUDispModel(image_size=256, C_hid=32, use_fno_refiner=False)
         n_params = sum(p.numel() for p in model.parameters())
@@ -200,9 +197,8 @@ class TestSurrogatePipeline(unittest.TestCase):
 
     def test_benchmark_aggregators_emit_75_25_tables(self):
         """Spatial/temporal and optimizer aggregators read report R2 and emit clean 75/25 LaTeX."""
-        sys.path.insert(0, str(REPO_ROOT / "benchmark"))
-        from aggregate_metrics import write_combined_latex_table
-        from aggregate_training_dynamics import _summarize_run, write_optimizer_latex_table
+        from src.benchmark.aggregate_metrics import write_combined_latex_table
+        from src.benchmark.aggregate_training_dynamics import _summarize_run, write_optimizer_latex_table
 
         with tempfile.TemporaryDirectory() as tmp:
             tmp_dir = Path(tmp)
@@ -326,11 +322,10 @@ class TestSurrogatePipeline(unittest.TestCase):
             self.assertNotIn("def main(", text, f"def main() wrapper found in {py_file}")
 
         for removed in (
-            REPO_ROOT / "machine_learning" / "ml" / "adhoc_plot_damage_ratio_256.py",
-            REPO_ROOT / "machine_learning" / "ml" / "adhoc_plot_damage_ratio_512.py",
+            REPO_ROOT / "data_geomat",
+            REPO_ROOT / "evaluations",
             REPO_ROOT / "doc" / "paper",
-            REPO_ROOT / "machine_learning" / "to_be_del",
-            REPO_ROOT / "examples" / "to_be_del",
+            REPO_ROOT / "config",
         ):
             self.assertFalse(removed.exists(), f"Superseded path still present: {removed}")
 

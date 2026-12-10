@@ -6,8 +6,8 @@ Read the formatted PDF version directly on GitHub: **[docs/code_report.pdf](code
 
 ## Description
 
-This report documents the unified `PhFF-ML` codebase on the single `main` release branch for phase-field fracture inference from coarse displacement readings.
-The repository combines a FEniCS finite-element fracture solver with a three-branch convolutional recurrent model (`CNN2D-ConvGRU`), controlled backbone and optimizer benchmarks, zero-shot sensitivity sweeps, table exporters, figure renderers, and automated tests.
+This report documents the streamlined `PhFF-ML` codebase on the single `main` release branch for phase-field fracture inference from coarse displacement readings.
+The repository uses five top-level folders (`configs/`, `docs/`, `scripts/`, `src/`, and `tests/`) combining a FEniCS finite-element fracture solver (`src/fem/`) with a three-branch convolutional recurrent model (`src/models/`), shared inference operators (`src/surrogate/`), controlled benchmarks (`src/benchmark/`), publication figure renderers (`src/visualization/`), runnable CLIs (`scripts/`), and automated checks (`tests/`).
 
 ## Quick start and tests
 

@@ -120,7 +120,7 @@ if __name__ == "__main__":
         ],
         default="domain_overview",
     )
-    parser.add_argument("--config", default=None, help="Path to JSON manifest (see config/figures.example.json)")
+    parser.add_argument("--config", default=None, help="Path to JSON manifest (see configs/paths.json)")
     parser.add_argument("--data-dir", default=None, help="Override slit demo directory")
     parser.add_argument("--ml-root", default=None, help="Override ML source directory")
     parser.add_argument("--out-dir", default=None, help="Override default output directory")

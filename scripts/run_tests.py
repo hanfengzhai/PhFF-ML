@@ -76,7 +76,7 @@ if __name__ == "__main__":
     env = dict(os.environ)
     env.setdefault("MKL_THREADING_LAYER", "GNU")
     proc = subprocess.run(
-        [sys.executable, str(REPO_ROOT / "benchmark" / "verify_baseline_recipe.py")],
+        [sys.executable, "-m", "src.benchmark.verify_baseline_recipe"],
         cwd=str(REPO_ROOT),
         env=env,
         capture_output=True,
@@ -84,10 +84,10 @@ if __name__ == "__main__":
     )
     rec_dt = time.perf_counter() - t_rec
     if proc.returncode == 0:
-        result.records.append(("PASS", "benchmark.verify_baseline_recipe.production_budget", rec_dt, ""))
+        result.records.append(("PASS", "src.benchmark.verify_baseline_recipe.production_budget", rec_dt, ""))
     else:
         detail = (proc.stdout + "\n" + proc.stderr).strip()
-        result.records.append(("FAIL", "benchmark.verify_baseline_recipe.production_budget", rec_dt, detail))
+        result.records.append(("FAIL", "src.benchmark.verify_baseline_recipe.production_budget", rec_dt, detail))
 
     n_pass = 0
     n_fail = 0

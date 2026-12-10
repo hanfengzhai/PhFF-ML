@@ -8,7 +8,9 @@ import sys
 
 import fitz
 
-ALLOWED_FONT_PREFIXES = ("Cmr", "Cmmi", "Cmsy", "Cmex", "Cmb", "LMRoman", "LMMath", "CMR", "CMMI", "CMSY", "CMBX")
+ALLOWED_FONT_PREFIXES = (
+    "Cmr", "Cmmi", "Cmsy", "Cmex", "Cmb", "LMRoman", "LMMath", "LMMono", "CMR", "CMMI", "CMSY", "CMBX", "CMTT",
+)
 W_TEX_PT = 6.50 * 72.0  # 468.0 pt (letterpaper with 1 in margins)
 FORBIDDEN_TABLE_MACROS = (
     r"\resizebox",
@@ -68,8 +70,8 @@ def _line_ink_bbox(line):
     return min(xs0), min(ys0), max(xs1), max(ys1)
 
 
-def check_page_geometry(page, scale=1.0, edge_tol_pt=0.5, pad_pt=0.45):
-    """Detect text-to-text overlaps and PDF page-edge clips on a PyMuPDF page."""
+def check_page_geometry(page, scale=1.0, edge_tol_pt=0.5, pad_pt=0.15):
+    """Detect text-to-text overlaps (including corner tick and multi-line label touches) and PDF edge clips."""
     edge_clips = []
     overlaps = []
     line_items = []
@@ -111,7 +113,7 @@ def check_page_geometry(page, scale=1.0, edge_tol_pt=0.5, pad_pt=0.45):
                 continue
             iw = min(ap1, bp1) - max(ap0, bp0)
             ih = min(aq1, bq1) - max(aq0, bq0)
-            if iw <= 1.0 or ih <= 1.0:
+            if iw * scale <= 0.25 or ih * scale <= 0.25:
                 continue
             same_dir = abs(dira[0] - dirb[0]) < 0.2 and abs(dira[1] - dirb[1]) < 0.2
             small_script = min(sza, szb) < 0.80 * max(sza, szb) and min(len(txta), len(txtb)) <= 4
@@ -119,7 +121,7 @@ def check_page_geometry(page, scale=1.0, edge_tol_pt=0.5, pad_pt=0.45):
                 continue
             area_b = (bp1 - bp0) * (bq1 - bq0)
             overlap_frac = (iw * ih) / max(min(area_a, area_b), 1e-6)
-            if overlap_frac > 0.12:
+            if overlap_frac > 0.02:
                 overlaps.append((txta[:20], txtb[:20], round(overlap_frac, 2)))
 
     return edge_clips, overlaps

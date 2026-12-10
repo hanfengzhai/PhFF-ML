@@ -80,7 +80,7 @@ def _prepare_normalized_inputs(
 
 
 def load_surrogate_model(
-    ml_root: str | Path,
+    ml_root: str | Path = "src/models",
     *,
     results_dir: Optional[str | Path] = None,
     checkpoint_name: str = "best_convgru.pth",
@@ -88,17 +88,9 @@ def load_surrogate_model(
     device: str | torch.device = "cpu",
 ) -> Tuple[torch.nn.Module, Dict[str, object], float]:
     """Load trained CNN2D-ConvGRU checkpoint and strictly read u_mag_scale from saved metadata."""
-    ml_path = Path(ml_root).resolve()
-    if str(ml_path) not in sys.path:
-        sys.path.insert(0, str(ml_path))
-    sibling_src = ml_path.parent.parent / "src"
-    if sibling_src.is_dir():
-        import src as _src_pkg
-        if str(sibling_src) not in _src_pkg.__path__:
-            _src_pkg.__path__.append(str(sibling_src))
-    from train_convgru import PhiConvGRUDispModel
+    from ..models.train_convgru import PhiConvGRUDispModel
 
-    res_path = Path(results_dir).resolve() if results_dir is not None else ml_path.parent / "results_convgru"
+    res_path = Path(results_dir).resolve() if results_dir is not None else Path("outputs/convgru").resolve()
     cfg_path = res_path / "train_config.json"
     ckpt_path = res_path / "models" / checkpoint_name
     if not cfg_path.exists():
@@ -538,10 +530,7 @@ def compute_damage_ratio_series(
     show_progress: bool = False,
 ) -> List[Dict[str, object]]:
     """Compute teacher-forced one-step hard and integral damage ratios eta(t) across configs."""
-    ml_path = Path(ml_root).resolve()
-    if str(ml_path) not in sys.path:
-        sys.path.insert(0, str(ml_path))
-    from dataset_phase_disp import PHASE_SHIFT, PhaseDispDataset
+    from ..models.dataset_phase_disp import PHASE_SHIFT, PhaseDispDataset
 
     torch_device = torch.device(device)
     dataset = PhaseDispDataset(

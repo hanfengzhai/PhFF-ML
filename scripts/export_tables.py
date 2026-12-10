@@ -326,7 +326,7 @@ def render_benchmark_tex(bench_rows):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Export all quantitative summary tables from saved artifacts.")
-    parser.add_argument("--config", default=None, help="Path to JSON manifest (see config/figures.example.json)")
+    parser.add_argument("--config", default=None, help="Path to JSON manifest (see configs/paths.json)")
     parser.add_argument("--out-dir", default="outputs/tables", help="Output directory for JSON and LaTeX tables")
     args = parser.parse_args()
 

@@ -51,8 +51,8 @@ def render_sensitivity_summary(
     baseline = sparsity_data["baseline_32x32"]
     sparse_single = sparsity_data.get("sparse_single_step", {})
 
-    fig, axes = plt.subplots(2, 2, figsize=(canonical_width_in(1.0), 9.6), facecolor="white")
-    fig.subplots_adjust(left=0.085, right=0.985, bottom=0.105, top=0.94, wspace=0.28, hspace=0.46)
+    fig, axes = plt.subplots(2, 2, figsize=(canonical_width_in(1.0), 10.1), facecolor="white")
+    fig.subplots_adjust(left=0.085, right=0.985, bottom=0.115, top=0.945, wspace=0.28, hspace=0.52)
 
     color_phi = "#000000"
     color_ux = MILESTONE_PALETTE[0]
@@ -117,11 +117,15 @@ def render_sensitivity_summary(
     ax.set_xscale("log")
     ax.set_xticks([1, 4, 16, 64, 256, 1024])
     ax.set_xticklabels(["1", "4", "16", "64", "256", "1024"])
-    ax.set_ylim(-0.10, 1.06)
-    ax.set_xlabel(r"Number of displacement sensors $N_s$")
+    ax.set_ylim(-0.13, 1.06)
+    ax.set_xlabel(r"Number of displacement sensors $N_s$", labelpad=6)
     ax.set_ylabel(r"Score (IoU or $R^2$)")
     ax.grid(True, color="#e2e8f0", lw=0.6)
-    ax.legend(loc="lower right", frameon=True, facecolor="white", edgecolor="#cbd5e1", fontsize=font_size, borderpad=0.3, labelspacing=0.25)
+    leg_a = ax.legend(
+        loc="lower right", frameon=True, facecolor="white", edgecolor="#cbd5e1", framealpha=0.98,
+        fontsize=font_size, handlelength=1.4, handletextpad=0.4, borderpad=0.42, labelspacing=0.28, borderaxespad=0.55,
+    )
+    leg_a.get_frame().set_linewidth(0.7)
     _panel_tag(ax, "(a)")
 
     # (b) Sensor-only step scaling and Gaussian noise robustness
@@ -148,16 +152,17 @@ def render_sensitivity_summary(
     ax.bar(x_pos, bar_ux, width=bar_width, color=color_ux, edgecolor="#000000", lw=0.6, label=r"$R^2(u_x)$")
     ax.bar(x_pos + bar_width, bar_uy, width=bar_width, color=color_uy, edgecolor="#000000", lw=0.6, label=r"$R^2(u_y)$")
     ax.set_xticks(x_pos)
-    ax.set_xticklabels([label for label, _ in bar_items], fontsize=font_size)
-    ax.set_xlabel(r"Scaling and sensor noise ($\sigma_{\mathrm{n}}$ [mm])")
+    ax.set_xticklabels([label for label, _ in bar_items], fontsize=font_size, linespacing=1.55)
+    ax.set_xlabel(r"Scaling and sensor noise ($\sigma_{\mathrm{n}}$ [mm])", labelpad=6)
     ax.set_ylim(0.65, 1.15)
     ax.set_yticks([0.7, 0.8, 0.9, 1.0])
     ax.set_ylabel(r"Score (IoU or $R^2$)")
     ax.grid(True, axis="y", color="#e2e8f0", lw=0.6)
-    ax.legend(
-        loc="upper center", ncol=3, frameon=True, facecolor="white", edgecolor="#cbd5e1",
-        fontsize=font_size, columnspacing=0.6, handlelength=1.1, handletextpad=0.3, borderpad=0.25,
+    leg_b = ax.legend(
+        loc="upper center", ncol=3, frameon=True, facecolor="white", edgecolor="#cbd5e1", framealpha=0.98,
+        fontsize=font_size, columnspacing=0.65, handlelength=1.1, handletextpad=0.35, borderpad=0.35, borderaxespad=0.45,
     )
+    leg_b.get_frame().set_linewidth(0.7)
     _panel_tag(ax, "(b)")
 
     # (c) History window length |T|
@@ -178,10 +183,14 @@ def render_sensitivity_summary(
     ax.plot(win_lens, win_uy, "-^", color=color_uy, lw=1.7, ms=6.5, label=r"$R^2(u_y)$")
     ax.set_xticks([1, 3, 5, 10])
     ax.set_ylim(0.88, 1.01)
-    ax.set_xlabel(r"History window length $|\mathcal{T}|$")
+    ax.set_xlabel(r"History window length $|\mathcal{T}|$", labelpad=6)
     ax.set_ylabel(r"Score (IoU or $R^2$)")
     ax.grid(True, color="#e2e8f0", lw=0.6)
-    ax.legend(loc="lower right", frameon=True, facecolor="white", edgecolor="#cbd5e1", fontsize=font_size, borderpad=0.3)
+    leg_c = ax.legend(
+        loc="lower right", frameon=True, facecolor="white", edgecolor="#cbd5e1", framealpha=0.98,
+        fontsize=font_size, handlelength=1.4, handletextpad=0.4, borderpad=0.42, labelspacing=0.28, borderaxespad=0.55,
+    )
+    leg_c.get_frame().set_linewidth(0.7)
     _panel_tag(ax, "(c)")
 
     # (d) Physical-scale multi-resolution transfer
@@ -221,17 +230,19 @@ def render_sensitivity_summary(
         tick_labels.append("$512^2$\ndense")
 
     ax.set_xticks(tick_pos)
-    ax.set_xticklabels(tick_labels)
+    ax.set_xticklabels(tick_labels, linespacing=1.45)
     ax.set_xlim(-0.35, tick_pos[-1] + 0.35)
     ax.set_ylim(0.86, 1.012)
     ax.set_yticks([0.88, 0.92, 0.96, 1.00])
-    ax.set_xlabel(r"Target raster (canonical $256^2$ scale)")
+    ax.set_xlabel(r"Target raster (canonical $256^2$ scale)", labelpad=6)
     ax.set_ylabel(r"Score (IoU or $R^2$)")
     ax.grid(True, color="#e2e8f0", lw=0.6)
-    ax.legend(
-        loc="lower center", bbox_to_anchor=(0.48, 0.03), frameon=True, facecolor="white",
-        edgecolor="#cbd5e1", fontsize=font_size, borderpad=0.25, labelspacing=0.22,
+    leg_d = ax.legend(
+        loc="lower center", bbox_to_anchor=(0.48, 0.04), frameon=True, facecolor="white",
+        edgecolor="#cbd5e1", framealpha=0.98, fontsize=font_size, handlelength=1.4, handletextpad=0.4,
+        borderpad=0.40, labelspacing=0.28,
     )
+    leg_d.get_frame().set_linewidth(0.7)
     _panel_tag(ax, "(d)")
 
     save_locked_width(fig, output_pdf, output_png, tex_width_frac=1.0)

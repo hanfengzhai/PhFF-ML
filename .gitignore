@@ -1,3 +1,4 @@
+# Simulation and model artifacts
 *.vtu
 *.pvd
 *.txt
@@ -8,32 +9,23 @@
 *.err
 *.out
 __pycache__/
-data_geomat/data_sources/phase_dict_3D_*.pkl
 *.pth
 *.npz
 *.npy
+*.mp4
+*.gif
+*.mov
 
-# SLURM / job logs (not version-controlled launchers under */submit/)
+# Generated datasets and run outputs
+data/
+outputs/
 bash_logs/
-machine_learning/bash_logs/
-examples/bash_logs/
+configs/*.local.json
 
-# Generated run metadata (checkpoints and plots live under results_*)
-machine_learning/results_*/
-machine_learning/results_convgru/
-machine_learning/results_convgru_phys_informed/
-
-# Benchmark artifacts (metrics, checkpoints, plots)
-benchmark/results/
-benchmark/bash_logs/
-
-# Large dataset directories (too big for GitHub)
-machine_learning/dataset_phase_images/
-machine_learning/dataset_boundary_conditions/
-machine_learning/results_phase_evolution/
-data_geomat.zip
-examples/2bdel/dataset_geomaterial_crops/
-examples/data_geomat_random_load/
+# Legacy local workspace paths (gitignored if present on cluster)
+examples/
+machine_learning/
+benchmark/
 
 # LaTeX auxiliary files
 *.fls
@@ -48,12 +40,7 @@ examples/data_geomat_random_load/
 *.nav
 *.snm
 *.vrb
-*.mp4
-*.gif
-*.mov
 
-# Overleaf Git token (never commit)
+# Local tokens and Overleaf sync scripts (never commit)
 .overleaf_token
-
-# Overleaf sync script stays local
 sync_overleaf*.sh

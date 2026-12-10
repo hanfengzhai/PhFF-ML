@@ -138,11 +138,11 @@ Readers can follow this guide to inspect the six-layer software design, reproduc
 
 \section{Code Structure}\label{sec:structure}
 
-The repository organizes physics simulation, model training, core evaluation helpers, and figure generation into six layers shown in Fig.~\ref{fig:code_arch} and summarized in Table~\ref{tab:repo_layout}.
+The repository uses five top-level folders (\texttt{configs/}, \texttt{docs/}, \texttt{scripts/}, \texttt{src/}, and \texttt{tests/}) that organize simulation, training, core inference, benchmarking, figure generation, and automated checks into six logical layers shown in Fig.~\ref{fig:code_arch} and Table~\ref{tab:repo_layout}.
 %
-Placing shared field loaders, sensor operators, masked losses, and metric functions in one middle layer ensures that training, benchmarking, and figure scripts execute identical equations.
+Placing all reusable library code inside \texttt{src/} ensures that training, benchmarking, and figure scripts execute identical equations and schemas.
 %
-Every command-line script reads dataset and output paths from one JSON manifest (\texttt{config/figures.example.json}), so users can run the complete pipeline without editing source files.
+Every command-line script reads dataset and output paths from one JSON manifest (\texttt{configs/paths.json}), so users can run the complete pipeline without editing source files.
 
 \begin{figure}[H]
   \centering
@@ -155,19 +155,20 @@ Every command-line script reads dataset and output paths from one JSON manifest 
 \normalsize
 \renewcommand{\arraystretch}{1.16}
 \centering
-\caption{Repository directory layout on the single \texttt{main} release branch.}
+\caption{Streamlined five-folder repository layout on the single \texttt{main} release branch.}
 \label{tab:repo_layout}
-\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}>{\raggedright\arraybackslash}p{5.1cm} >{\raggedright\arraybackslash}p{10.7cm}@{}}
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}>{\raggedright\arraybackslash}p{4.3cm} >{\raggedright\arraybackslash}p{11.5cm}@{}}
 \toprule
 Path & Role in codebase \\
 \midrule
-\texttt{config/figures.example.json} & Default repo-relative JSON path manifest for datasets, checkpoints, benchmarks, and outputs \\
-\texttt{examples/} & FEniCS phase-field fracture scripts (\texttt{demo\_slit\_crack.py}, \texttt{gen\_random\_cracks.py}, \texttt{fracture\_gen/}) \\
-\texttt{machine\_learning/ml/} & Three-branch \texttt{CNN2D-ConvGRU} trainer (\texttt{train\_convgru.py}), dataset loader, backbones, and optimizers \\
-\texttt{benchmark/} & Matched-budget spatial/temporal suites, optimizer sweep, CPU/GPU rollout timing, and table aggregators \\
+\texttt{configs/} & Shared JSON path manifest (\texttt{paths.json}) and spatial, temporal, and optimizer benchmark suite configs \\
+\texttt{docs/} & Technical code report (\texttt{code\_report.pdf}, \texttt{.tex}, \texttt{.md}) and vector architecture flowchart \\
+\texttt{scripts/} & Runnable CLIs for FEniCS simulation, training, benchmarks, damage ratio, sensitivity, tables, figures, and tests \\
+\texttt{src/fem/} & Variational AT2 FEniCS phase-field fracture solver (\texttt{solver.py}) and multi-crack generator (\texttt{generator.py}) \\
+\texttt{src/models/} & Three-branch \texttt{CNN2D-ConvGRU}, matched-budget backbones, dataset loader, optimizers, and training engine \\
 \texttt{src/surrogate/} & Shared field schemas, sensor and TPS-RBF operators, masked loss, metrics, and evaluation suites \\
+\texttt{src/benchmark/} & Controlled spatial/temporal runners, optimizer sweep, CPU/GPU rollout timing, and table aggregators \\
 \texttt{src/visualization/} & Publication figure renderers (locked 8.50\,pt Computer Modern output) and native TikZ schematics \\
-\texttt{scripts/} & Unified CLIs for damage-ratio caches, sensitivity sweeps, table export, figure rendering, layout audit, and tests \\
 \texttt{tests/} & Automated unit, math-parity, parameter-budget, table-export, overlap, and naming checks \\
 \bottomrule
 \end{tabular*}
@@ -267,32 +268,32 @@ Next, train the three-branch \texttt{CNN2D-ConvGRU} surrogate ($251{,}619$ param
 
 \begin{lstlisting}[language=bash]
 # Canonical SENT benchmark (Table A.1 and Fig. 1)
-python3 examples/run/demo_slit_crack.py --output_dir examples/demo_slit_crack
+python3 scripts/simulate_slit.py --output_dir data/slit_crack
 
 # 100 multi-crack 256x256 trajectories (configs 1-75 train, 76-100 report)
-python3 examples/run/gen_random_cracks.py \
-  --output_dir examples/ResultsDir_random_cracks \
+python3 scripts/generate_cracks.py \
+  --output_dir data/random_cracks_256 \
   --num_configs 100 --target_size 256 --mesh_cells 300
 
 # 10 dense-crack 512x512 transfer trajectories (10-24 cracks, Fig. 6)
-python3 examples/run/gen_random_cracks.py \
-  --output_dir examples/ResultsDir_random_cracks_512_dense10_24cracks \
+python3 scripts/generate_cracks.py \
+  --output_dir data/random_cracks_512_dense \
   --num_configs 10 --target_size 512 --mesh_cells 300 --sensor_field_n 64
 
 # Train production CNN2D-ConvGRU model (defaults match Table B.1 and Table B.2)
-python3 machine_learning/ml/train_convgru.py \
-  --data_root examples/ResultsDir_random_cracks \
-  --output_dir machine_learning/results_convgru --device cuda
+python3 scripts/train_convgru.py \
+  --data_root data/random_cracks_256 \
+  --output_dir outputs/convgru --device cuda
 
 # Build full physical-unit parity cache (Fig. 4d-f)
-python3 machine_learning/ml/train_convgru.py \
+python3 scripts/train_convgru.py \
   --plot_only --parity_overall_256_only --rebuild_parity_cache \
-  --data_root examples/ResultsDir_random_cracks \
-  --output_dir machine_learning/results_convgru --device cuda
+  --data_root data/random_cracks_256 \
+  --output_dir outputs/convgru --device cuda
 
 # Compute 6-row unshifted integral damage-ratio caches (Figs. 5d and 6d)
-python3 scripts/compute_damage_ratio.py --config config/figures.example.json --case 256 --device cuda
-python3 scripts/compute_damage_ratio.py --config config/figures.example.json --case 512 --device cuda
+python3 scripts/compute_damage_ratio.py --config configs/paths.json --case 256 --device cuda
+python3 scripts/compute_damage_ratio.py --config configs/paths.json --case 512 --device cuda
 \end{lstlisting}
 
 \subsection{Benchmarks and Sensitivity}\label{sec:bench_sens}
@@ -303,31 +304,32 @@ Then run the four zero-shot sensitivity blocks on the trained $32\times32$ check
 
 \begin{lstlisting}[language=bash]
 # Verify baseline CLI recipe and exact 251,619-parameter budget
-python3 benchmark/verify_baseline_recipe.py
+python3 scripts/run_benchmarks.py --task verify
 
 # Spatial and temporal matched-budget benchmarks (Table 1 and Table C.2)
-python3 benchmark/train_suite.py --suite spatial --device cuda
-python3 benchmark/train_suite.py --suite temporal --device cuda
-python3 benchmark/aggregate_metrics.py
+python3 scripts/run_benchmarks.py --task suites --suite spatial --device cuda
+python3 scripts/run_benchmarks.py --task suites --suite temporal --device cuda
+python3 scripts/run_benchmarks.py --task aggregate-suites
 
 # Optimizer sweep: Adam, Muon, SGD (Table C.1 and Fig. C.1)
-python3 benchmark/train_dynamics_suite.py --study optimizers --optimizers adam,muon,sgd --device cuda
-python3 benchmark/aggregate_training_dynamics.py
+python3 scripts/run_benchmarks.py --task dynamics --study optimizers \
+  --optimizers adam,muon,sgd --device cuda
+python3 scripts/run_benchmarks.py --task aggregate-dynamics
 
 # Marginal CPU and GPU rollout wall time vs archival FEM (Table 2)
-python3 benchmark/rollout_speedup.py --cases 256 --device cpu \
-  --out_dir benchmark/results/rollout_speedup
-python3 benchmark/rollout_speedup.py --cases 256 --device cuda \
-  --out_dir benchmark/results/rollout_speedup_gpu
+python3 scripts/run_benchmarks.py --task speedup --cases 256 --device cpu \
+  --out_dir outputs/benchmarks/rollout_speedup
+python3 scripts/run_benchmarks.py --task speedup --cases 256 --device cuda \
+  --out_dir outputs/benchmarks/rollout_speedup_gpu
 
 # Zero-shot sensitivity sweeps and closed-loop rollout drift (Fig. 7, Sec. 3.4, Sec. 4)
-python3 scripts/run_sensitivity.py --config config/figures.example.json \
+python3 scripts/run_sensitivity.py --config configs/paths.json \
   --block sparse_single --out-json outputs/sensitivity/sensor_sparsity_single.json --device cpu
-python3 scripts/run_sensitivity.py --config config/figures.example.json \
+python3 scripts/run_sensitivity.py --config configs/paths.json \
   --block history_and_grid --out-json outputs/sensitivity/history_and_grid.json --device cpu
-python3 scripts/run_sensitivity.py --config config/figures.example.json \
+python3 scripts/run_sensitivity.py --config configs/paths.json \
   --block physical_scale --out-json outputs/sensitivity/physical_scale_transfer.json --device cpu
-python3 scripts/run_sensitivity.py --config config/figures.example.json \
+python3 scripts/run_sensitivity.py --config configs/paths.json \
   --block rollout_grids --out-json outputs/sensitivity/rollout_grids.json --device cpu
 \end{lstlisting}
 
@@ -339,10 +341,10 @@ Table~\ref{tab:repro_map} maps every individual figure and table in the manuscri
 
 \begin{lstlisting}[language=bash]
 # Export Tables 1, 2, C.1, C.2, and all inline metrics
-python3 scripts/export_tables.py --config config/figures.example.json --out-dir outputs/tables
+python3 scripts/export_tables.py --config configs/paths.json --out-dir outputs/tables
 
 # Render Figs. 1, 2, 4, 5, 6, 7, and C.1 at locked 8.50 pt Computer Modern width
-python3 scripts/render_figures.py --config config/figures.example.json \
+python3 scripts/render_figures.py --config configs/paths.json \
   --figure all --out-dir outputs/figures
 
 # Compile Fig. 3 (native 8.50 pt Latin Modern TikZ schematic)
@@ -370,12 +372,12 @@ Fig.~5 & \texttt{compute\_damage\_ratio.py --case 256} then \texttt{render\_figu
 Fig.~6 & \texttt{compute\_damage\_ratio.py --case 512} then \texttt{render\_figures.py --figure results\_512} & \texttt{results\_512.pdf} \\
 Fig.~7 & \texttt{run\_sensitivity.py} then \texttt{render\_figures.py --figure sensitivity\_summary} & \texttt{sensitivity\_summary.pdf} \\
 Fig.~C.1 & \texttt{render\_figures.py --figure optimizer\_sweep} & \texttt{optimizer\_sweep.pdf} \\
-Table~1 & \texttt{export\_tables.py --config config/figures.example.json} & \texttt{report\_distribution.tex} \\
-Table~2 & \texttt{rollout\_speedup.py} (CPU, GPU) then \texttt{export\_tables.py} & \texttt{rollout\_speedup\_256.tex} \\
-Table~A.1 & \texttt{demo\_slit\_crack.py}, \texttt{gen\_random\_cracks.py} & \texttt{step\_data.npz} ($256^2$, $512^2$) \\
+Table~1 & \texttt{export\_tables.py --config configs/paths.json} & \texttt{report\_distribution.tex} \\
+Table~2 & \texttt{run\_benchmarks.py --task speedup} then \texttt{export\_tables.py} & \texttt{rollout\_speedup\_256.tex} \\
+Table~A.1 & \texttt{simulate\_slit.py}, \texttt{generate\_cracks.py} & \texttt{step\_data.npz} ($256^2$, $512^2$) \\
 Tables~B.1--B.2 & \texttt{train\_convgru.py} (default production flags) & \texttt{best\_convgru.pth}, \texttt{train\_config.json} \\
-Table~C.1 & \texttt{train\_dynamics\_suite.py} then \texttt{aggregate\_training\_dynamics.py} & \texttt{optimizer\_comparison.tex} \\
-Tables~C.2--C.3 & \texttt{train\_suite.py} then \texttt{aggregate\_metrics.py} & \texttt{benchmark\_combined.tex} \\
+Table~C.1 & \texttt{run\_benchmarks.py --task dynamics}, \texttt{aggregate-dynamics} & \texttt{optimizer\_comparison.tex} \\
+Tables~C.2--C.3 & \texttt{run\_benchmarks.py --task suites}, \texttt{aggregate-suites} & \texttt{benchmark\_combined.tex} \\
 \bottomrule
 \end{tabular*}
 \end{table}
@@ -385,7 +387,7 @@ Tables~C.2--C.3 & \texttt{train\_suite.py} then \texttt{aggregate\_metrics.py} &
 
 Before running multi-hour training or full benchmark suites, verify the installation and code integrity with the color-coded test runner \texttt{scripts/run\_tests.py}.
 %
-One command executes all 13 unit and integration tests in \texttt{tests/test\_surrogate\_pipeline.py} plus \texttt{benchmark/verify\_baseline\_recipe.py}, covering dynamic field schemas, normalization round-trips, TPS-RBF sensor operators, exact masked displacement loss, integral damage-ratio caching, exact $251{,}619$-parameter budget, benchmark table formatting, locked-width RGB figure export, overlap detection, and code-naming hygiene.
+One command executes all 13 unit and integration tests in \texttt{tests/test\_surrogate\_pipeline.py} plus \texttt{src/benchmark/verify\_baseline\_recipe.py}, covering dynamic field schemas, normalization round-trips, TPS-RBF sensor operators, exact masked displacement loss, integral damage-ratio caching, exact $251{,}619$-parameter budget, benchmark table formatting, locked-width RGB figure export, overlap detection, and code-naming hygiene.
 %
 Pass \texttt{--no-color} for plain log files without ANSI color codes.
 

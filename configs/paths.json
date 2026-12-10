@@ -1,0 +1,11 @@
+{
+  "slit_demo_dir": "data/slit_crack",
+  "random_cracks_dir": "data/random_cracks_256",
+  "dense_512_dir": "data/random_cracks_512_dense",
+  "ml_root": "src/models",
+  "results_dir": "outputs/convgru",
+  "benchmark_root": "outputs/benchmarks",
+  "sensitivity_dir": "outputs/sensitivity",
+  "optimizer_root": "outputs/benchmarks/training_dynamics/optimizers",
+  "out_dir": "outputs/figures"
+}

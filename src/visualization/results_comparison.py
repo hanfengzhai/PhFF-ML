@@ -36,8 +36,8 @@ def load_results_comparison_data(
     model, cfg, u_mag_scale = load_surrogate_model(ml_root, results_dir=results_dir, device=device)
 
     import torch
-    from dataset_phase_disp import PhaseDispDataset
-    from train_convgru import PhaseDispTrainer
+    from ..models.dataset_phase_disp import PhaseDispDataset
+    from ..models.train_convgru import PhaseDispTrainer
 
     ds = PhaseDispDataset(
         data_root=data_root,

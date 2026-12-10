@@ -120,14 +120,14 @@ class SensorSpec:
 class PathManifest:
     """External data, checkpoint, benchmark, and output paths loaded from JSON or env vars."""
 
-    slit_demo_dir: str = "examples/demo_slit_crack"
-    random_cracks_dir: str = "examples/ResultsDir_random_cracks"
-    dense_512_dir: str = "examples/ResultsDir_random_cracks_512_dense10_24cracks"
-    ml_root: str = "machine_learning/ml"
-    results_dir: str = "machine_learning/results_convgru"
-    benchmark_root: str = "benchmark/results"
+    slit_demo_dir: str = "data/slit_crack"
+    random_cracks_dir: str = "data/random_cracks_256"
+    dense_512_dir: str = "data/random_cracks_512_dense"
+    ml_root: str = "src/models"
+    results_dir: str = "outputs/convgru"
+    benchmark_root: str = "outputs/benchmarks"
     sensitivity_dir: str = "outputs/sensitivity"
-    optimizer_root: str = "benchmark/results/training_dynamics/optimizers"
+    optimizer_root: str = "outputs/benchmarks/training_dynamics/optimizers"
     out_dir: str = "outputs/figures"
 
     @classmethod

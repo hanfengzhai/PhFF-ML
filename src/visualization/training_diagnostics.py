@@ -57,8 +57,8 @@ def render_loss_history(
         ax.axvline(90, color="#666666", lw=0.9, ls=":")
         ax.set_yscale("log")
         ax.set_xlim(0, len(epochs) + 2)
-        ax.set_xlabel("Epoch", color="#000000")
-        ax.set_ylabel(ylabel, color="#000000")
+        ax.set_xlabel("Epoch", color="#000000", labelpad=5)
+        ax.set_ylabel(ylabel, color="#000000", labelpad=4)
         ax.grid(True, which="major", color="#e2e8f0", lw=0.6)
         _panel_tag(ax, tag)
         if idx == 0:
@@ -127,10 +127,12 @@ def render_parity_overview(
         lo = float(min(np.min(tr_t[tr_idx]), np.min(rp_t[rp_idx]), np.min(tr_p[tr_idx]), np.min(rp_p[rp_idx])))
         hi = float(max(np.max(tr_t[tr_idx]), np.max(rp_t[rp_idx]), np.max(tr_p[tr_idx]), np.max(rp_p[rp_idx])))
         pad = 0.03 * (hi - lo)
-        lims = (0.0, 1.0) if key == "phi" else (lo - pad, hi + pad)
-        ax.plot(lims, lims, color="#000000", ls="--", lw=1.3, label="Perfect")
+        lims = (-0.04, 1.04) if key == "phi" else (lo - pad, hi + pad)
+        diag_lims = (0.0, 1.0) if key == "phi" else lims
+        ax.plot(diag_lims, diag_lims, color="#000000", ls="--", lw=1.3, label="Perfect")
         ax.set_xlim(lims)
         ax.set_ylim(lims)
+        ax.set_box_aspect(1)
         if key == "phi":
             ax.set_xticks([0.0, 0.2, 0.4, 0.6, 0.8, 1.0])
             ax.set_yticks([0.0, 0.2, 0.4, 0.6, 0.8, 1.0])
@@ -140,23 +142,25 @@ def render_parity_overview(
         elif key == "uy":
             ax.set_xticks([0, 1, 2, 3])
             ax.set_yticks([0, 1, 2, 3])
-        ax.set_xlabel(xlabel, color="#000000")
-        ax.set_ylabel(ylabel, color="#000000")
+        ax.set_xlabel(xlabel, color="#000000", labelpad=5)
+        ax.set_ylabel(ylabel, color="#000000", labelpad=4)
         ax.grid(True, color="#e2e8f0", lw=0.6)
         _panel_tag(ax, tag)
 
+        leg_loc = "upper left" if key == "ux" else "lower right"
         leg = ax.legend(
-            loc="upper left",
+            loc=leg_loc,
             frameon=True,
             facecolor="white",
             edgecolor="#cbd5e1",
-            framealpha=0.90,
+            framealpha=0.96,
             fontsize=font_size,
             markerscale=1.6,
             handlelength=1.1,
-            handletextpad=0.3,
-            labelspacing=0.22,
-            borderpad=0.22,
+            handletextpad=0.35,
+            labelspacing=0.26,
+            borderpad=0.35,
+            borderaxespad=0.45,
         )
         leg.get_frame().set_linewidth(0.7)
 
@@ -165,7 +169,7 @@ def render_parity_overview(
                 ax,
                 width="100%",
                 height="100%",
-                bbox_to_anchor=(0.59, 0.08, 0.37, 0.34),
+                bbox_to_anchor=(0.59, 0.17, 0.37, 0.35),
                 bbox_transform=ax.transAxes,
                 loc="lower left",
                 borderpad=0.0,
@@ -174,11 +178,11 @@ def render_parity_overview(
             ax_in.scatter(tr_t[tr_idx], tr_p[tr_idx], s=3, color="#2b5c8f", alpha=0.25, edgecolors="none")
             ax_in.scatter(rp_t[rp_idx], rp_p[rp_idx], s=3, color="#b42318", alpha=0.28, edgecolors="none")
             ax_in.plot([-10, 5], [-10, 5], color="#000000", ls="--", lw=1.0)
-            ax_in.set_xlim(-10.0, 5.0)
-            ax_in.set_ylim(-10.0, 5.0)
+            ax_in.set_xlim(-12.5, 7.0)
+            ax_in.set_ylim(-12.5, 7.0)
             ax_in.set_xticks([-10, 5])
             ax_in.set_yticks([-10, 5])
-            ax_in.tick_params(labelsize=font_size, length=2.5)
+            ax_in.tick_params(labelsize=font_size, length=2.5, pad=3.5)
             ax_in.grid(True, color="#e2e8f0", lw=0.4)
 
     save_locked_width(fig, output_pdf, output_png, tex_width_frac=1.0)
@@ -223,8 +227,8 @@ def render_optimizer_sweep(
         ax.axvline(90, color="#666666", lw=0.9, ls=":")
         ax.set_yscale("log")
         ax.set_xlim(0, 102)
-        ax.set_xlabel("Epoch", color="#000000")
-        ax.set_ylabel(ylabel, color="#000000")
+        ax.set_xlabel("Epoch", color="#000000", labelpad=5)
+        ax.set_ylabel(ylabel, color="#000000", labelpad=4)
         ax.grid(True, which="major", color="#e2e8f0", lw=0.6)
         _panel_tag(ax, tag)
 
@@ -296,8 +300,8 @@ def render_training_and_parity(
         ax.axvline(90, color="#666666", lw=0.9, ls=":")
         ax.set_yscale("log")
         ax.set_xlim(0, len(epochs) + 2)
-        ax.set_xlabel("Epoch", color="#000000")
-        ax.set_ylabel(ylabel, color="#000000")
+        ax.set_xlabel("Epoch", color="#000000", labelpad=5)
+        ax.set_ylabel(ylabel, color="#000000", labelpad=4)
         ax.grid(True, which="major", color="#e2e8f0", lw=0.6)
         ax.text(0.5, 1.13, header, transform=ax.transAxes, ha="center", va="bottom", color="#000000")
         _panel_tag(ax, tag)
@@ -358,10 +362,12 @@ def render_training_and_parity(
         lo = float(min(np.min(tr_t[tr_idx]), np.min(rp_t[rp_idx]), np.min(tr_p[tr_idx]), np.min(rp_p[rp_idx])))
         hi = float(max(np.max(tr_t[tr_idx]), np.max(rp_t[rp_idx]), np.max(tr_p[rp_idx]), np.max(rp_p[rp_idx])))
         pad = 0.03 * (hi - lo)
-        lims = (0.0, 1.0) if key == "phi" else (lo - pad, hi + pad)
-        ax.plot(lims, lims, color="#000000", ls="--", lw=1.3, label="Perfect")
+        lims = (-0.04, 1.04) if key == "phi" else (lo - pad, hi + pad)
+        diag_lims = (0.0, 1.0) if key == "phi" else lims
+        ax.plot(diag_lims, diag_lims, color="#000000", ls="--", lw=1.3, label="Perfect")
         ax.set_xlim(lims)
         ax.set_ylim(lims)
+        ax.set_box_aspect(1)
         if key == "phi":
             ax.set_xticks([0.0, 0.2, 0.4, 0.6, 0.8, 1.0])
             ax.set_yticks([0.0, 0.2, 0.4, 0.6, 0.8, 1.0])
@@ -371,23 +377,25 @@ def render_training_and_parity(
         elif key == "uy":
             ax.set_xticks([0, 1, 2, 3])
             ax.set_yticks([0, 1, 2, 3])
-        ax.set_xlabel(xlabel, color="#000000")
-        ax.set_ylabel(ylabel, color="#000000")
+        ax.set_xlabel(xlabel, color="#000000", labelpad=5)
+        ax.set_ylabel(ylabel, color="#000000", labelpad=4)
         ax.grid(True, color="#e2e8f0", lw=0.6)
         _panel_tag(ax, tag)
 
+        leg_loc = "upper left" if key == "ux" else "lower right"
         leg = ax.legend(
-            loc="upper left",
+            loc=leg_loc,
             frameon=True,
             facecolor="white",
             edgecolor="#cbd5e1",
-            framealpha=0.90,
+            framealpha=0.96,
             fontsize=font_size,
             markerscale=1.6,
             handlelength=1.1,
-            handletextpad=0.3,
-            labelspacing=0.22,
-            borderpad=0.22,
+            handletextpad=0.35,
+            labelspacing=0.26,
+            borderpad=0.35,
+            borderaxespad=0.45,
         )
         leg.get_frame().set_linewidth(0.7)
 
@@ -396,7 +404,7 @@ def render_training_and_parity(
                 ax,
                 width="100%",
                 height="100%",
-                bbox_to_anchor=(0.59, 0.08, 0.37, 0.34),
+                bbox_to_anchor=(0.59, 0.17, 0.37, 0.35),
                 bbox_transform=ax.transAxes,
                 loc="lower left",
                 borderpad=0.0,
@@ -405,11 +413,11 @@ def render_training_and_parity(
             ax_in.scatter(tr_t[tr_idx], tr_p[tr_idx], s=3, color="#2b5c8f", alpha=0.25, edgecolors="none")
             ax_in.scatter(rp_t[rp_idx], rp_p[rp_idx], s=3, color="#b42318", alpha=0.28, edgecolors="none")
             ax_in.plot([-10, 5], [-10, 5], color="#000000", ls="--", lw=1.0)
-            ax_in.set_xlim(-10.0, 5.0)
-            ax_in.set_ylim(-10.0, 5.0)
+            ax_in.set_xlim(-12.5, 7.0)
+            ax_in.set_ylim(-12.5, 7.0)
             ax_in.set_xticks([-10, 5])
             ax_in.set_yticks([-10, 5])
-            ax_in.tick_params(labelsize=font_size, length=2.5)
+            ax_in.tick_params(labelsize=font_size, length=2.5, pad=3.5)
             ax_in.grid(True, color="#e2e8f0", lw=0.4)
 
     if cache_payload and fast_path is not None:
