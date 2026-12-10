@@ -1,0 +1,11 @@
+{
+  "suite": "temporal",
+  "description": "Compare temporal backbones with fixed CNN2D spatial encoder/decoder.",
+  "backbones": [
+    "cnn2d_convgru",
+    "cnn2d_gru",
+    "cnn2d_lstm",
+    "cnn2d_rnn",
+    "cnn2d_ode"
+  ]
+}

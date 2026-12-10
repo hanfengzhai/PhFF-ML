@@ -7,18 +7,33 @@
 ._*
 *.err
 *.out
-*.sh
-__pycache__data_geomat/data_sources/phase_dict_3D_*.pkl
+__pycache__/
 data_geomat/data_sources/phase_dict_3D_*.pkl
 *.pth
-__pycache__/
 *.npz
 *.npy
+
+# SLURM / job logs (not version-controlled launchers under */submit/)
+bash_logs/
+machine_learning/bash_logs/
+examples/bash_logs/
+
+# Generated run metadata (checkpoints and plots live under results_*)
+machine_learning/results_*/
+machine_learning/results_convgru/
+machine_learning/results_convgru_phys_informed/
+
+# Benchmark artifacts (metrics, checkpoints, plots)
+benchmark/results/
+benchmark/bash_logs/
 
 # Large dataset directories (too big for GitHub)
 machine_learning/dataset_phase_images/
 machine_learning/dataset_boundary_conditions/
 machine_learning/results_phase_evolution/
+data_geomat.zip
+examples/2bdel/dataset_geomaterial_crops/
+examples/data_geomat_random_load/
 
 # LaTeX auxiliary files
 *.fls
@@ -28,7 +43,6 @@ machine_learning/results_phase_evolution/
 *.bbl
 *.blg
 *.toc
-*.out
 *.lof
 *.lot
 *.nav
@@ -37,3 +51,9 @@ machine_learning/results_phase_evolution/
 *.mp4
 *.gif
 *.mov
+
+# Overleaf Git token (never commit)
+.overleaf_token
+
+# Overleaf sync script stays local
+sync_overleaf*.sh

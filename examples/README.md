@@ -2,6 +2,18 @@
 
 Generate phase field fracture datasets with stress/strain/displacement data.
 
+## Layout
+
+| Path | Role |
+|------|------|
+| [`fracture_gen/`](fracture_gen/) | Python library: random cracks, VTU→npz, videos (plot style via [`src/plot_style.py`](../src/plot_style.py)) |
+| [`run/`](run/) | Runnable CLI entry points (`gen_random_cracks.py`, `demo_fracture_sim.py`, `1/2/3_fracture_*_2D.py`, …) |
+| [`src/`](src/) | Example-local library: `_bootstrap.py` (sys.path setup), `fracture_sim.py` (`FractureSimRunner`) |
+| [`submit/`](submit/) | Bash: SLURM (`submit_gen_dat.sh`), demos, video regen |
+| [`to_be_del/`](to_be_del/) | Archived 3D / legacy scripts |
+
+No loose `.py`/`.sh` live in `examples/` root: Python is under `run/`, `src/`, or `fracture_gen/`; bash is under `submit/`.
+
 ---
 
 ## 🚀 Quick Start
@@ -100,9 +112,11 @@ EOF
 
 ## 📁 Files
 
-- **`generate_dataset.sh`** - Main dataset generation script
-- **`generate_geomat_dataset.py`** - Python implementation
-- **`demo_frac_sim.sh`** - Demo simulations (examples)
+- **`submit/submit_gen_dat.sh`** - SLURM random-crack dataset generation
+- **`run/gen_random_cracks.py`** - CLI for `fracture_gen/`
+- **`submit/demo_frac_sim.sh`** - Run 2D fracture demos
+- **`run/demo_slit_crack.py`** - SENT slit-crack phase-field demo (64-equivalent): F-u curve, phase/u_x/u_y snapshots, loading schematic (`submit/demo_slit_crack.sh`)
+- **`run/data_gen_workflow.py`** - Geomaterial crop visualization
 
 ---
 

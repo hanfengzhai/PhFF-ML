@@ -1,15 +1,16 @@
-import sys, os, numpy as np
+import os
+import numpy as np
 import matplotlib.pyplot as plt
 from matplotlib.tri import Triangulation
-# from mpi4py import MPI | not used
 from dolfin import *
-from mshr   import *
-from tqdm   import tqdm
-from copy   import copy
+from mshr import *
+from tqdm import tqdm
+from copy import copy
 from dolfin import MPI as dfMPI
-set_log_level(50)
-sys.path.append(os.path.join(os.path.dirname(__file__), '..'))
+
 from src.fem_visualize_utils import init_color_object
+
+set_log_level(50)
 
 class PhaseFieldFracture2D:
     '''class to solve phase-field fracture mechanics problems'''
@@ -59,16 +60,22 @@ class PhaseFieldFracture2D:
         self.unew, self.uold = Function(self.W), Function(self.W)
         self.pnew, self.pold = Function(self.V), Function(self.V)
         self.Hold = Function(self.V)
-        
+        self.u_linear = Function(self.W)
+        self.damage_threshold_intact = 0.5
+
         # Time stepping parameters
         self.t = 0
         self.deltaT = args.time_step
         self.tol = args.tolerance
         self.u_r = args.displacement_ratio
         
-        # Output files
-        self.conc_f = File(f"{self.output_dir}/phi.pvd")
-        self.fname  = open(f"{self.output_dir}/ForcevsDisp.txt", 'w')
+        # Output files (phase, displacement, strain, stress at each static step)
+        self.conc_f = File(self.output_dir + "/phi.pvd")
+        self.disp_f = File(self.output_dir + "/displacement.pvd")
+        self.strain_f = File(self.output_dir + "/strain.pvd")
+        self.stress_f = File(self.output_dir + "/stress.pvd")
+        self.TS = TensorFunctionSpace(self.mesh, "CG", 1)  # 2x2 tensor for strain/stress
+        self.fname  = open(self.output_dir + "/ForcevsDisp.txt", "w")
     
     def epsilon(self, u):
         '''Compute strain for a given displacement field u'''
@@ -117,7 +124,27 @@ class PhaseFieldFracture2D:
     def solver_phi(self, uold, unew, pnew):
         '''Return solver for phase field problem'''
         return LinearVariationalSolver(self.p_phi(uold, unew, pnew))
-    
+
+    def solve_linear_elasticity_intact(self):
+        '''Solve linear elasticity only in the intact region (phase < threshold).
+        The boundary of the damage field is treated as a free surface (traction-free).
+        Integration is over intact cells only; natural BC on the crack boundary gives sigma.n = 0.'''
+        phi_cell = project(self.pnew, self.WW)
+        cell_markers = MeshFunction("size_t", self.mesh, self.mesh.topology().dim())
+        cell_markers.set_all(0)
+        for c in cells(self.mesh):
+            dofs = self.WW.dofmap().cell_dofs(c.index())
+            phi_val = phi_cell.vector()[dofs[0]]
+            cell_markers[c.index()] = 1 if phi_val < self.damage_threshold_intact else 0
+        dx_sub = Measure("dx", domain=self.mesh, subdomain_data=cell_markers)
+        a_intact = inner(grad(self.v), self.sigma(self.u)) * dx_sub(1)
+        alpha_reg = 1e-12
+        a_reg = alpha_reg * inner(self.v, self.u) * dx_sub(0)
+        L_intact = inner(Constant((0.0, 0.0)), self.v) * dx
+        p_linear = LinearVariationalProblem(a_intact + a_reg, L_intact, self.u_linear, self.bc_u)
+        solver_linear = LinearVariationalSolver(p_linear)
+        solver_linear.solve()
+
     def solve(self, total_time=1.0, print_interval=10):
         '''Main solution loop (staggered scheme)'''
         # Setup boundary markers for traction computation
@@ -167,8 +194,15 @@ class PhaseFieldFracture2D:
 
                     if err < self.tol:
                         curr_step += 1
-                        # Save phase field and compute traction
+                        # Save phase field
                         self.conc_f << self.pnew
+                        # Elasticity on intact region only; damage boundary = free surface (traction-free)
+                        self.solve_linear_elasticity_intact()
+                        self.disp_f << self.u_linear
+                        strain_proj = project(self.epsilon(self.u_linear), self.TS)
+                        stress_proj = project(self.sigma(self.u_linear), self.TS)
+                        self.strain_f << strain_proj
+                        self.stress_f << stress_proj
                         Traction = dot(self.sigma(self.unew), n)
                         fy = assemble(Traction[1]*ds(1))
                         self.fname.write(f"{self.t*self.u_r}\t{fy}\n")
@@ -221,8 +255,8 @@ class PhaseFieldFracture2D:
         force_disp = np.loadtxt(f"{self.output_dir}/ForcevsDisp.txt")
         plt.figure(figsize=(5,5))
         plt.plot(force_disp[:,0], force_disp[:,1], 'k-', lw=2)
-        plt.xlabel(r'$u$', fontsize=12)
-        plt.ylabel(r'$F$', fontsize=12)
+        plt.xlabel(r'$u$', fontsize=15)
+        plt.ylabel(r'$F$', fontsize=15)
         plt.tight_layout()
         plt.savefig(f"{self.output_dir}/ForcevsDisp_{keyword}.png", dpi=300, transparent=True)
         plt.close()
@@ -452,8 +486,8 @@ class PhaseFieldFracture3D:
             force_disp = np.loadtxt(f"{self.output_dir}/ForcevsDisp.txt")
             plt.figure(figsize=(5,5))
             plt.plot(force_disp[:,0], force_disp[:,1], 'k-', lw=2)
-            plt.xlabel(r'$u$', fontsize=12)
-            plt.ylabel(r'$F$', fontsize=12)
+            plt.xlabel(r'$u$', fontsize=15)
+            plt.ylabel(r'$F$', fontsize=15)
             plt.tight_layout()
             plt.savefig(f"{self.output_dir}/ForcevsDisp_{keyword}.png", dpi=300, transparent=True)
             plt.close()

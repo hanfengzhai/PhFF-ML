@@ -1,11 +1,13 @@
-import sys, os, numpy as np
+import os
+import numpy as np
 import matplotlib.pyplot as plt
 from matplotlib.tri import Triangulation
 import matplotlib.colors as colors
 from fenics import *
 from tqdm import tqdm
-sys.path.append(os.path.join(os.path.dirname(__file__), '..'))
-from src.data_processing import plotting_params
+
+from src.plot_style import plotting_params, FONT_SIZE
+
 plt.rcParams.update(plotting_params)
 
 def init_color_object():
@@ -172,8 +174,8 @@ class visualize_geomat():
         plt.tricontourf(triang, values, levels=levels, cmap=self.cmap, vmin=self.vmin, vmax=self.vmax)
         plt.colorbar(label=f'{self.name}')
         plt.triplot(triang, 'k-', lw=0.5)
-        plt.xlabel(r"$X$", fontsize=12)
-        plt.ylabel(r"$Y$", fontsize=12)
+        plt.xlabel(r"$X$", fontsize=FONT_SIZE)
+        plt.ylabel(r"$Y$", fontsize=FONT_SIZE)
         plt.title(f'{self.name} field')
         plt.savefig(f'{self.output_folder}/{self.name}.png', dpi=300, transparent=True)
         plt.close()
@@ -187,8 +189,8 @@ class visualize_geomat():
         cb.set_label('Phase')
         plt.title(rf"Digital Rock Slice @ $Z={slice_index}$" "\n" 
                   rf"(Full Rock: $\mathbb{{R}}^{{{Xdim}\times {Ydim}\times {Zdim}}}$)")
-        plt.xlabel(r"$X$", fontsize=12)
-        plt.ylabel(r"$Y$", fontsize=12)
+        plt.xlabel(r"$X$", fontsize=FONT_SIZE)
+        plt.ylabel(r"$Y$", fontsize=FONT_SIZE)
         plt.tight_layout()
         plt.savefig(f'{self.output_folder}/digital_rock_discrete_{slice_index}.png', dpi=300, transparent=True)
         plt.close()
@@ -200,8 +202,8 @@ class visualize_geomat():
         plt.colorbar(ticks=[1, 2, 3, 4, 5], label='Phase', fraction=0.05, shrink=0.8)
         plt.title(rf"Digital Rock Slice @ $Z={slice_index}$" "\n" 
                   rf"(Full Rock: $\mathbb{{R}}^{{{Xdim}\times {Ydim}\times {Zdim}}}$)")
-        plt.xlabel(r"$X$", fontsize=12)
-        plt.ylabel(r"$Y$", fontsize=12)
+        plt.xlabel(r"$X$", fontsize=FONT_SIZE)
+        plt.ylabel(r"$Y$", fontsize=FONT_SIZE)
         plt.tight_layout()
         plt.savefig(f'{self.output_folder}/digital_rock_ref_{slice_index}.png', dpi=300, transparent=True)
         plt.close()
@@ -251,8 +253,8 @@ class visualize_geomat():
             x_coords, y_coords = idx[1], idx[0]
             plt.figure(figsize=(3.5, 3.5))
             plt.scatter(x_coords, y_coords, c=phase_color, s=1, marker='o', label=rf'$\Phi = {phase_val}$')
-            plt.xlabel(r"$X$", fontsize=12)
-            plt.ylabel(r"$Y$", fontsize=12)
+            plt.xlabel(r"$X$", fontsize=FONT_SIZE)
+            plt.ylabel(r"$Y$", fontsize=FONT_SIZE)
             plt.title(rf"Phase $\Phi = {phase_val}$ @ $Z={slice_index}$")
             plt.legend()
             plt.tight_layout()
@@ -316,8 +318,8 @@ class visualize_geomat():
             x_coords, y_coords = idx[1], idx[0]
             plt.scatter(x_coords, y_coords, c='darkblue', s=1, marker='o', label=rf'$\Phi = {phase_val}$', alpha=0.25)
         plt.scatter(coords[:, 1], coords[:, 0], c='red', s=1, marker='.', label=rf'Boundary $\Phi = {phase_val}$')
-        plt.xlabel(r"$X$", fontsize=12)
-        plt.ylabel(r"$Y$", fontsize=12)
+        plt.xlabel(r"$X$", fontsize=FONT_SIZE)
+        plt.ylabel(r"$Y$", fontsize=FONT_SIZE)
         plt.title(rf"Boundary for $\Phi = {phase_val}$ @ $Z={slice_index}$")
         plt.legend()
         plt.tight_layout()

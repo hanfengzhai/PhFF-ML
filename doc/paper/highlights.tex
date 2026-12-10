@@ -1,0 +1,43 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[margin=1in]{geometry}
+
+% Overleaf reuses output.aux across main documents. If main.tex (biblatex)
+% was compiled last, ignore leftover biblatex aux commands here.
+\makeatletter
+\providecommand{\abx@aux@refcontext}[1]{}
+\providecommand{\abx@aux@defaultrefcontext}[3]{}
+\providecommand{\abx@aux@cite}[2]{}
+\providecommand{\abx@aux@segm}[3]{}
+\providecommand{\abx@aux@defaultlabelprefix}[1]{}
+\providecommand{\abx@aux@page}[2]{}
+\providecommand{\abx@aux@fnpage}[2]{}
+\providecommand{\abx@aux@backref}[1]{}
+\makeatother
+
+\begin{document}
+
+\begin{center}
+{\Large\bfseries Highlights}\\[0.5em]
+{\normalsize Theoretical and Applied Fracture Mechanics}
+\end{center}
+
+\vspace{0.5em}
+
+\noindent\textit{Scalable dynamical inference of phase-field fracture from sparse and partial measurements}
+
+\vspace{1em}
+
+\begin{itemize}
+\item Sparse measurements reconstruct full phase-field damage and displacement fields
+\item Current damage withheld; history plus sparse sensing at each load step
+\item Held-out crack patterns match FEM paths, damage evolution, displacement
+\item Errors concentrate near propagating crack tips under sequential deployment
+\item 175x CPU and 253x GPU speedup vs repeated phase-field FEM solves
+\end{itemize}
+
+\vspace{1em}
+
+\noindent\small Each highlight is at most 85 characters including spaces, per the Elsevier Guide for Authors. Upload as a separate editable file named \texttt{highlights} at submission.
+
+\end{document}

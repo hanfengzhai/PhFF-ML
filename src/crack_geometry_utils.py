@@ -231,3 +231,7 @@ def create_mesh_markers_3D(mesh, marker_array, nx, ny, nz, Lx, Ly, Lz):
         
         markers[cell] = int(marker_array[z_idx, y_idx, x_idx])
     return markers
+
+
+# Alias used by examples/3_fracture_geomat_pore_2D.py
+create_phase_subdomain = create_phase_subdomain2D

@@ -1,0 +1,166 @@
+\documentclass[border=15pt,multi,tikz]{standalone}
+\usepackage{import}
+\usepackage{bm}
+\subimport{./layers/}{init} % predefined TikZ layer styles (Box, RightBandedBox, etc.)
+\usetikzlibrary{positioning}
+\usetikzlibrary{3d}
+\usepackage{amsfonts}
+
+% ---- Colors
+\def\InputColor{rgb:blue,1;white,5}
+\def\ConvColor{rgb:yellow,5;red,2.5;white,5}
+\def\ConvReluColor{rgb:yellow,5;red,5;white,5}
+\def\PoolColor{rgb:red,1;black,0.3}
+\def\FCLayerColor{rgb:green,4;black,1}
+\def\OutputLayerColor{rgb:blue,2;white,8}
+\def\GRUColor{rgb:violet,2;blue,2;white,6}
+
+\begin{document}
+\begin{tikzpicture}
+\large\sf
+\tikzstyle{connection}=[ultra thick,every node/.style={sloped,allow upside down},draw=\edgecolor,opacity=0.75]
+\renewcommand{\edgecolor}{black}
+
+% ===================== INPUT SEQUENCE =====================
+% \pic at (0,0,0) {Box={
+%   name=input_seq,
+%   caption={\rm\sffamily\LARGE 
+%   Sequence data:\\$\phi^{(t-\tau:t-1)}$, $\bm{u}^{(t-\tau:t-1)}$\\
+%   Sparse measurement:\\
+%   $\|\bm{u}\|^{(t)}$},
+%   fill=\InputColor,
+%   height=15,width=15,depth=15
+% }};
+\pic at (0,0,0) {Box={
+    name=input_seq,
+    caption={},
+    fill=\InputColor,
+    height=15,
+    width=15,
+    depth=15
+}};
+
+\node[align=center, font=\LARGE] at ([xshift=-.5cm,yshift=-2.5cm]input_seq-south) {
+    Sequence data\\
+    $\phi^{(t-\tau:t-1)},\; \bm{u}^{(t-\tau:t-1)}$\\
+    Sparse measurement:\\
+    $\|\bm{u}\|^{(t)}_{sample}$
+};
+% Optional: show that encoder is shared over time
+% \node[anchor=south west,align=left] at ([yshift=4mm]input_seq.north west)
+% {\small\textbf{Shared 2D CNN encoder per time step}};
+
+% ===================== ENCODER (PER TIME STEP) =====================
+% Conv2d 2->32 (32x32)
+\pic[shift={(2.0,0,0)}] at (input_seq-east) {RightBandedBox={
+  name=enc_c1,
+  caption={\rm\sffamily\LARGE Conv2D},
+  % , $32{\times}32$
+  fill=\ConvColor, bandfill=\ConvReluColor,
+  height=22,width=6,depth=22
+}};
+
+% Downsample Conv2d 32->C_hid stride=2 (16x16)
+\pic[shift={(2.2,0,0)}] at (enc_c1-east) {RightBandedBox={
+  name=enc_c2,
+  caption={\rm\sffamily\LARGE Conv2D},
+  % , $16{\times}16$
+  fill=\ConvColor, bandfill=\ConvReluColor,
+  height=30,width=7,depth=30
+}};
+
+% Refinement Conv2d C_hid->C_hid (16x16)
+\pic[shift={(2.2,0,0)}] at (enc_c2-east) {RightBandedBox={
+  name=enc_c3,
+  caption={\rm\sffamily\LARGE Conv2D},
+  % , $16{\times}16$
+  fill=\ConvColor, bandfill=\ConvReluColor,
+  height=30,width=7,depth=30
+}};
+
+% ===================== CONVGRU CORE =====================
+% \node[anchor=south west,align=left] at ([yshift=4mm]enc_c3.north west)
+% {\small\textbf{ConvGRU cell in latent space (recurrence over $t$)}};
+
+% Main ConvGRU block at 16x16
+\pic[shift={(2.6,0,0)}] at (enc_c3-east) {RightBandedBox={
+  name=convgru,
+  caption={\rm\sffamily\LARGE ConvGRU},
+  fill=\GRUColor, bandfill=\GRUColor,
+  height=28,width=9,depth=28
+}};
+
+% Draw an explicit recurrent loop on ConvGRU (h_{t-1} -> h_t)
+% \draw[connection] ([xshift=-2mm,yshift=10mm]convgru-west) to[out=140,in=40]
+% node[pos=0.5,above,align=center]{\small $h_{t-1}$}
+% ([xshift=-2mm,yshift=-10mm]convgru-west);
+% \node[anchor=west] at ([xshift=2mm]convgru-east) {\small $h_t$};
+
+% A small "unroll over time" box to indicate iteration t=1..T
+\pic[shift={(2.5,0,0)}] at (convgru-east) {Box={
+  name=unroll,
+  caption={\rm\sffamily\LARGE for $t$ $=$ $1\cdots T$:\\ encode $x_t$ $\mapsto$ update $h_t$},
+  fill=\FCLayerColor,
+  height=12,width=25,depth=5
+}};
+
+% ConvTranspose2d C_hid->32 (16x16 -> 32x32)
+\pic[shift={(2.5,0,0)}] at (unroll-east) {RightBandedBox={
+  name=dec_up,
+  caption={\rm\sffamily\LARGE ConvT2D},
+  % , $32{\times}32$
+  fill=\ConvColor, bandfill=\ConvReluColor,
+  height=22,width=7,depth=22
+}};
+
+% Conv2d 32->16 (32x32)
+\pic[shift={(2.2,0,0)}] at (dec_up-east) {RightBandedBox={
+  name=dec_c1,
+  caption={\rm\sffamily\LARGE Conv2D},
+   % $32{\times}32$
+  fill=\ConvColor, bandfill=\ConvReluColor,
+  height=20,width=6,depth=20
+}};
+
+% Conv2d 16->2 (output)
+\pic[shift={(2.2,0,0)}] at (dec_c1-east) {Box={
+  name=dec_out,
+  caption={\rm\sffamily\LARGE Conv2D},
+  fill=\ConvColor,
+  height=18,width=5,depth=18
+}};
+
+% ===================== OUTPUT =====================
+\pic[shift={(2.0,0,0)}] at (dec_out-east) {Box={
+  name=output,
+  caption={},
+  % \rm\sffamily\LARGE Prediction:\\ $\hat{\phi}^{(t)}$, $\hat{\bm{u}}^{(t)}$},
+  fill=\OutputLayerColor,
+  height=15,width=15,depth=1
+}};
+\node[align=center, font=\LARGE] at ([xshift=0cm,yshift=-2cm]output-south) {
+    Prediction:\\ $\hat{\phi}^{(t)}$, $\hat{\bm{u}}^{(t)}$
+};
+% ===================== CONNECTIONS =====================
+\draw[connection] (input_seq-east) -- node {\midarrow} (enc_c1-west);
+\draw[connection] (enc_c1-east) -- node {\midarrow} (enc_c2-west);
+\draw[connection] (enc_c2-east) -- node {\midarrow} (enc_c3-west);
+\draw[connection] (enc_c3-east) -- node {\midarrow} (convgru-west);
+
+\draw[connection] (convgru-east) -- node {\midarrow} (unroll-west);
+\draw[connection] (unroll-east) -- node {\midarrow} (dec_up-west);
+\draw[connection] (dec_up-east) -- node {\midarrow} (dec_c1-west);
+\draw[connection] (dec_c1-east) -- node {\midarrow} (dec_out-west);
+\draw[connection] (dec_out-east) -- node {\midarrow} (output-west);
+
+% ===================== OPTIONAL: SHAPE NOTES =====================
+% \node[align=left,anchor=north west] at ([yshift=-6mm]input_seq.south west) {\small
+% \begin{tabular}{@{}l@{}}
+% \textbf{Model:} Encoder ($32{\times}32{\to}16{\times}16$) $\rightarrow$ ConvGRU over time in latent space $\rightarrow$ Decoder ($16{\times}16{\to}32{\times}32$).\\
+% \textbf{Channels:} input/output are 2 ($\alpha_{11},\alpha_{12}$). Hidden has $C_{\rm hid}$ channels (e.g., 64).\\
+% \textbf{Prediction:} consumes $x_{t-\tau},\ldots,x_t$ and outputs $\hat{x}_{t+1}$ from final hidden state $h_T$.\\
+% \end{tabular}
+% };
+
+\end{tikzpicture}
+\end{document}

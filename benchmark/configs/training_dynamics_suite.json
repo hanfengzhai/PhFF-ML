@@ -1,0 +1,13 @@
+{
+  "suite": "training_dynamics",
+  "description": "Training-process study for the CNN2D-ConvGRU baseline.",
+  "backbone": "cnn2d_convgru",
+  "epoch_sweep": [100, 500, 1000],
+  "optimizer_sweep": ["adam", "sgd", "muon"],
+  "reference_epochs": 100,
+  "reference_stages": {
+    "phi_stage_epochs": 30,
+    "disp_stage_epochs": 60,
+    "finetune_epochs": 10
+  }
+}
