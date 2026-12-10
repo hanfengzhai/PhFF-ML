@@ -236,50 +236,73 @@ def check_compiled_pdf_tables(pdf_path, body_tol_pt=0.5, expect_tables=0):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Hard-fail layout check for figures, overlaps, tables, and Appendix labels.")
-    parser.add_argument("--tex", required=True, help="Path to main .tex file")
+    parser.add_argument("--tex", default=None, help="Path to main .tex file")
     parser.add_argument("--pdf", default=None, help="Optional path to compiled .pdf for table & Appendix checks")
+    parser.add_argument("--figures-dir", default=None, help="Optional directory of standalone vector figure PDFs to audit")
     parser.add_argument("--target-pt", type=float, default=8.50)
     parser.add_argument("--tol-pt", type=float, default=0.15)
     args = parser.parse_args()
 
-    tex_path = Path(args.tex).resolve()
-    tex_text = tex_path.read_text(encoding="utf-8")
-    root = tex_path.parent
-    figs = parse_included_figures(tex_text)
-    if not figs:
-        print("ERROR: No \\includegraphics found in", tex_path)
-        sys.exit(1)
+    if not args.tex and not args.figures_dir:
+        parser.error("Provide either --tex or --figures-dir.")
 
     failures = []
-    for rel, frac in figs:
-        fpath = root / rel
-        if not fpath.exists():
-            failures.append(f"{rel}: file not found")
-            continue
-        if fpath.suffix.lower() != ".pdf":
-            failures.append(f"{rel}: not a vector PDF")
-            continue
-        primary_pt, all_pts, top_fonts, errs = check_single_figure(fpath, frac, args.target_pt, args.tol_pt)
-        status = "FAIL" if errs else "PASS"
-        for err in errs:
-            failures.append(f"{rel}: {err}")
-        print(f"[{status}] {rel:36s} (w={frac:.2f}\\lw) | primary={primary_pt:.2f}pt | all_pts={all_pts} | fonts={top_fonts}")
+    figs = []
 
-    tex_issues = check_tables_and_appendix_tex(tex_text)
-    for issue in tex_issues:
-        failures.append(f"TeX check: {issue}")
-    print(f"[{'FAIL' if tex_issues else 'PASS'}] TeX table-sizing & Appendix counter check ({len(tex_issues)} issues)")
+    if args.figures_dir:
+        fig_dir = Path(args.figures_dir).resolve()
+        width_overrides = {"domain_overview.pdf": 0.82}
+        pdf_files = sorted(fig_dir.glob("*.pdf"))
+        if not pdf_files:
+            print("ERROR: No PDF figures found in", fig_dir)
+            sys.exit(1)
+        for fpath in pdf_files:
+            frac = width_overrides.get(fpath.name, 1.0)
+            figs.append((fpath.name, frac))
+            primary_pt, all_pts, top_fonts, errs = check_single_figure(fpath, frac, args.target_pt, args.tol_pt)
+            status = "FAIL" if errs else "PASS"
+            for err in errs:
+                failures.append(f"{fpath.name}: {err}")
+            print(f"[{status}] {fpath.name:36s} (w={frac:.2f}\\lw) | primary={primary_pt:.2f}pt | all_pts={all_pts} | fonts={top_fonts}")
 
-    if args.pdf:
-        clean_tex = "\n".join(line.split("%")[0] for line in tex_text.splitlines())
-        n_tex_tables = len(re.findall(r"\\begin\{table\*?\}", clean_tex))
-        body_pt, captions, pdf_issues = check_compiled_pdf_tables(
-            Path(args.pdf).resolve(), expect_tables=n_tex_tables
-        )
-        for issue in pdf_issues:
-            failures.append(f"PDF table check: {issue}")
-        tags = [tag for _, tag, _ in captions]
-        print(f"[{'FAIL' if pdf_issues else 'PASS'}] Compiled PDF tables ({len(captions)}/{n_tex_tables} tables vs body={body_pt:.2f}pt): {tags}")
+    if args.tex:
+        tex_path = Path(args.tex).resolve()
+        tex_text = tex_path.read_text(encoding="utf-8")
+        root = tex_path.parent
+        tex_figs = parse_included_figures(tex_text)
+        if not tex_figs:
+            print("ERROR: No \\includegraphics found in", tex_path)
+            sys.exit(1)
+        figs.extend(tex_figs)
+        for rel, frac in tex_figs:
+            fpath = root / rel
+            if not fpath.exists():
+                failures.append(f"{rel}: file not found")
+                continue
+            if fpath.suffix.lower() != ".pdf":
+                failures.append(f"{rel}: not a vector PDF")
+                continue
+            primary_pt, all_pts, top_fonts, errs = check_single_figure(fpath, frac, args.target_pt, args.tol_pt)
+            status = "FAIL" if errs else "PASS"
+            for err in errs:
+                failures.append(f"{rel}: {err}")
+            print(f"[{status}] {rel:36s} (w={frac:.2f}\\lw) | primary={primary_pt:.2f}pt | all_pts={all_pts} | fonts={top_fonts}")
+
+        tex_issues = check_tables_and_appendix_tex(tex_text)
+        for issue in tex_issues:
+            failures.append(f"TeX check: {issue}")
+        print(f"[{'FAIL' if tex_issues else 'PASS'}] TeX table-sizing & Appendix counter check ({len(tex_issues)} issues)")
+
+        if args.pdf:
+            clean_tex = "\n".join(line.split("%")[0] for line in tex_text.splitlines())
+            n_tex_tables = len(re.findall(r"\\begin\{table\*?\}", clean_tex))
+            body_pt, captions, pdf_issues = check_compiled_pdf_tables(
+                Path(args.pdf).resolve(), expect_tables=n_tex_tables
+            )
+            for issue in pdf_issues:
+                failures.append(f"PDF table check: {issue}")
+            tags = [tag for _, tag, _ in captions]
+            print(f"[{'FAIL' if pdf_issues else 'PASS'}] Compiled PDF tables ({len(captions)}/{n_tex_tables} tables vs body={body_pt:.2f}pt): {tags}")
 
     if failures:
         print("\nFIGURE AND TABLE LAYOUT CHECK FAILED:")

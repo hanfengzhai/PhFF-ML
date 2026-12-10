@@ -32,9 +32,9 @@ for path in (_ML_PKG, _ML_ROOT, _REPO_ROOT):
     if path not in sys.path:
         sys.path.insert(0, path)
 
-from adhoc_plot_damage_ratio_512 import build_model  # noqa: E402
 from dataset_phase_disp import PHASE_SHIFT, PhaseDispDataset  # noqa: E402
 from src.plot_style import ensure_plot_style, FONT_SIZE  # noqa: E402
+from src.surrogate.evaluator import load_surrogate_model  # noqa: E402
 
 CASES = {
     "256": {
@@ -156,29 +156,24 @@ def plot_speedup_bars(case_key, rows, out_path):
 
 
 def load_model_and_bounds(results_dir, grid_size, device):
-    config_path = os.path.join(results_dir, "train_config.json")
-    norm_path = os.path.join(results_dir, "norm_cache.json")
-    ckpt_path = os.path.join(results_dir, "models", "best_convgru.pth")
-    for path in (config_path, norm_path, ckpt_path):
-        if not os.path.isfile(path):
-            raise FileNotFoundError(f"Required artifact not found: {path}")
-    with open(config_path) as f:
-        cfg = json.load(f)
-    with open(norm_path) as f:
-        norm = json.load(f)
-    model = build_model(ckpt_path, cfg, norm, grid_size, device)
+    model, cfg, u_mag_scale = load_surrogate_model(
+        _ML_PKG,
+        results_dir=results_dir,
+        grid_size=grid_size,
+        device=device,
+    )
     bounds = (PHASE_SHIFT, PHASE_SHIFT + 1.0)
-    return model, bounds, cfg
+    return model, bounds, cfg, u_mag_scale
 
 
-def benchmark_case(case_key, results_dir, out_dir, device, repeats):
+def benchmark_case(case_key, results_dir, out_dir, device, repeats, data_root_override=None, config_ids_override=None):
     spec = CASES[case_key]
-    data_root = spec["data_root"]
-    config_ids = spec["config_ids"]
+    data_root = data_root_override or spec["data_root"]
+    config_ids = list(config_ids_override) if config_ids_override else list(spec["config_ids"])
     seq_len = spec["seq_len"]
 
     grid_size = 256 if case_key == "256" else 512
-    model, bounds, _ = load_model_and_bounds(results_dir, grid_size, device)
+    model, bounds, _, u_mag_scale = load_model_and_bounds(results_dir, grid_size, device)
 
     dataset = PhaseDispDataset(
         data_root,
@@ -187,6 +182,7 @@ def benchmark_case(case_key, results_dir, out_dir, device, repeats):
         seq_len=seq_len,
         sensor_n=spec["sensor_n"],
         config_ids=config_ids,
+        u_mag_scale=u_mag_scale,
         cache_size=max(len(config_ids), 8),
     )
 
@@ -259,6 +255,8 @@ def main():
         "--repeats", type=int, default=1,
         help="Repeat surrogate timing and take the median (default: 1).",
     )
+    parser.add_argument("--data_root", default=None, help="Optional dataset root override.")
+    parser.add_argument("--config_ids", default="", help="Optional comma-separated config IDs.")
     args = parser.parse_args()
 
     device = args.device
@@ -266,9 +264,18 @@ def main():
         print("CUDA unavailable; falling back to CPU.")
         device = "cpu"
 
+    override_ids = [int(tok.strip()) for tok in args.config_ids.split(",") if tok.strip()] or None
     os.makedirs(args.out_dir, exist_ok=True)
     for case_key in args.cases:
-        benchmark_case(case_key, args.results_dir, args.out_dir, device, args.repeats)
+        benchmark_case(
+            case_key,
+            args.results_dir,
+            args.out_dir,
+            device,
+            args.repeats,
+            data_root_override=args.data_root,
+            config_ids_override=override_ids,
+        )
 
 
 if __name__ == "__main__":

@@ -66,9 +66,12 @@ def verify_train_convgru_accepts_args():
     cmd = _baseline_cmd()
     idx = cmd.index("ml/train_convgru.py")
     argv = cmd[idx + 1 :]
+    env = dict(os.environ)
+    env.setdefault("MKL_THREADING_LAYER", "GNU")
     proc = subprocess.run(
         [sys.executable, "ml/train_convgru.py", *argv, "--help"],
         cwd=_ML_DIR,
+        env=env,
         capture_output=True,
         text=True,
     )

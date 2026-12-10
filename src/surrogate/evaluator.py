@@ -84,6 +84,7 @@ def load_surrogate_model(
     *,
     results_dir: Optional[str | Path] = None,
     checkpoint_name: str = "best_convgru.pth",
+    grid_size: int = 256,
     device: str | torch.device = "cpu",
 ) -> Tuple[torch.nn.Module, Dict[str, object], float]:
     """Load trained CNN2D-ConvGRU checkpoint and strictly read u_mag_scale from saved metadata."""
@@ -114,12 +115,17 @@ def load_surrogate_model(
     if u_mag_scale_raw is None:
         u_mag_scale_raw = cfg.get("u_mag_scale")
     if u_mag_scale_raw is None:
+        norm_path = res_path / "norm_cache.json"
+        if norm_path.exists():
+            u_mag_scale_raw = json.loads(norm_path.read_text(encoding="utf-8")).get("u_mag_scale")
+    if u_mag_scale_raw is None:
         raise KeyError(
             f"Missing 'u_mag_scale' in both {ckpt_path} and {cfg_path}; refusing to use a silent fallback."
         )
     u_mag_scale = float(u_mag_scale_raw)
 
     model = PhiConvGRUDispModel(
+        image_size=int(grid_size),
         C_hid=int(cfg.get("hidden_channels", 32)),
         phi_in_channels=int(cfg.get("phi_in_channels", 2)),
         disp_in_channels=int(cfg.get("disp_in_channels", 3)),
@@ -127,6 +133,11 @@ def load_surrogate_model(
         mask_type=str(cfg.get("mask_type", "sigmoid")),
         mask_softness=float(cfg.get("mask_softness", 0.05)),
         interface_band=float(cfg.get("interface_band", 0.05)),
+        use_fno_refiner=bool(cfg.get("use_fno_refiner", False)),
+        fno_width=int(cfg.get("fno_width", 48)),
+        fno_modes_x=int(cfg.get("fno_modes_x", 16)),
+        fno_modes_y=int(cfg.get("fno_modes_y", 16)),
+        fno_refiner_scale=float(cfg.get("fno_refiner_scale", 0.1)),
         seq2one_backbone=str(cfg.get("seq2one_backbone", "cnn2d_convgru")),
     ).to(torch_device)
     model.load_state_dict(state_dict)
@@ -502,3 +513,162 @@ def eval_physical_scale_transfer(
         per_cfg.append(row)
 
     return aggregate_trajectory_metrics(per_cfg)
+
+
+def _hard_damage_ratio(phi: np.ndarray, threshold: float = 0.5) -> float:
+    """Ratio of damaged (phi >= threshold) to intact (phi < threshold) pixels."""
+    arr = np.asarray(phi)
+    damaged = int(np.count_nonzero(arr >= threshold))
+    intact = int(np.count_nonzero(arr < threshold))
+    return float(damaged / max(intact, 1))
+
+
+@torch.no_grad()
+def compute_damage_ratio_series(
+    model: torch.nn.Module,
+    ml_root: str | Path,
+    data_root: str | Path,
+    config_ids: Sequence[int],
+    u_mag_scale: float,
+    *,
+    sensor_n: int = 32,
+    seq_len: int = 10,
+    device: str | torch.device = "cpu",
+    threshold: float = 0.5,
+    show_progress: bool = False,
+) -> List[Dict[str, object]]:
+    """Compute teacher-forced one-step hard and integral damage ratios eta(t) across configs."""
+    ml_path = Path(ml_root).resolve()
+    if str(ml_path) not in sys.path:
+        sys.path.insert(0, str(ml_path))
+    from dataset_phase_disp import PHASE_SHIFT, PhaseDispDataset
+
+    torch_device = torch.device(device)
+    dataset = PhaseDispDataset(
+        data_root=str(data_root),
+        first_config=min(config_ids),
+        last_config=max(config_ids),
+        seq_len=seq_len,
+        sensor_n=sensor_n,
+        cache_size=max(len(config_ids), 8),
+        config_ids=list(config_ids),
+        u_mag_scale=u_mag_scale,
+    )
+    lo0, hi0 = PHASE_SHIFT, PHASE_SHIFT + 1.0
+    series: List[Dict[str, object]] = []
+    for cid in tqdm(config_ids, desc=f"Damage ratio (N_s={sensor_n}^2)", disable=not show_progress):
+        cfg_idx = dataset.config_ids.index(int(cid))
+        phase, _, _, _, _ = dataset._load_config(dataset.config_dirs[cfg_idx])
+        t_len = int(phase.shape[0])
+        if t_len <= 0:
+            continue
+
+        steps, gt_hard, pred_hard, field_mae, gt_soft, pred_soft = [], [], [], [], [], []
+        for k in range(t_len):
+            gt_phi = phase[k] - PHASE_SHIFT
+            if k < seq_len:
+                pred_phi = gt_phi.copy()
+            else:
+                x_phi, x_disp, _, _ = dataset.build_sample(cfg_idx, k)
+                pred, _ = model(
+                    x_phi.unsqueeze(0).to(torch_device),
+                    x_disp.unsqueeze(0).to(torch_device),
+                )
+                pred_phi = np.clip(pred[0, 0].cpu().numpy(), lo0, hi0) - PHASE_SHIFT
+
+            steps.append(int(k))
+            gt_hard.append(_hard_damage_ratio(gt_phi, threshold=threshold))
+            pred_hard.append(_hard_damage_ratio(pred_phi, threshold=threshold))
+            field_mae.append(100.0 * float(np.mean(np.abs(pred_phi - gt_phi))))
+            gt_soft.append(float(compute_integral_damage_ratio(gt_phi)))
+            pred_soft.append(float(compute_integral_damage_ratio(pred_phi)))
+
+        series.append(
+            {
+                "config_id": int(cid),
+                "steps": np.asarray(steps, dtype=np.float32),
+                "gt_ratio": np.asarray(gt_hard, dtype=np.float32),
+                "pred_ratio": np.asarray(pred_hard, dtype=np.float32),
+                "field_mae_pct": np.asarray(field_mae, dtype=np.float32),
+                "gt_soft": np.asarray(gt_soft, dtype=np.float32),
+                "pred_soft": np.asarray(pred_soft, dtype=np.float32),
+            }
+        )
+    return series
+
+
+def save_damage_ratio_npz(series: Sequence[Dict[str, object]], npz_path: str | Path) -> Path:
+    """Save 6-row damage-ratio series archive [steps, gt_hard, pred_hard, mae%, gt_soft, pred_soft]."""
+    out_path = Path(npz_path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {}
+    for entry in series:
+        rows = [
+            entry["steps"],
+            entry["gt_ratio"],
+            entry["pred_ratio"],
+            entry["field_mae_pct"],
+            entry["gt_soft"],
+            entry["pred_soft"],
+        ]
+        payload[f"config_{int(entry['config_id']):03d}"] = np.asarray(rows, dtype=np.float32)
+    np.savez_compressed(out_path, **payload)
+    return out_path
+
+
+def load_damage_ratio_npz(npz_path: str | Path) -> List[Dict[str, object]]:
+    """Load 6-row damage-ratio series archive saved by save_damage_ratio_npz."""
+    series: List[Dict[str, object]] = []
+    with np.load(npz_path) as data:
+        for key in sorted(data.files):
+            arr = np.asarray(data[key], dtype=np.float32)
+            entry: Dict[str, object] = {
+                "config_id": int(key.split("_")[1]),
+                "steps": arr[0],
+                "gt_ratio": arr[1],
+                "pred_ratio": arr[2],
+            }
+            if arr.shape[0] >= 4:
+                entry["field_mae_pct"] = arr[3]
+            if arr.shape[0] >= 6:
+                entry["gt_soft"] = arr[4]
+                entry["pred_soft"] = arr[5]
+            series.append(entry)
+    return series
+
+
+def summarize_damage_ratio_series(
+    series: Sequence[Dict[str, object]],
+    *,
+    seq_len: int = 10,
+) -> Dict[str, object]:
+    """Compute unshifted 100*eta bias, MAE, RMSE, and worst-case MAE over predicted steps k >= seq_len."""
+    biases, maes, rmses, per_config = [], [], [], []
+    for entry in series:
+        gt_soft = np.asarray(entry["gt_soft"], dtype=np.float64)[seq_len:]
+        pred_soft = np.asarray(entry["pred_soft"], dtype=np.float64)[seq_len:]
+        diff = 100.0 * (pred_soft - gt_soft)
+        bias = float(np.mean(diff))
+        mae = float(np.mean(np.abs(diff)))
+        rmse = float(np.sqrt(np.mean(diff ** 2)))
+        biases.append(bias)
+        maes.append(mae)
+        rmses.append(rmse)
+        per_config.append(
+            {
+                "config_id": int(entry["config_id"]),
+                "bias_pct": bias,
+                "mae_pct": mae,
+                "rmse_pct": rmse,
+            }
+        )
+    worst_idx = int(np.argmax(maes)) if maes else 0
+    return {
+        "n_configs": len(series),
+        "mean_bias_pct": float(np.mean(biases)) if biases else 0.0,
+        "mean_mae_pct": float(np.mean(maes)) if maes else 0.0,
+        "mean_rmse_pct": float(np.mean(rmses)) if rmses else 0.0,
+        "worst_mae_pct": float(maes[worst_idx]) if maes else 0.0,
+        "worst_config_id": int(per_config[worst_idx]["config_id"]) if per_config else -1,
+        "per_config": per_config,
+    }

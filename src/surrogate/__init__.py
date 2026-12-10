@@ -2,10 +2,14 @@
 
 from .evaluator import (
     SparseSensorDataset,
+    compute_damage_ratio_series,
     eval_physical_scale_transfer,
     eval_sequential_rollout_suite,
     eval_single_step_suite,
+    load_damage_ratio_npz,
     load_surrogate_model,
+    save_damage_ratio_npz,
+    summarize_damage_ratio_series,
 )
 from .metrics import (
     aggregate_trajectory_metrics,
@@ -45,6 +49,7 @@ __all__ = [
     "apply_sensor_operator",
     "build_window_tensors",
     "compute_band_metrics",
+    "compute_damage_ratio_series",
     "compute_integral_damage_ratio",
     "compute_mask_weights",
     "compute_r2",
@@ -55,9 +60,12 @@ __all__ = [
     "eval_physical_scale_transfer",
     "eval_sequential_rollout_suite",
     "eval_single_step_suite",
+    "load_damage_ratio_npz",
     "load_surrogate_model",
     "make_boundary_coords",
     "make_scattered_coords",
     "masked_vector_loss",
     "normalize_vector_field",
+    "save_damage_ratio_npz",
+    "summarize_damage_ratio_series",
 ]

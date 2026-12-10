@@ -118,15 +118,16 @@ class SensorSpec:
 
 @dataclass(frozen=True)
 class PathManifest:
-    """External data, checkpoint, and output paths loaded from JSON or environment variables."""
+    """External data, checkpoint, benchmark, and output paths loaded from JSON or env vars."""
 
-    slit_demo_dir: str = ""
-    random_cracks_dir: str = ""
-    dense_512_dir: str = ""
-    ml_root: str = ""
-    results_dir: str = ""
-    sensitivity_dir: str = ""
-    optimizer_root: str = ""
+    slit_demo_dir: str = "examples/demo_slit_crack"
+    random_cracks_dir: str = "examples/ResultsDir_random_cracks"
+    dense_512_dir: str = "examples/ResultsDir_random_cracks_512_dense10_24cracks"
+    ml_root: str = "machine_learning/ml"
+    results_dir: str = "machine_learning/results_convgru"
+    benchmark_root: str = "benchmark/results"
+    sensitivity_dir: str = "outputs/sensitivity"
+    optimizer_root: str = "benchmark/results/training_dynamics/optimizers"
     out_dir: str = "outputs/figures"
 
     @classmethod
@@ -139,14 +140,15 @@ class PathManifest:
     @classmethod
     def from_env(cls) -> "PathManifest":
         return cls(
-            slit_demo_dir=os.environ.get("PHFF_SLIT_DEMO_DIR", ""),
-            random_cracks_dir=os.environ.get("PHFF_DATA_ROOT", ""),
-            dense_512_dir=os.environ.get("PHFF_DENSE_512_DIR", ""),
-            ml_root=os.environ.get("PHFF_ML_ROOT", ""),
-            results_dir=os.environ.get("PHFF_RESULTS_DIR", ""),
-            sensitivity_dir=os.environ.get("PHFF_SENSITIVITY_DIR", ""),
-            optimizer_root=os.environ.get("PHFF_OPT_ROOT", ""),
-            out_dir=os.environ.get("PHFF_OUT_DIR", "outputs/figures"),
+            slit_demo_dir=os.environ.get("PHFF_SLIT_DEMO_DIR", cls.slit_demo_dir),
+            random_cracks_dir=os.environ.get("PHFF_DATA_ROOT", cls.random_cracks_dir),
+            dense_512_dir=os.environ.get("PHFF_DENSE_512_DIR", cls.dense_512_dir),
+            ml_root=os.environ.get("PHFF_ML_ROOT", cls.ml_root),
+            results_dir=os.environ.get("PHFF_RESULTS_DIR", cls.results_dir),
+            benchmark_root=os.environ.get("PHFF_BENCHMARK_ROOT", cls.benchmark_root),
+            sensitivity_dir=os.environ.get("PHFF_SENSITIVITY_DIR", cls.sensitivity_dir),
+            optimizer_root=os.environ.get("PHFF_OPT_ROOT", cls.optimizer_root),
+            out_dir=os.environ.get("PHFF_OUT_DIR", cls.out_dir),
         )
 
     def resolve(self, field_name: str, cli_override: Optional[str] = None) -> Path:

@@ -1,5 +1,6 @@
-"""Unit, math-parity, layout, and code-naming tests for the PhFF-ML surrogate pipeline."""
+"""Unit, math-parity, benchmark-aggregation, layout, and code-hygiene tests for PhFF-ML."""
 
+import json
 from pathlib import Path
 import re
 import sys
@@ -15,6 +16,9 @@ import torch
 REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
+ML_ROOT = REPO_ROOT / "machine_learning" / "ml"
+if str(ML_ROOT) not in sys.path:
+    sys.path.insert(0, str(ML_ROOT))
 
 from src.surrogate import (
     FieldSpec,
@@ -32,14 +36,17 @@ from src.surrogate import (
     compute_rmse,
     compute_step_scale,
     denormalize_vector_field,
+    load_damage_ratio_npz,
     masked_vector_loss,
     normalize_vector_field,
+    save_damage_ratio_npz,
+    summarize_damage_ratio_series,
 )
 from src.visualization.style import canonical_width_in, save_locked_width
 
 
 class TestSurrogatePipeline(unittest.TestCase):
-    """Verify schema generality, exact equations, locked figure export, and naming rules."""
+    """Verify schemas, equations, models, benchmark tables, figure checks, and code hygiene."""
 
     def test_declarative_state_spec_works_with_arbitrary_domain_fields(self):
         """StateSpec loads non-fracture fields dynamically without hard-coded names."""
@@ -105,11 +112,35 @@ class TestSurrogatePipeline(unittest.TestCase):
         loss_val = masked_vector_loss(pred_u, true_u, phi_shift, mask_spec)
         self.assertTrue(torch.isclose(loss_val, torch.tensor(4.0), atol=1e-5))
 
-    def test_integral_damage_ratio_matches_damaged_over_intact_definition(self):
-        """compute_integral_damage_ratio computes sum(phi) / sum(1 - phi)."""
+    def test_integral_damage_ratio_and_npz_round_trip(self):
+        """Integral damage ratio and 6-row NPZ cache preserve exact k >= seq_len summary metrics."""
         phi = np.full((3, 8, 8), 0.25, dtype=np.float32)
         eta = compute_integral_damage_ratio(phi)
         np.testing.assert_allclose(eta, 0.25 / 0.75, atol=1e-6)
+
+        steps = np.arange(15, dtype=np.float32)
+        gt_soft = np.linspace(0.04, 0.07, 15, dtype=np.float32)
+        pred_soft = gt_soft.copy()
+        pred_soft[10:] += 0.001  # +0.100% bias on predicted steps
+        series = [
+            {
+                "config_id": 77,
+                "steps": steps,
+                "gt_ratio": gt_soft,
+                "pred_ratio": pred_soft,
+                "field_mae_pct": np.zeros(15, dtype=np.float32),
+                "gt_soft": gt_soft,
+                "pred_soft": pred_soft,
+            }
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            npz_path = save_damage_ratio_npz(series, Path(tmp) / "eta_test.npz")
+            loaded = load_damage_ratio_npz(npz_path)
+            stats = summarize_damage_ratio_series(loaded, seq_len=10)
+            self.assertEqual(stats["n_configs"], 1)
+            self.assertAlmostEqual(stats["mean_bias_pct"], 0.100, places=4)
+            self.assertAlmostEqual(stats["mean_mae_pct"], 0.100, places=4)
+            self.assertEqual(stats["worst_config_id"], 77)
 
     def test_window_packing_withholds_current_scalar_and_respects_controls(self):
         """Current-step scalar channel stays zero; zero_curr and persistence controls work."""
@@ -148,11 +179,75 @@ class TestSurrogatePipeline(unittest.TestCase):
         self.assertEqual(agg["worst_r2_phi"][0]["config_id"], 2)
         self.assertAlmostEqual(agg["r2_phi"]["min"], 0.80, places=6)
 
+    def test_cnn2d_convgru_forward_and_parameter_budget(self):
+        """Three-branch CNN2D-ConvGRU runs on 32x32 and 64x64 rasters at exact 251,619 params."""
+        from param_budget import reference_budget
+        from train_convgru import PhiConvGRUDispModel
+
+        model = PhiConvGRUDispModel(image_size=256, C_hid=32, use_fno_refiner=False)
+        n_params = sum(p.numel() for p in model.parameters())
+        self.assertEqual(n_params, 251619)
+        self.assertEqual(n_params, reference_budget(256, 32, use_fno_refiner=False))
+
+        model.eval()
+        with torch.no_grad():
+            for side in (32, 64):
+                x_phi = torch.ones((1, 4, 2, side, side), dtype=torch.float32)
+                x_disp = torch.ones((1, 4, 3, side, side), dtype=torch.float32)
+                out, aux = model(x_phi, x_disp)
+                self.assertEqual(tuple(out.shape), (1, 3, side, side))
+                self.assertTrue(torch.isfinite(out).all())
+
+    def test_benchmark_aggregators_emit_75_25_tables(self):
+        """Spatial/temporal and optimizer aggregators read report R2 and emit clean 75/25 LaTeX."""
+        sys.path.insert(0, str(REPO_ROOT / "benchmark"))
+        from aggregate_metrics import write_combined_latex_table
+        from aggregate_training_dynamics import _summarize_run, write_optimizer_latex_table
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            rows = [
+                {
+                    "suite": "spatial",
+                    "backbone": "cnn2d_convgru",
+                    "gpu_name": "NVIDIA L40S",
+                    "train_wall_seconds": 3600.0 * 66.22,
+                    "test_config_ids": list(range(76, 101)),
+                    "aggregate": {"phi_r2_mean": 0.9998},
+                    "per_config": {"76": {"phi": {"r2": 0.9998}}},
+                }
+            ]
+            comb_tex = tmp_dir / "combined.tex"
+            write_combined_latex_table(rows, str(comb_tex))
+            comb_text = comb_tex.read_text(encoding="utf-8")
+            self.assertIn("75 training and 25 report trajectories", comb_text)
+            self.assertIn("configs 76--100", comb_text)
+            self.assertIn("$0.9998$", comb_text)
+
+            run_dir = tmp_dir / "adam_ep100"
+            run_dir.mkdir()
+            (run_dir / "metrics.json").write_text(
+                json.dumps({"train_wall_seconds": 238051.5, "aggregate": {"phi_r2_mean": 0.9997}}),
+                encoding="utf-8",
+            )
+            run_summary = _summarize_run(
+                {
+                    "label": "adam_ep100",
+                    "run_dir": str(run_dir),
+                    "config": {"optimizer": "adam", "phi_stage_epochs": 30, "disp_stage_epochs": 60, "finetune_epochs": 10},
+                    "losses": {"train_phi": [1e-4], "test_phi": [8.35e-6], "train_ux": [1e-4], "test_ux": [1.52e-5], "train_uy": [1e-4], "test_uy": [2.24e-5]},
+                }
+            )
+            self.assertAlmostEqual(run_summary["report_phi_r2_mean"], 0.9997, places=4)
+            opt_tex = tmp_dir / "optimizer.tex"
+            write_optimizer_latex_table([run_summary], str(opt_tex))
+            self.assertIn("$0.9997$", opt_tex.read_text(encoding="utf-8"))
+
     def test_path_manifest_json_and_missing_key(self):
-        """PathManifest reads JSON manifests and raises a clear error on missing paths."""
+        """PathManifest reads JSON manifests and raises a clear error on empty required paths."""
         with tempfile.TemporaryDirectory() as tmp:
             cfg_file = Path(tmp) / "paths.json"
-            cfg_file.write_text('{"ml_root": "/tmp/ml_dir", "out_dir": "/tmp/out"}', encoding="utf-8")
+            cfg_file.write_text('{"ml_root": "/tmp/ml_dir", "sensitivity_dir": ""}', encoding="utf-8")
             manifest = PathManifest.from_json(cfg_file)
             self.assertEqual(manifest.resolve("ml_root"), Path("/tmp/ml_dir"))
             with self.assertRaises(ValueError):
@@ -201,7 +296,7 @@ class TestSurrogatePipeline(unittest.TestCase):
             self.assertGreaterEqual(len(overlaps), 1)
 
     def test_static_hygiene_paths_style_and_intuitive_naming(self):
-        """Enforce zero literal user paths, interactive script style, and intuitive Check 63 names."""
+        """Enforce zero literal user paths, zero private cluster leaks, interactive style, and intuitive names."""
         checked_dirs = [REPO_ROOT / "src" / "surrogate", REPO_ROOT / "src" / "visualization", REPO_ROOT / "scripts"]
         forbidden_code_names = (
             r"\bpaper_[a-zA-Z0-9_]*",
@@ -218,9 +313,10 @@ class TestSurrogatePipeline(unittest.TestCase):
         for folder in checked_dirs:
             for py_file in sorted(folder.glob("*.py")):
                 fname = py_file.name
-                self.assertFalse(fname.startswith(("paper_", "fig", "sec", "tab")), f"Non-intuitive filename: {fname}")
+                self.assertFalse(fname.startswith(("paper_", "fig", "sec", "tab", "adhoc_")), f"Non-intuitive filename: {fname}")
                 text = py_file.read_text(encoding="utf-8")
                 self.assertNotIn("/home/cai/hzhai", text, f"Hard-coded user path found in {py_file}")
+                self.assertNotIn("marlowe-m000233", text, f"Private account ID found in {py_file}")
                 for pat in forbidden_code_names:
                     match = re.search(pat, text)
                     self.assertIsNone(match, f"Non-intuitive code identifier {match} found in {py_file}")
@@ -230,13 +326,13 @@ class TestSurrogatePipeline(unittest.TestCase):
             self.assertNotIn("def main(", text, f"def main() wrapper found in {py_file}")
 
         for removed in (
-            REPO_ROOT / "src" / "visualization" / "ablation_summary.py",
-            REPO_ROOT / "scripts" / "eval_conceded_ablation.py",
-            REPO_ROOT / "scripts" / "eval_sparse_and_conceded.py",
-            REPO_ROOT / "scripts" / "finetune_ultra_sparse.py",
-            REPO_ROOT / "scripts" / "audit_figure_fonts.py",
+            REPO_ROOT / "machine_learning" / "ml" / "adhoc_plot_damage_ratio_256.py",
+            REPO_ROOT / "machine_learning" / "ml" / "adhoc_plot_damage_ratio_512.py",
+            REPO_ROOT / "doc" / "paper",
+            REPO_ROOT / "machine_learning" / "to_be_del",
+            REPO_ROOT / "examples" / "to_be_del",
         ):
-            self.assertFalse(removed.exists(), f"Superseded file still present: {removed}")
+            self.assertFalse(removed.exists(), f"Superseded path still present: {removed}")
 
 
 if __name__ == "__main__":
