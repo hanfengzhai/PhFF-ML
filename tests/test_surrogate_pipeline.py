@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -321,13 +322,22 @@ class TestSurrogatePipeline(unittest.TestCase):
             text = py_file.read_text(encoding="utf-8")
             self.assertNotIn("def main(", text, f"def main() wrapper found in {py_file}")
 
-        for removed in (
-            REPO_ROOT / "data_geomat",
-            REPO_ROOT / "evaluations",
-            REPO_ROOT / "doc" / "paper",
-            REPO_ROOT / "config",
-        ):
-            self.assertFalse(removed.exists(), f"Superseded path still present: {removed}")
+        if (REPO_ROOT / ".git").exists():
+            tracked = subprocess.check_output(
+                ["git", "ls-files"], cwd=str(REPO_ROOT), text=True
+            ).splitlines()
+            for prefix in ("data_geomat/", "evaluations/", "doc/paper/", "paper/", "config/"):
+                leaked = [p for p in tracked if p.startswith(prefix)]
+                self.assertEqual(leaked, [], f"Superseded tracked paths present under {prefix}: {leaked[:3]}")
+        else:
+            for removed in (
+                REPO_ROOT / "data_geomat",
+                REPO_ROOT / "evaluations",
+                REPO_ROOT / "doc" / "paper",
+                REPO_ROOT / "paper",
+                REPO_ROOT / "config",
+            ):
+                self.assertFalse(removed.exists(), f"Superseded path still present: {removed}")
 
 
 if __name__ == "__main__":

@@ -23,6 +23,7 @@ bash_logs/
 configs/*.local.json
 
 # Legacy local workspace paths (gitignored if present on cluster)
+data_geomat/
 examples/
 machine_learning/
 benchmark/
