@@ -1,0 +1,348 @@
+\documentclass[10pt,letterpaper]{article}
+
+\usepackage[margin=0.82in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{caption}
+\usepackage{titlesec}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+\usepackage[obeyspaces,spaces]{url}
+\usepackage[colorlinks=true,linkcolor=black,urlcolor=blue!55!black,citecolor=black]{hyperref}
+
+\urlstyle{tt}
+\makeatletter
+\g@addto@macro\UrlBreaks{\do\/\do\_\do\.\do\-}
+\makeatother
+
+\captionsetup[table]{font=normalsize,labelfont=bf,skip=6pt}
+\renewcommand{\arraystretch}{1.16}
+\setlength{\parskip}{4pt}
+\setlength{\parindent}{0pt}
+
+\titleformat{\section}{\large\bfseries}{\thesection}{0.65em}{}
+\titleformat{\subsection}{\normalsize\bfseries}{\thesubsection}{0.55em}{}
+\titlespacing*{\section}{0pt}{10pt}{4pt}
+\titlespacing*{\subsection}{0pt}{7pt}{2.5pt}
+
+\definecolor{codebg}{HTML}{F7F9FB}
+\definecolor{codeframe}{HTML}{D0D7DE}
+\definecolor{codekw}{HTML}{1D4E89}
+\definecolor{codecmt}{HTML}{2A6F5B}
+\definecolor{codestr}{HTML}{8B2635}
+\definecolor{rulegray}{HTML}{444444}
+\definecolor{boxfill}{HTML}{F4F7FA}
+
+\lstdefinestyle{cleanpy}{
+  language=Python,
+  backgroundcolor=\color{codebg},
+  frame=single,
+  rulecolor=\color{codeframe},
+  framerule=0.5pt,
+  xleftmargin=4pt,
+  xrightmargin=4pt,
+  framexleftmargin=4pt,
+  framexrightmargin=4pt,
+  aboveskip=4pt,
+  belowskip=4pt,
+  basicstyle=\ttfamily\fontsize{8.7}{11.0}\selectfont\color{black},
+  keywordstyle=\bfseries\color{codekw},
+  commentstyle=\itshape\color{codecmt},
+  stringstyle=\color{codestr},
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+  breaklines=true,
+  tabsize=4,
+  upquote=true
+}
+\lstset{style=cleanpy}
+
+\newcommand{\code}[1]{\nolinkurl{#1}}
+
+\begin{document}
+
+\begin{center}
+  {\LARGE\bfseries PhFF-ML Coding Report}\\[3pt]
+  {\large Surrogate Pipeline, Sensor Operators, Metrics, and Figure Tools}\\[5pt]
+  {\normalsize Repository: \code{hanfengzhai/PhFF-ML} \quad $\cdot$ \quad Date: December 9, 2026}
+\end{center}
+\vspace{-4pt}
+\noindent\textcolor{rulegray}{\rule{\linewidth}{0.7pt}}
+\vspace{1pt}
+
+\section{Overview}
+
+The \code{PhFF-ML} codebase predicts coupled phase-field fracture fields $(\phi, u_x, u_y)$ from a short state history and sparse current-step displacement sensors.
+%
+To keep experiments easy to run and extend, the repository separates reusable math from command-line scripts and external file paths.
+%
+Core schemas, sensor operators, loss functions, metrics, and evaluators live inside \code{src/surrogate/}, while publication plotting lives in \code{src/visualization/}.
+%
+Thin scripts in \code{scripts/} connect those libraries to JSON path manifests in \code{config/} and automated tests in \code{tests/}.
+%
+Table~\ref{tab:layout} summarizes each active component and its role in the pipeline.
+
+\begin{table}[htbp]
+\centering
+\normalsize
+\caption{Active module layout in \code{hanfengzhai/PhFF-ML}.}
+\label{tab:layout}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{0.37\textwidth}>{\raggedright\arraybackslash}X@{}}
+\toprule
+File or package & Role in codebase \\
+\midrule
+\code{config/figures.example.json} & Template JSON manifest for dataset, checkpoint, sensitivity, and output paths \\
+\code{src/surrogate/schema.py} & Declarative \code{FieldSpec}, \code{StateSpec}, \code{MaskLossSpec}, \code{SensorSpec}, and \code{PathManifest} \\
+\code{src/surrogate/operators.py} & Step scaling, sensor sampling and TPS-RBF interpolation, window packing, and masked loss \\
+\code{src/surrogate/metrics.py} & Shared $R^2$, RMSE, crack-band IoU and Dice, integral damage ratio $\eta$, and tail summary \\
+\code{src/surrogate/evaluator.py} & Checkpoint loader, \code{SparseSensorDataset}, single-step, rollout, and scale-transfer suites \\
+\code{src/visualization/style.py} & Uniform 15\,pt Computer Modern styling, locked PDF width export, and opaque RGB PNG saver \\
+\code{src/visualization/*.py} & Modular renderers for domain overview, workflow, training parity, sensitivity, and field results \\
+\code{scripts/run_sensitivity.py} & Interactive CLI running sensor sparsity, noise, history-window, rollout, and resolution suites \\
+\code{scripts/finetune_sparse_sensors.py} & Interactive CLI for sparse-sensor fine-tuning with solid and crack-interface mask weights \\
+\code{scripts/render_figures.py} & Unified figure CLI driven by JSON manifests and optional CLI path overrides \\
+\code{scripts/check_figure_layout.py} & PyMuPDF gate checking figure fonts, text overlaps, table sizes, and Appendix float counters \\
+\code{tests/test_surrogate_pipeline.py} & Automated unit, equation-parity, RGB export, overlap-detection, and code-naming suite \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\clearpage
+\section{Data flow}
+
+Every evaluation, fine-tuning, and plotting run follows the same four-stage data path shown below.
+%
+First, \code{PathManifest} and \code{StateSpec} load clean scalar and vector trajectory arrays from \code{.npz} archives on disk.
+%
+Next, \code{apply_sensor_operator} subsamples displacement fields, adds optional Gaussian noise, reconstructs coarse inputs, and packs conditioning windows with the current-step phase field withheld.
+%
+Finally, the three-branch CNN2D--ConvGRU model predicts full fields that pass into shared metrics and locked-width figure renderers.
+
+\begin{center}
+\begin{tikzpicture}[
+  node distance=7mm,
+  box/.style={draw=black, line width=0.6pt, fill=boxfill, rounded corners=1.5pt,
+              align=center, minimum height=11mm, text width=31mm, font=\normalsize},
+  arr/.style={-{Stealth[length=2.2mm]}, line width=0.7pt, draw=black}
+]
+\node[box] (in) {\textbf{1. Load state}\\ \code{PathManifest}\\ \code{StateSpec}};
+\node[box, right=of in] (sens) {\textbf{2. Sense \& pack}\\ \code{SensorSpec}\\ Grid / TPS-RBF};
+\node[box, right=of sens] (mod) {\textbf{3. Surrogate}\\ CNN2D--ConvGRU\\ Masked loss};
+\node[box, right=of mod] (out) {\textbf{4. Score \& plot}\\ \code{metrics.py}\\ \code{visualization/}};
+\draw[arr] (in) -- (sens);
+\draw[arr] (sens) -- (mod);
+\draw[arr] (mod) -- (out);
+\end{tikzpicture}
+\end{center}
+
+\section{Core code logic}
+
+Each module keeps its numerical core compact so every equation can be verified directly against the code.
+%
+The five subsections below walk through the key data structures, operators, loss weights, evaluation metrics, and figure checks.
+
+\subsection{Field and path configs}
+
+Hard-coded dataset keys and local folder strings limit reuse across machines and physics problems.
+%
+To keep the pipeline portable, \code{StateSpec} describes each field through \code{FieldSpec} metadata and loads scalar and vector tensors dynamically, while \code{PathManifest} reads external paths from JSON or environment variables.
+
+\begin{lstlisting}
+# src/surrogate/schema.py
+@dataclass(frozen=True)
+class StateSpec:
+    fields: Tuple[FieldSpec, ...]
+    scalar_field_name: str = "phi"
+    vector_field_names: Tuple[str, ...] = ("ux", "uy")
+
+    def load_trajectory(self, npz_path):
+        scalar_spec = self.scalar_spec()
+        with np.load(npz_path) as archive:
+            scalar = np.nan_to_num(np.asarray(archive[scalar_spec.npz_key], dtype=np.float32))
+            if scalar_spec.clip_bounds is not None:
+                scalar = np.clip(scalar, *scalar_spec.clip_bounds)
+            vecs = []
+            for vspec in self.vector_specs():
+                arr = np.asarray(archive[vspec.npz_key], dtype=np.float32)
+                if vspec.component_index is not None:
+                    arr = arr[:, vspec.component_index]
+                vecs.append(np.nan_to_num(arr))
+        vector = np.stack(vecs, axis=1)
+        t_len = min(scalar.shape[0], vector.shape[0])
+        return scalar[:t_len], vector[:t_len]
+\end{lstlisting}
+
+Because array keys, component indices, and unit multipliers live inside \code{FieldSpec}, the same loader works unchanged for 2D fracture states or any 3D vector fields.
+%
+Once loaded, the trajectory arrays enter the sensor sampling and conditioning pipeline.
+
+\clearpage
+\subsection{Sensor operators and packing}
+
+Sparse displacement sensors can lie on a uniform coarse grid, along the outer specimen boundary, or at scattered interior points.
+%
+For point layouts, \code{apply_sensor_operator} solves a thin-plate-spline radial basis function (TPS-RBF) against an identity matrix once per trajectory so all $T$ timesteps reconstruct in one tensor contraction.
+
+\begin{lstlisting}
+# src/surrogate/operators.py
+if sensor_spec.kind in ("boundary", "scattered"):
+    coords = make_boundary_coords(sensor_spec.param, h, w) if sensor_spec.kind == "boundary" \
+        else make_scattered_coords(sensor_spec.param, h, w, seed=seed)
+    iy, ix = coords[:, 0].astype(int), coords[:, 1].astype(int)
+    pts = np.stack([coords[:, 0] / max(h - 1, 1), coords[:, 1] / max(w - 1, 1)], axis=1)
+    gy, gx = np.meshgrid(np.linspace(0.0, 1.0, h), np.linspace(0.0, 1.0, w), indexing="ij")
+    rbf = RBFInterpolator(pts, np.eye(len(coords)), kernel="thin_plate_spline", degree=1, smoothing=1e-4)
+    basis = rbf(np.stack([gy.ravel(), gx.ravel()], axis=1)).astype(np.float32)  # (H*W, N_s)
+
+    sampled = vector_field[:, :, iy, ix].copy()  # (T, C, N_s)
+    if sensor_spec.noise_std > 0.0:
+        sampled += rng.normal(0.0, sensor_spec.noise_std, size=sampled.shape).astype(np.float32)
+    s_k_sensor = np.maximum(np.max(np.linalg.norm(sampled, axis=1), axis=-1), 1e-12).astype(np.float32)
+    recon = np.einsum("tcn,mn->tcm", sampled, basis).reshape(t_len, n_comp, h, w)
+    return recon.astype(np.float32), s_k_sensor
+\end{lstlisting}
+
+After reconstruction, \code{normalize_vector_field} maps every displacement component onto $[1, 2]$ using either the full-field peak $s_k$ or sensor-only $s_k^{\mathrm{sens}}$.
+%
+Then \code{build_window_tensors} packs the $|\mathcal{T}|$ history frames plus the current-step coarse input while keeping the current-step $\phi$ slot at zero.
+
+\subsection{Masked displacement loss}
+
+Inside fully cracked regions ($\phi' \approx 2$), material stiffness vanishes and displacement values carry no physical meaning.
+%
+To focus training gradients on intact solid regions and the crack interface, \code{compute_mask_weights} combines a smooth sigmoid solid mask $w_{\mathrm{s}}$ with a Laplace exponential interface weight $w_{\mathrm{int}}$, and \code{masked_vector_loss} forms their normalized weighted mean-squared error.
+
+\begin{lstlisting}
+# src/surrogate/operators.py
+def compute_mask_weights(phi_shift, mask_spec):
+    """Solid mask w_s and Laplace crack-interface weight w_int."""
+    w_s = torch.sigmoid((mask_spec.tau - phi_shift) / max(mask_spec.beta, 1e-6))
+    w_int = torch.exp(-torch.abs(phi_shift - mask_spec.tau) / max(mask_spec.b, 1e-6))
+    return w_s, w_int
+
+def masked_vector_loss(pred_u, true_u, phi_shift, mask_spec):
+    """Weighted normalized displacement MSE."""
+    w_s, w_int = compute_mask_weights(phi_shift, mask_spec)
+    weight = (w_s + mask_spec.gamma_int * w_int).unsqueeze(1).expand_as(pred_u)
+    numerator = torch.sum(weight * (pred_u - true_u) ** 2)
+    denominator = torch.clamp(torch.sum(weight), min=mask_spec.eps)
+    return numerator / denominator
+\end{lstlisting}
+
+\code{MaskLossSpec.from_train_config(cfg)} reads $\tau$, $\beta$, $b$, and $\gamma_{\mathrm{int}}$ directly from \code{train_config.json} so fine-tuning uses the exact training objective.
+%
+Once trained or loaded, predicted fields pass into one shared evaluation and metrics layer.
+
+\clearpage
+\subsection{Evaluation and metrics}
+
+All accuracy metrics live in \code{src/surrogate/metrics.py} and are shared by both evaluators and diagnostic plots.
+%
+In addition to field-wide $R^2$, RMSE, and crack-band IoU/Dice, \code{compute_integral_damage_ratio} evaluates the integral damage ratio $\eta(t) = \sum \phi_i(t) / \sum (1 - \phi_i(t))$ for sequential rollout tracking.
+
+\begin{lstlisting}
+# src/surrogate/metrics.py
+def compute_integral_damage_ratio(phi, eps=1e-12):
+    """Compute integral damage ratio eta(t) = sum(phi) / sum(1 - phi)."""
+    arr = np.clip(np.asarray(phi, dtype=np.float64), 0.0, 1.0)
+    spatial_axes = (-2, -1) if arr.ndim >= 2 else None
+    damaged = np.sum(arr, axis=spatial_axes)
+    intact = np.sum(1.0 - arr, axis=spatial_axes)
+    return damaged / np.maximum(intact, eps)
+\end{lstlisting}
+
+Across trajectory ensembles, \code{aggregate_trajectory_metrics} reports mean, standard deviation, median, quartiles, min, max, and the three worst-performing trajectories so tail errors stay visible.
+%
+In \code{src/surrogate/evaluator.py}, \code{load_surrogate_model} reads \code{u_mag_scale} strictly from saved checkpoint metadata and raises a clear error if it is absent.
+
+\subsection{Figure export and checks}
+
+To guarantee identical rendered typography across figures, \code{src/visualization/style.py} sets every Matplotlib text property to 15\,pt Computer Modern and locks each PDF canvas width to $W_{\mathrm{tex}} \cdot f_{\mathrm{w}} \cdot (15 / 8.5)$ inches.
+%
+When saving PNGs, \code{save_locked_width} strips alpha channels into opaque 8-bit RGB images for fast TeX compilation.
+%
+After rendering, \code{scripts/check_figure_layout.py} inspects every vector figure and compiled PDF page for font consistency, text ink-box collisions, table body font sizes, and section-prefixed Appendix labels.
+
+\begin{lstlisting}
+# scripts/check_figure_layout.py
+def _line_ink_bbox(line):
+    """Clamp wide Computer Modern symbol descenders to true glyph ink height."""
+    raw_spans = [sp for sp in line.get("spans", []) if sp["text"].strip()]
+    spans = [
+        sp for sp in raw_spans
+        if not sp["font"].split("+")[-1].startswith(("Cmex", "LMMathExtension"))
+    ] or raw_spans
+    dx, dy = line.get("dir", (1.0, 0.0))
+    horiz = abs(dx) >= abs(dy)
+    xs0, ys0, xs1, ys1 = [], [], [], []
+    for sp in spans:
+        x0, y0, x1, y1 = sp["bbox"]
+        if sp["font"].split("+")[-1].startswith(("Cmsy", "CMSY", "Cmex", "LMMathExtension")):
+            cap = 1.05 * sp["size"]
+            y1 = min(y1, y0 + cap) if horiz else y1
+            x1 = x1 if horiz else min(x1, x0 + cap)
+        xs0.append(x0)
+        ys0.append(y0)
+        xs1.append(x1)
+        ys1.append(y1)
+    return min(xs0), min(ys0), max(xs1), max(ys1)
+\end{lstlisting}
+
+Because \code{domain_overview.py} imports \code{pyvista} lazily inside its VTU readers, all Matplotlib modules import without VTK installed.
+
+\clearpage
+\section{Usage and tests}
+
+All standalone CLI scripts place execution directly inside \texttt{if \_\_name\_\_ == "\_\_main\_\_":} with no \texttt{def main()} wrapper, so running \texttt{python -i scripts/<script>.py ...} leaves loaded models, manifests, and result dictionaries open in interactive scope.
+%
+Paths are supplied through a local copy of \code{config/figures.example.json} or environment variables (\code{PHFF_DATA_ROOT}, \code{PHFF_ML_ROOT}, \code{PHFF_RESULTS_DIR}, \code{PHFF_SENSITIVITY_DIR}).
+
+\begin{lstlisting}[language=bash]
+# 1. Run unit, equation-parity, RGB export, overlap, and code-naming tests
+python3 -m pytest -v tests/test_surrogate_pipeline.py
+
+# 2. Run sensitivity suites (single-step, rollout, history window, scale transfer)
+python3 scripts/run_sensitivity.py --config paths.json --block sparse_single \
+    --out-json out.json
+
+# 3. Fine-tune under a sparse sensor layout with masked displacement loss
+python3 scripts/finetune_sparse_sensors.py --config paths.json \
+    --sensor-kind grid --sensor-param 4 --out-dir run_4x4
+
+# 4. Render figures and verify uniform fonts, overlaps, tables, and Appendix counters
+python3 scripts/render_figures.py --config paths.json --figure sensitivity_summary
+python3 scripts/check_figure_layout.py --tex main.tex --pdf main.pdf
+\end{lstlisting}
+
+We ran the full five-stage verification suite on a Slurm compute node (Python~3.11.7) against the saved checkpoint, reference trajectories, and compiled paper files.
+%
+All five stages passed with zero warnings or errors, as summarized in Table~\ref{tab:verify}.
+
+\begin{table}[htbp]
+\centering
+\normalsize
+\caption{Verification results on a Slurm compute node (Python 3.11.7).}
+\label{tab:verify}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{0.20\textwidth}>{\raggedright\arraybackslash}p{0.32\textwidth}>{\raggedright\arraybackslash}X>{\centering\arraybackslash}p{0.08\textwidth}@{}}
+\toprule
+Check stage & Target checked & Measured result & Status \\
+\midrule
+Bytecode compile & \code{py_compile} on \code{src/}, \code{scripts/}, \code{tests/} & Zero syntax errors & Pass \\
+Unit and naming suite & \texttt{pytest -v} on \code{tests/test_surrogate_pipeline.py} & 11/11 tests passed in 3.64\,s (paths, math, RGB, overlap, naming) & Pass \\
+Live layout check & \code{check_figure_layout.py} on \code{main_revise.tex} and \code{.pdf} & 8/8 figures ($8.48$--$8.50\,$pt), 8/8 tables ($9.96\,$pt), 0 Appendix issues & Pass \\
+Live figure render & \code{render_figures.py} (\code{sensitivity_summary}) & Locked width $825.88\,$pt, opaque RGB PNG ($3441 \times 2827$), visually clean & Pass \\
+Live checkpoint run & \code{eval_single_step_suite} on unseen case 77 (3 steps, 4 CPUs) & $R^2(\phi)=0.9999$, $R^2(u_x)=0.9990$, $R^2(u_y)=0.9997$, $\mathrm{IoU}=0.9969$ ($7.5\,$s) & Pass \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+All unit tests cover both fracture and non-fracture field schemas, normalization round-trip error, constant-field TPS-RBF reproduction, exact mask weights, integral damage ratios, opaque RGB figure export, synthetic text-overlap detection, and static naming checks.
+
+\end{document}
