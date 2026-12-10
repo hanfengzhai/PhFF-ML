@@ -2,6 +2,8 @@
 
 This repository provides the full finite-element data generator, convolutional recurrent surrogate (`CNN2D-ConvGRU`), architecture and optimizer benchmarks, zero-shot sensitivity suite, and figure/table reproduction scripts for measurement-conditioned phase-field fracture inference.
 
+For a complete standalone technical guide with architecture flowchart, logic code blocks, step-by-step manuscript reproduction commands, and automated test diagnostics, see **[docs/code_report.pdf](docs/code_report.pdf)** ([Markdown summary](docs/code_report.md)).
+
 ## Physical problem and surrogate model
 
 Brittle fracture is modeled on the unit square $\Omega = [-0.5, 0.5]^2$ with a continuous damage variable $\phi(\mathbf{x}, t) \in [0, 1]$ and displacement $\mathbf{u} = (u_x, u_y)^{\top}$.
