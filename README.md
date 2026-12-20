@@ -4,6 +4,8 @@ This repository provides the finite-element fracture solver, three-branch convol
 
 For a complete standalone technical guide with the architecture flowchart, core logic code blocks, step-by-step manuscript reproduction commands, and automated test diagnostics, read **[docs/code_report.pdf](docs/code_report.pdf)** ([Markdown summary](docs/code_report.md)).
 
+![Measurement-conditioned phase-field fracture inference overview](docs/predict_schematic.png)
+
 ## Physical problem and surrogate model
 
 Brittle fracture is modeled on the unit square Ω = [-0.5, 0.5]² with a continuous damage variable φ(x, t) ∈ [0, 1] and displacement u = (u<sub>x</sub>, u<sub>y</sub>)<sup>T</sup>.
@@ -12,6 +14,8 @@ Reference trajectories minimize the Ambrosio-Tortorelli (AT2) energy functional 
 At each load step k, three independent `CNN2D-ConvGRU` branches predict (φ<sub>k</sub>, u<sub>x,k</sub>, u<sub>y,k</sub>) from a 10-step field history (X<sub>k-10</sub>, …, X<sub>k-1</sub>) and coarse current-step displacement observations u<sub>k</sub><sup>c</sup> on a 32 × 32 grid (with current-step φ<sub>k</sub> withheld).
 The φ branch minimizes normalized MSE on φ′ = φ + 1, while the u<sub>x</sub> and u<sub>y</sub> branches minimize a solid- and crack-interface weighted MSE using smooth sigmoid and exponential masks (τ = 1.5, β = 0.05, b = 0.05, γ<sub>int</sub> = 3.0).
 Global damage progress is quantified through the integral damage ratio η(t) = ∑<sub>i</sub> φ<sub>i</sub>(t) / ∑<sub>i</sub> (1 - φ<sub>i</sub>(t)).
+
+![CNN2D-ConvGRU three-branch surrogate architecture](docs/cnn2d_convgru_architecture.png)
 
 ## Repository structure
 

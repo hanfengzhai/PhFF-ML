@@ -46,3 +46,6 @@ benchmark/
 # Local tokens and Overleaf sync scripts (never commit)
 .overleaf_token
 sync_overleaf*.sh
+
+# Keep README hero figures in docs/
+!docs/*.png
